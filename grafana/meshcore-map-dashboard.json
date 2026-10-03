@@ -51,7 +51,7 @@
         "type": "influxdb",
         "uid": "${datasource}"
       },
-      "description": "Positions come from adverts heard by this server's companion (nodes that advertise a location), plus GPS telemetry from companions that share it. Positions update every 15 minutes by default (location_interval_seconds).",
+      "description": "One point per node at its most recently observed position: from its adverts (heard by this server's companion), or from GPS telemetry for companions set to Include location, whichever is newer. Only nodes whose position was observed within the dashboard's time range are shown: widen it to include nodes that advertise rarely. Advert positions are re-checked every 15 minutes by default (location_interval_seconds).",
       "gridPos": {
         "x": 0,
         "y": 0,
@@ -66,7 +66,7 @@
             "uid": "${datasource}"
           },
           "rawQuery": true,
-          "query": "SELECT last(\"lat\") AS \"latitude\", last(\"lon\") AS \"longitude\", last(\"hops\") AS \"hops\", last(\"last_advert\") * 1000 AS \"last_advert\" FROM \"meshcore_node_location\" WHERE $timeFilter AND \"type\" =~ /^(repeater)$/ GROUP BY \"name\"",
+          "query": "SELECT last(\"lat\") AS \"latitude\", last(\"lon\") AS \"longitude\", last(\"hops\") AS \"hops\", last(\"seen\") * 1000 AS \"seen\", last(\"from_gps\") AS \"source\" FROM \"meshcore_node_location\" WHERE $timeFilter AND \"type\" =~ /^(repeater)$/ GROUP BY \"name\"",
           "resultFormat": "table"
         },
         {
@@ -76,7 +76,7 @@
             "uid": "${datasource}"
           },
           "rawQuery": true,
-          "query": "SELECT last(\"lat\") AS \"latitude\", last(\"lon\") AS \"longitude\", last(\"hops\") AS \"hops\", last(\"last_advert\") * 1000 AS \"last_advert\" FROM \"meshcore_node_location\" WHERE $timeFilter AND \"type\" =~ /^(chat)$/ GROUP BY \"name\"",
+          "query": "SELECT last(\"lat\") AS \"latitude\", last(\"lon\") AS \"longitude\", last(\"hops\") AS \"hops\", last(\"seen\") * 1000 AS \"seen\", last(\"from_gps\") AS \"source\" FROM \"meshcore_node_location\" WHERE $timeFilter AND \"type\" =~ /^(chat)$/ GROUP BY \"name\"",
           "resultFormat": "table"
         },
         {
@@ -86,7 +86,7 @@
             "uid": "${datasource}"
           },
           "rawQuery": true,
-          "query": "SELECT last(\"lat\") AS \"latitude\", last(\"lon\") AS \"longitude\", last(\"hops\") AS \"hops\", last(\"last_advert\") * 1000 AS \"last_advert\" FROM \"meshcore_node_location\" WHERE $timeFilter AND \"type\" =~ /^(room|sensor|other)$/ GROUP BY \"name\"",
+          "query": "SELECT last(\"lat\") AS \"latitude\", last(\"lon\") AS \"longitude\", last(\"hops\") AS \"hops\", last(\"seen\") * 1000 AS \"seen\", last(\"from_gps\") AS \"source\" FROM \"meshcore_node_location\" WHERE $timeFilter AND \"type\" =~ /^(room|sensor|other)$/ GROUP BY \"name\"",
           "resultFormat": "table"
         },
         {
@@ -96,17 +96,7 @@
             "uid": "${datasource}"
           },
           "rawQuery": true,
-          "query": "SELECT last(\"lat\") AS \"latitude\", last(\"lon\") AS \"longitude\", last(\"hops\") AS \"hops\", last(\"last_advert\") * 1000 AS \"last_advert\" FROM \"meshcore_node_location\" WHERE $timeFilter AND \"type\" =~ /^(self)$/ GROUP BY \"name\"",
-          "resultFormat": "table"
-        },
-        {
-          "refId": "E",
-          "datasource": {
-            "type": "influxdb",
-            "uid": "${datasource}"
-          },
-          "rawQuery": true,
-          "query": "SELECT last(\"latitude\") AS \"latitude\", last(\"longitude\") AS \"longitude\" FROM \"meshcore_companion_telemetry\" WHERE $timeFilter AND \"sensor\" = 'gps' GROUP BY \"companion\"",
+          "query": "SELECT last(\"lat\") AS \"latitude\", last(\"lon\") AS \"longitude\", last(\"hops\") AS \"hops\", last(\"seen\") * 1000 AS \"seen\", last(\"from_gps\") AS \"source\" FROM \"meshcore_node_location\" WHERE $timeFilter AND \"type\" =~ /^(self)$/ GROUP BY \"name\"",
           "resultFormat": "table"
         }
       ],
@@ -120,7 +110,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "last_advert"
+              "options": "seen"
             },
             "properties": [
               {
@@ -129,7 +119,37 @@
               },
               {
                 "id": "displayName",
-                "value": "Last advert"
+                "value": "Position from"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "source"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Source"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "advert",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "GPS",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
               }
             ]
           },
@@ -361,54 +381,6 @@
                 }
               }
             }
-          },
-          {
-            "type": "markers",
-            "name": "Companion GPS (shared)",
-            "tooltip": true,
-            "location": {
-              "mode": "coords",
-              "latitude": "latitude",
-              "longitude": "longitude"
-            },
-            "filterData": {
-              "id": "byRefId",
-              "options": "E"
-            },
-            "config": {
-              "showLegend": true,
-              "style": {
-                "size": {
-                  "fixed": 10,
-                  "min": 2,
-                  "max": 15
-                },
-                "color": {
-                  "fixed": "orange"
-                },
-                "opacity": 0.9,
-                "symbol": {
-                  "mode": "fixed",
-                  "fixed": "img/icons/marker/triangle.svg"
-                },
-                "symbolAlign": {
-                  "horizontal": "center",
-                  "vertical": "center"
-                },
-                "text": {
-                  "mode": "field",
-                  "field": "companion",
-                  "fixed": ""
-                },
-                "textConfig": {
-                  "fontSize": 11,
-                  "offsetX": 0,
-                  "offsetY": -14,
-                  "textAlign": "center",
-                  "textBaseline": "middle"
-                }
-              }
-            }
           }
         ],
         "tooltip": {
@@ -438,7 +410,7 @@
             "uid": "${datasource}"
           },
           "rawQuery": true,
-          "query": "SELECT last(\"lat\") AS \"lat\", last(\"lon\") AS \"lon\", last(\"hops\") AS \"hops\", last(\"last_advert\") * 1000 AS \"last_advert\", last(\"polled\") AS \"polled\" FROM \"meshcore_node_location\" WHERE $timeFilter GROUP BY \"name\", \"type\"",
+          "query": "SELECT last(\"lat\") AS \"lat\", last(\"lon\") AS \"lon\", last(\"hops\") AS \"hops\", last(\"seen\") * 1000 AS \"seen\", last(\"from_gps\") AS \"source\", last(\"polled\") AS \"polled\" FROM \"meshcore_node_location\" WHERE $timeFilter GROUP BY \"name\", \"type\"",
           "resultFormat": "table"
         }
       ],
@@ -454,16 +426,18 @@
               "type": 1,
               "polled": 2,
               "hops": 3,
-              "last_advert": 4,
-              "lat": 5,
-              "lon": 6
+              "source": 4,
+              "seen": 5,
+              "lat": 6,
+              "lon": 7
             },
             "renameByName": {
               "name": "Name",
               "type": "Type",
               "polled": "Polled by collector",
               "hops": "Hops",
-              "last_advert": "Last advert",
+              "source": "Source",
+              "seen": "Position from",
               "lat": "Latitude",
               "lon": "Longitude"
             }
@@ -481,12 +455,38 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "last_advert"
+              "options": "seen"
             },
             "properties": [
               {
                 "id": "unit",
                 "value": "dateTimeFromNow"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "source"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "advert",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "GPS",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
               }
             ]
           },

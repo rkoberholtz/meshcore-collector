@@ -569,6 +569,8 @@ async def poll_companion(mc: MeshCore, node: NodeCfg, cfg: Config, state: Repeat
     battery_mv = None
     if lpp is not None:
         pts += telemetry_points(node, key, lpp, ts, "meshcore_companion_telemetry", "companion")
+        if p := gps_location_point(node, contact, lpp, ts):
+            pts.append(p)
         battery_mv = battery_from_telemetry(lpp)
     state.update_battery(node, battery_mv)
     success = lpp is not None
@@ -663,9 +665,43 @@ def local_points(name: str, key: str, stats: dict, lpp: Optional[list], ts: int)
     return pts
 
 
-def location_points(mc: MeshCore, nodes: list[NodeCfg], ts: int) -> list[Point]:
-    """Positions from adverts in the companion's contact list (public broadcasts),
-    plus the companion's own advertised position. Nodes without a position are skipped."""
+# A node's position can come from its adverts or from GPS telemetry. Each is written to
+# meshcore_node_location with the time the position was *observed*, so the newest point
+# per node is the most current position whichever source it came from.
+SANE_EPOCH = 1672531200   # 2023-01-01: advert timestamps before this are a node's unset clock
+
+
+def location_point(name: str, contact: dict, lat: float, lon: float, observed: float,
+                   source: str, polled: bool) -> Point:
+    key = contact.get("public_key", "")
+    return (Point("meshcore_node_location")
+            .tag("name", name).tag("pubkey", key[:12])
+            .tag("type", CONTACT_TYPES.get(contact.get("type"), "other"))
+            .tag("source", source)
+            .field("lat", float(lat)).field("lon", float(lon))
+            .field("hops", int(contact.get("out_path_len", -1)))
+            .field("last_advert", int(contact.get("last_advert", 0)))
+            .field("seen", int(observed))
+            .field("from_gps", int(source == "gps"))
+            .field("polled", int(polled))
+            .time(int(observed), WritePrecision.S))
+
+
+def gps_location_point(node: NodeCfg, contact: dict, lpp: Optional[list], ts: int) -> Optional[Point]:
+    """Position from a companion's shared GPS telemetry, if it sent one."""
+    for item in lpp or []:
+        v = item.get("value")
+        if item.get("type") == "gps" and isinstance(v, dict):
+            lat, lon = v.get("latitude"), v.get("longitude")
+            if lat and lon:
+                return location_point(node.name, contact, lat, lon, ts, "gps", True)
+    return None
+
+
+def advert_location_points(mc: MeshCore, nodes: list[NodeCfg], seen: dict, now: float) -> list[Point]:
+    """Positions from adverts in the companion's contact list (public broadcasts), plus
+    the companion's own advertised position. `seen` maps pubkey -> (last_advert, observed)
+    and is updated in place: a changed advert timestamp means a new advert just arrived."""
     polled = {}
     for n in nodes:
         c = find_contact(mc, n)
@@ -676,24 +712,23 @@ def location_points(mc: MeshCore, nodes: list[NodeCfg], ts: int) -> list[Point]:
         lat, lon = c.get("adv_lat", 0), c.get("adv_lon", 0)
         if not lat and not lon:
             continue
-        key = c.get("public_key", "")
-        pts.append(Point("meshcore_node_location")
-                   .tag("name", polled.get(key) or c.get("adv_name") or key[:12])
-                   .tag("pubkey", key[:12])
-                   .tag("type", CONTACT_TYPES.get(c.get("type"), "other"))
-                   .field("lat", float(lat)).field("lon", float(lon))
-                   .field("hops", int(c.get("out_path_len", -1)))
-                   .field("last_advert", int(c.get("last_advert", 0)))
-                   .field("polled", int(key in polled))
-                   .time(ts, WritePrecision.S))
+        key, adv = c.get("public_key", ""), int(c.get("last_advert", 0))
+        prev = seen.get(key)
+        if prev and prev[0] == adv:
+            observed = prev[1]                 # same advert as last scan
+        elif prev is None and SANE_EPOCH < adv <= now + 60:
+            observed = adv                     # first scan: trust a plausible advert clock
+        else:
+            observed = now                     # new advert since last scan, or bogus clock
+        seen[key] = (adv, observed)
+        name = polled.get(key) or c.get("adv_name") or key[:12]
+        pts.append(location_point(name, c, lat, lon, observed, "advert", key in polled))
     info = mc.self_info or {}
     if info.get("adv_lat") or info.get("adv_lon"):
-        pts.append(Point("meshcore_node_location")
-                   .tag("name", info.get("name") or "companion")
-                   .tag("pubkey", info.get("public_key", "")[:12]).tag("type", "self")
-                   .field("lat", float(info["adv_lat"])).field("lon", float(info["adv_lon"]))
-                   .field("hops", 0).field("last_advert", ts).field("polled", 0)
-                   .time(ts, WritePrecision.S))
+        me = {"public_key": info.get("public_key", ""), "out_path_len": 0, "last_advert": int(now)}
+        p = location_point(info.get("name") or "companion", me, info["adv_lat"], info["adv_lon"],
+                           now, "advert", False)
+        pts.append(p.tag("type", "self"))
     return pts
 
 
@@ -779,6 +814,7 @@ class Collector:
         self.local: dict = {"ts": None, "stats": {}, "unsupported": [], "error": None}
         self._local_last = 0.0
         self._location_last = 0.0
+        self._advert_seen: dict = {}       # pubkey -> (last_advert, observed time)
         self.advert: dict = {"ts": None, "flood": None, "ok": None, "error": None, "auto": False, "pending": None}
         self._advert_file = os.path.join(os.path.dirname(self.cfg.state_file) or ".", "advert.json")
         self._advert_last_auto = self._load_advert_time()
@@ -1018,7 +1054,7 @@ class Collector:
         if nd is None or (not force and nd > time.time()):
             return
         self._location_last = time.time()
-        pts = location_points(self.mc, self.cfg.nodes, int(self._location_last))
+        pts = advert_location_points(self.mc, self.cfg.nodes, self._advert_seen, self._location_last)
         log.debug("writing %d node locations", len(pts))
         await self._write(pts)
 

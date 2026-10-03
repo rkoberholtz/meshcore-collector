@@ -149,7 +149,7 @@ agreement, because it records their GPS position.
 | `meshcore_companion_poll` | this script | remote companion polls: `success`, path length, duration, `low_power_mode`, `interval_s` |
 | `meshcore_local_stats` | local companion, `CMD_GET_STATS` | battery, uptime, TX queue, noise floor, last RSSI/SNR, TX/RX airtime, packet counters, contact counts (`contacts`, `contacts_repeater`, `contacts_chat`, …, `heard_1h`) |
 | `meshcore_local_telemetry` | local companion, self telemetry | its own sensors, same shape as the other telemetry measurements |
-| `meshcore_node_location` | positions from heard adverts, plus the radio's own position | `lat`, `lon`, `hops`, `last_advert`, `polled`; tagged `name`, `pubkey`, `type` (repeater/chat/room/sensor/self) |
+| `meshcore_node_location` | node positions from heard adverts, the radio's own position, and companion GPS telemetry | `lat`, `lon`, `hops`, `last_advert`, `seen`, `from_gps`, `polled`; tagged `name`, `pubkey`, `type` (repeater/chat/room/sensor/self), `source` (advert/gps). The point time is when the position was observed |
 
 Repeater points are tagged `repeater`, and companion points (local or remote) are
 tagged `companion`. Both also carry `pubkey` (12 hex characters).
@@ -253,14 +253,21 @@ dropdowns at the top. Sections:
 
 ### Node map (`grafana/meshcore-map-dashboard.json`)
 
-A Geomap of every node that advertises a position, with a table of them underneath.
-The layers are repeaters (green), companions (blue), rooms and sensors (purple),
-this server's radio (red star), and companions' shared GPS (orange; only for
-companions you've set to *Include location*). The map zooms to fit the nodes.
+A Geomap with **one point per node**, with a table of them underneath. The layers are
+repeaters (green), companions (blue), rooms and sensors (purple), and this server's
+radio (red star). The map zooms to fit the nodes.
 
-Positions come from the adverts your radio has heard, so collecting them uses no
-airtime. They're written every 15 minutes (`[poll] location_interval_seconds`;
-0 turns it off). Nodes that don't advertise a position aren't shown. The map tiles
+A node's position can come from two places:
+- **Its adverts**, as heard by your radio. These are checked every 15 minutes
+  (`[poll] location_interval_seconds`; 0 turns it off) and cost no airtime.
+- **GPS telemetry**, for companions you've set to *Include location*. This
+  arrives every time the companion is polled.
+
+Each position is stored with the time it was observed, and the map shows the
+**newest one** for each node. The table's *Source* and *Position from* columns say
+where it came from and when. Only positions observed within the dashboard's time
+range are shown (7 days by default), so widen the range to include nodes that
+advertise rarely. Nodes that don't advertise a position aren't shown. The map tiles
 load from Grafana's default basemap service, so the browser viewing the dashboard
 needs internet access.
 
