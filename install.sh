@@ -55,10 +55,18 @@ fi
 
 # ---------------------------------------------------------------- python
 say "Checking Python"
-PY=$(command -v python3 || true)
-[[ -n $PY ]] || die "python3 not found (apt install python3 python3-venv)"
-"$PY" -c 'import sys; sys.exit(sys.version_info < (3, 10))' \
-    || die "Python >= 3.10 required, found $("$PY" -V 2>&1)"
+# Pick the newest suitable interpreter; a custom python3 earlier in PATH (e.g. an
+# old /usr/local build) shouldn't hide the distro's newer one.
+PY=""
+for cand in python3.13 python3.12 python3.11 python3.10 python3 /usr/bin/python3; do
+    p=$(command -v "$cand" 2>/dev/null) || continue
+    if "$p" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
+        PY=$p
+        break
+    fi
+done
+[[ -n $PY ]] || die "Python >= 3.10 not found (found: $(python3 -V 2>&1)); apt install python3 python3-venv"
+say "Using $PY ($("$PY" -V 2>&1))"
 if ! "$PY" -c 'import venv, ensurepip' 2>/dev/null; then
     if command -v apt-get >/dev/null; then
         say "Installing python3-venv"
