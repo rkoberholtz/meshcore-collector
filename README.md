@@ -1,9 +1,14 @@
 # meshcore-repeater-stat-influx
 
-Polls any number of MeshCore repeaters **over the mesh** through a companion radio
-attached to this machine (USB serial, TCP/WiFi or BLE), and writes the results to
-InfluxDB for Grafana. A built-in web UI manages the repeaters, the companion
-connection and the InfluxDB target.
+Polls MeshCore nodes **over the mesh** through a companion radio attached to this
+machine (USB serial, TCP/WiFi or BLE), and writes the results to InfluxDB for Grafana:
+
+- **Repeaters**, any number: status counters, telemetry and the neighbour table.
+- **Remote companions** (other people's chat nodes): telemetry, but only if their owners share it.
+- **The local companion** (the radio on this server): its own radio and traffic stats.
+  This uses no mesh airtime.
+
+A built-in web UI manages the nodes, the companion connection and the InfluxDB target.
 
 ```
 [this service] --USB/TCP/BLE--> [companion radio] ~~LoRa mesh~~> [repeater 1..n]
@@ -12,8 +17,9 @@ connection and the InfluxDB target.
    +--> web UI (:8080)
 ```
 
-Each repeater has its own schedule. When it's due: **login → status → telemetry →
-neighbours → logout**. With one radio, repeaters are polled one at a time.
+Each node has its own schedule. When a repeater is due, the collector does **login →
+status → telemetry → neighbours → logout**. When a remote companion is due, it sends a
+single telemetry request. With one radio, nodes are polled one at a time.
 
 ## Install on a Linux server (systemd)
 
@@ -51,15 +57,18 @@ and restarts the service.
 
 ## Web UI
 
-- **Repeaters:**
-  - status of each repeater: OK, failed (with the reason), polling or queued
+- **Nodes** (repeaters and remote companions):
+  - status of each node: OK, failed (with the reason), polling or queued
   - battery and low-power badge, last success, next poll
-  - *Poll now*, *Edit*, *Add repeater*
-  - in the editor: enable or disable the repeater, choose which requests to make,
-    and override the interval or battery thresholds
-- **Companion radio:** serial, TCP or BLE settings, with a picker for detected
-  serial ports. Also lists every contact the companion has heard, with a one-click
-  *Add* for repeaters.
+  - *Poll now*, *Edit*, *Add node*
+  - in the editor: enable or disable the node, choose which requests to make
+    (repeaters), opt in to location (companions), and override the interval or battery thresholds
+- **Companion radio:**
+  - live stats for this server's radio: battery, uptime, noise floor, RSSI and SNR,
+    packets, airtime, contacts heard
+  - serial, TCP or BLE settings, with a picker for detected serial ports
+  - every contact the companion has heard, with a one-click *Add* for repeaters
+    and companions
 - **InfluxDB:** URL, org, bucket and token, plus a *Test connection* button that does a
   real test write. Also shows the last write and the last error.
 - **Polling defaults:** interval, retries, timeout and low-battery back-off.
@@ -94,6 +103,24 @@ neighbour table. Use the admin password if you want the extra sensor channels.
 > While this script is connected over USB/BLE, the phone app can't use the same
 > companion at the same time.
 
+## Remote companions: what to expect
+
+Companions answer only one kind of mesh request: **telemetry** (battery, chip
+temperature, and any sensors). There's no login, and no status counters or neighbour
+lists. A companion answers only if all of these are true:
+
+1. **Its owner shares telemetry**, either with everyone or with contacts they've
+   marked. Basic, location and environment can each be turned on separately; off is
+   the usual setting.
+2. **It has this server's companion in its contact list.** Requests from unknown
+   senders are ignored.
+3. **It's switched on and in range.** Phones and handhelds come and go, so expect
+   some failed polls. The *Companion reachability* panel shows when it answered.
+
+The collector requests basic and environment telemetry. It requests **location only
+if you tick "Include location"** for that companion. Only do that with the owner's
+agreement, because it records their GPS position.
+
 ## What gets collected
 
 | Measurement | Source | Contents |
@@ -102,9 +129,19 @@ neighbour table. Use the admin password if you want the extra sensor channels.
 | `meshcore_repeater_telemetry` | `REQ_TYPE_GET_TELEMETRY_DATA` (CayenneLPP) | one point per sensor, tagged `channel` + `sensor` (voltage, temperature, humidity, gps…). Usually at least battery voltage and MCU temperature |
 | `meshcore_repeater_neighbours` | `REQ_TYPE_GET_NEIGHBOURS` | `count` |
 | `meshcore_repeater_neighbour` | same | per zero-hop neighbouring repeater: `snr_db`, `secs_ago`, `last_heard` |
-| `meshcore_poll` | this script | per-request success flags, path length, poll duration, `low_power_mode`, `interval_s`, configured battery thresholds |
+| `meshcore_poll` | this script | repeater polls: per-request success flags, path length, poll duration, `low_power_mode`, `interval_s`, configured battery thresholds |
+| `meshcore_companion_telemetry` | remote companion, telemetry request | one point per sensor, tagged `companion`, `channel`, `sensor` |
+| `meshcore_companion_poll` | this script | remote companion polls: `success`, path length, duration, `low_power_mode`, `interval_s` |
+| `meshcore_local_stats` | local companion, `CMD_GET_STATS` | battery, uptime, TX queue, noise floor, last RSSI/SNR, TX/RX airtime, packet counters, contact counts (`contacts`, `contacts_repeater`, `contacts_chat`, …, `heard_1h`) |
+| `meshcore_local_telemetry` | local companion, self telemetry | its own sensors, same shape as the other telemetry measurements |
 
-All points are tagged `repeater` (configured name) and `pubkey` (12 hex chars).
+Repeater points are tagged `repeater`, and companion points (local or remote) are
+tagged `companion`. Both also carry `pubkey` (12 hex characters).
+
+**Local stats** are collected every 60 seconds by default
+(`[poll] local_stats_interval_seconds`; 0 turns it off). The packet counters need
+recent companion firmware. On older firmware the Companion radio tab lists what isn't
+supported, and the rest is still collected.
 
 ## Does the repeater store telemetry history? No.
 

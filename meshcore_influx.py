@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-Poll MeshCore repeaters over the mesh (via a locally attached companion radio)
-and write their stats, sensor telemetry and neighbour table to InfluxDB.
-Includes a web interface for managing repeaters and the InfluxDB target.
+Poll MeshCore repeaters (status, telemetry, neighbours) and remote companions
+(telemetry, where their owners allow it) over the mesh via a locally attached
+companion radio, plus that companion's own stats, and write it all to InfluxDB.
+Includes a web interface for managing nodes and the InfluxDB target.
 
     companion radio (USB / TCP / BLE)  ->  mesh  ->  repeater(s)
                   |
@@ -12,7 +13,7 @@ Includes a web interface for managing repeaters and the InfluxDB target.
 
 Usage:
     python meshcore_influx.py -c config.toml                  # run forever (+ web UI)
-    python meshcore_influx.py -c config.toml --once           # poll due repeaters (cron)
+    python meshcore_influx.py -c config.toml --once           # poll due nodes (cron)
     python meshcore_influx.py -c config.toml --once --dry-run # print, don't write
     python meshcore_influx.py -c config.toml --set-password   # set web UI password
 """
@@ -37,6 +38,7 @@ except ModuleNotFoundError:  # Python 3.10
 import tomli_w
 
 from meshcore import MeshCore, EventType
+from meshcore.packets import BinaryReqType
 from influxdb_client import Point, WritePrecision
 from influxdb_client.client.influxdb_client_async import InfluxDBClientAsync
 
@@ -93,17 +95,26 @@ class BatteryPolicy:
 POLICY_KEYS = ("interval_seconds", "low_battery_mv", "recover_battery_mv",
                "low_battery_interval_seconds", "low_battery_skip")
 REPEATER_KEYS = ("name", "password", "pubkey_prefix", "enabled", *REQUEST_KINDS)
+COMPANION_KEYS = ("name", "pubkey_prefix", "enabled", "location")
+NODE_SECTIONS = {"repeater": REPEATER_KEYS, "companion": COMPANION_KEYS}   # TOML [[section]] -> keys
+
+# Telemetry permission bits (firmware SensorManager.h)
+TELEM_PERM_BASE, TELEM_PERM_LOCATION, TELEM_PERM_ENVIRONMENT = 0x01, 0x02, 0x04
 
 
 @dataclass
-class RepeaterCfg:
+class NodeCfg:
+    """A polled node: a repeater (login + status/telemetry/neighbours) or a
+    remote companion (telemetry only, if its owner allows it)."""
     name: str                       # contact name as seen by the companion
-    password: str = ""              # admin or guest password ("" = rely on existing ACL entry)
+    kind: str = "repeater"          # "repeater" or "companion"
+    password: str = ""              # repeater: admin or guest password ("" = blank/guest login)
     pubkey_prefix: str = ""         # optional, used instead of name if set
     enabled: bool = True
     status: bool = True
     telemetry: bool = True
     neighbours: bool = True
+    location: bool = False          # companion: also request GPS location telemetry
     interval: int = 900
     battery: BatteryPolicy = field(default_factory=BatteryPolicy)
 
@@ -118,11 +129,11 @@ def _int(v, what: str, minimum: int = 0) -> int:
     return i
 
 
-def build_repeater(raw: dict, poll: dict) -> RepeaterCfg:
+def build_node(raw: dict, poll: dict, kind: str = "repeater") -> NodeCfg:
     name = str(raw.get("name", "")).strip()
     if not name:
-        raise ValueError("repeater name is required")
-    unknown = set(raw) - set(REPEATER_KEYS) - set(POLICY_KEYS)
+        raise ValueError(f"{kind} name is required")
+    unknown = set(raw) - set(NODE_SECTIONS[kind]) - set(POLICY_KEYS)
     if unknown:
         raise ValueError(f"{name}: unknown setting(s) {', '.join(sorted(unknown))}")
     eff = {k: raw.get(k, poll.get(k)) for k in POLICY_KEYS}
@@ -142,14 +153,19 @@ def build_repeater(raw: dict, poll: dict) -> RepeaterCfg:
     prefix = str(raw.get("pubkey_prefix", "")).strip().lower()
     if prefix and any(c not in "0123456789abcdef" for c in prefix):
         raise ValueError(f"{name}: pubkey_prefix must be hex")
-    return RepeaterCfg(
+    if kind == "companion":
+        # Companions only answer telemetry requests; there is no login.
+        raw = {**raw, "status": False, "telemetry": True, "neighbours": False}
+    return NodeCfg(
         name=name,
+        kind=kind,
         password=str(raw.get("password", "")),
         pubkey_prefix=prefix,
         enabled=bool(raw.get("enabled", True)),
         status=bool(raw.get("status", True)),
         telemetry=bool(raw.get("telemetry", True)),
         neighbours=bool(raw.get("neighbours", True)),
+        location=bool(raw.get("location", False)),
         interval=_int(eff["interval_seconds"] or 900, f"{name}: interval_seconds", 60),
         battery=pol,
     )
@@ -163,7 +179,8 @@ class Config:
     retries: int = 3
     timeout: float = 0             # 0 = use the radio's suggested timeout
     state_file: str = "state.json"
-    repeaters: list[RepeaterCfg] = field(default_factory=list)
+    local_interval: int = 60       # local companion stats; 0 = off
+    nodes: list[NodeCfg] = field(default_factory=list)
 
     @property
     def companion_configured(self) -> bool:
@@ -182,10 +199,13 @@ class Config:
         conn.setdefault("type", "serial")
         if conn["type"] not in ("serial", "tcp", "ble"):
             raise ValueError(f"connection type must be serial, tcp or ble (got {conn['type']!r})")
-        reps = [build_repeater(r, poll) for r in raw.get("repeater", [])]
-        names = [r.name.lower() for r in reps]
+        nodes = [build_node(r, poll, kind) for kind in NODE_SECTIONS for r in raw.get(kind, [])]
+        names = [n.name.lower() for n in nodes]
         if len(names) != len(set(names)):
-            raise ValueError("repeater names must be unique")
+            raise ValueError("node names must be unique (across repeaters and companions)")
+        local_interval = _int(poll.get("local_stats_interval_seconds", 60), "local_stats_interval_seconds")
+        if 0 < local_interval < 10:
+            raise ValueError("local_stats_interval_seconds: must be 0 (off) or >= 10")
         return cls(
             connection=conn,
             influx=dict(raw.get("influxdb", {})),
@@ -193,7 +213,8 @@ class Config:
             retries=_int(poll.get("retries", 3), "retries", 1),
             timeout=float(poll.get("timeout_seconds", 0) or 0),
             state_file=poll.get("state_file", "state.json"),
-            repeaters=reps,
+            local_interval=local_interval,
+            nodes=nodes,
         )
 
 
@@ -206,12 +227,13 @@ def write_raw(path: str, raw: dict) -> None:
     """Atomically rewrite the config (comments are not preserved), keeping it private."""
     order = ["connection", "influxdb", "poll", "web"]
     rest = {k: raw[k] for k in order if k in raw}
-    rest.update({k: v for k, v in raw.items() if k not in order and k != "repeater"})
+    rest.update({k: v for k, v in raw.items() if k not in order and k not in NODE_SECTIONS})
     text = "# Managed by the meshcore-influx web UI; hand edits are picked up automatically.\n\n"
     text += tomli_w.dumps(rest)
-    # tomli_w inlines short arrays of tables; keep [[repeater]] blocks for readability.
-    for r in raw.get("repeater", []):
-        text += "\n[[repeater]]\n" + tomli_w.dumps(r)
+    # tomli_w inlines short arrays of tables; keep [[repeater]]/[[companion]] blocks for readability.
+    for section in NODE_SECTIONS:
+        for r in raw.get(section, []):
+            text += f"\n[[{section}]]\n" + tomli_w.dumps(r)
     tmp = path + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
@@ -231,13 +253,13 @@ class RepeaterState:
     last_success: float = 0.0          # epoch of last fully successful poll
     last_result: dict = field(default_factory=dict)   # summary for the web UI
 
-    def interval(self, rpt: RepeaterCfg) -> int:
+    def interval(self, rpt: NodeCfg) -> int:
         return rpt.battery.interval if self.low_power else rpt.interval
 
-    def next_due(self, rpt: RepeaterCfg) -> float:
+    def next_due(self, rpt: NodeCfg) -> float:
         return self.last_poll + self.interval(rpt)
 
-    def update_battery(self, rpt: RepeaterCfg, mv: Optional[int]) -> None:
+    def update_battery(self, rpt: NodeCfg, mv: Optional[int]) -> None:
         pol = rpt.battery
         if mv is None or mv <= 0:      # no reading (failed poll, or board can't measure)
             return
@@ -299,7 +321,7 @@ async def connect_companion(cx: dict) -> MeshCore:
     return mc
 
 
-def find_contact(mc: MeshCore, rpt: RepeaterCfg) -> Optional[dict]:
+def find_contact(mc: MeshCore, rpt: NodeCfg) -> Optional[dict]:
     if rpt.pubkey_prefix:
         return mc.get_contact_by_key_prefix(rpt.pubkey_prefix)
     return mc.get_contact_by_name(rpt.name)
@@ -320,7 +342,7 @@ async def retry(what: str, attempts: int, coro_fn):
     return None
 
 
-async def login(mc: MeshCore, contact: dict, rpt: RepeaterCfg, cfg: Config) -> bool:
+async def login(mc: MeshCore, contact: dict, rpt: NodeCfg, cfg: Config) -> bool:
     async def _do():
         ev = await mc.commands.send_login_sync(contact, rpt.password, timeout=cfg.timeout)
         if ev is None or ev.type != EventType.LOGIN_SUCCESS:
@@ -336,7 +358,7 @@ async def login(mc: MeshCore, contact: dict, rpt: RepeaterCfg, cfg: Config) -> b
 # Conversion to InfluxDB points
 # --------------------------------------------------------------------------
 
-def status_point(rpt: RepeaterCfg, key: str, st: dict, ts: int) -> Optional[Point]:
+def status_point(rpt: NodeCfg, key: str, st: dict, ts: int) -> Optional[Point]:
     p = Point("meshcore_repeater_status").tag("repeater", rpt.name).tag("pubkey", key[:12])
     n = 0
     for src, dst in STATUS_FIELDS.items():
@@ -349,12 +371,13 @@ def status_point(rpt: RepeaterCfg, key: str, st: dict, ts: int) -> Optional[Poin
     return p.time(ts, WritePrecision.S) if n else None
 
 
-def telemetry_points(rpt: RepeaterCfg, key: str, lpp: list[dict], ts: int) -> list[Point]:
+def telemetry_points(rpt: NodeCfg, key: str, lpp: list[dict], ts: int,
+                     measurement: str = "meshcore_repeater_telemetry", tag: str = "repeater") -> list[Point]:
     """One point per LPP entry: tags channel + sensor type, value(s) as float fields."""
     pts = []
     for item in lpp or []:
-        p = (Point("meshcore_repeater_telemetry")
-             .tag("repeater", rpt.name).tag("pubkey", key[:12])
+        p = (Point(measurement)
+             .tag(tag, rpt.name).tag("pubkey", key[:12])
              .tag("channel", str(item.get("channel")))
              .tag("sensor", str(item.get("type"))))
         val = item.get("value")
@@ -372,7 +395,7 @@ def telemetry_points(rpt: RepeaterCfg, key: str, lpp: list[dict], ts: int) -> li
     return pts
 
 
-def neighbour_points(rpt: RepeaterCfg, key: str, nb: dict, mc: MeshCore, ts: int) -> list[Point]:
+def neighbour_points(rpt: NodeCfg, key: str, nb: dict, mc: MeshCore, ts: int) -> list[Point]:
     pts = [Point("meshcore_repeater_neighbours")
            .tag("repeater", rpt.name).tag("pubkey", key[:12])
            .field("count", int(nb.get("neighbours_count", 0)))
@@ -407,7 +430,7 @@ def battery_from_telemetry(lpp: Optional[list[dict]]) -> Optional[int]:
 
 
 
-async def poll_repeater(mc: MeshCore, rpt: RepeaterCfg, cfg: Config, state: RepeaterState) -> list[Point]:
+async def poll_repeater(mc: MeshCore, rpt: NodeCfg, cfg: Config, state: RepeaterState) -> list[Point]:
     t0 = time.monotonic()
     ts = int(time.time())
     state.last_poll = time.time()
@@ -494,6 +517,138 @@ async def poll_repeater(mc: MeshCore, rpt: RepeaterCfg, cfg: Config, state: Repe
     return pts
 
 
+async def req_telemetry(mc: MeshCore, contact: dict, want: int, timeout: float) -> Optional[list]:
+    """Telemetry request asking only for the permission categories in `want`.
+    The first request byte is an inverse mask the node applies to what it allows."""
+    res = await mc.commands.send_binary_req(contact, BinaryReqType.TELEMETRY,
+                                            data=bytes([~want & 0xFF, 0, 0]), timeout=timeout)
+    if res is None or res.type == EventType.ERROR:
+        return None
+    wait = timeout or res.payload["suggested_timeout"] / 800
+    ev = await mc.dispatcher.wait_for_event(EventType.TELEMETRY_RESPONSE,
+                                            attribute_filters={"tag": res.payload["expected_ack"].hex()},
+                                            timeout=wait)
+    return ev.payload["lpp"] if ev else None
+
+
+async def poll_companion(mc: MeshCore, node: NodeCfg, cfg: Config, state: RepeaterState) -> list[Point]:
+    """Remote companion: telemetry only, no login. Only answers if its owner allows
+    telemetry (for everyone, or for contacts they've flagged) and it knows us."""
+    t0 = time.monotonic()
+    ts = int(time.time())
+    state.last_poll = time.time()
+
+    await mc.ensure_contacts(follow=True)
+    contact = find_contact(mc, node)
+    if contact is None:
+        msg = "not in companion's contact list (wait for its advert, or add it)"
+        log.error("%s: %s", node.name, msg)
+        state.last_result = {"ts": ts, "success": False, "error": msg}
+        return [Point("meshcore_companion_poll").tag("companion", node.name).field("success", 0)
+                .time(ts, WritePrecision.S)]
+    key = contact["public_key"]
+
+    want = TELEM_PERM_BASE | TELEM_PERM_ENVIRONMENT | (TELEM_PERM_LOCATION if node.location else 0)
+    lpp = await retry(f"{node.name} telemetry", cfg.retries,
+                      lambda: req_telemetry(mc, contact, want, cfg.timeout))
+    pts: list[Point] = []
+    battery_mv = None
+    if lpp is not None:
+        pts += telemetry_points(node, key, lpp, ts, "meshcore_companion_telemetry", "companion")
+        battery_mv = battery_from_telemetry(lpp)
+    state.update_battery(node, battery_mv)
+    success = lpp is not None
+    duration = round(time.monotonic() - t0, 2)
+    if success:
+        state.last_success = time.time()
+    state.last_result = {
+        "ts": ts, "success": success, "battery_mv": battery_mv, "duration_s": duration,
+        "path_len": contact.get("out_path_len", -1), "pubkey": key[:12],
+        "error": "" if success else
+                 "no telemetry reply (owner may not share telemetry, may not have us as a contact, or is out of range)",
+    }
+    pts.append(Point("meshcore_companion_poll")
+               .tag("companion", node.name).tag("pubkey", key[:12])
+               .field("success", int(success))
+               .field("path_len", int(contact.get("out_path_len", -1)))
+               .field("duration_s", float(duration))
+               .field("low_power_mode", int(bool(state.low_power)))
+               .field("interval_s", int(state.interval(node)))
+               .time(ts, WritePrecision.S))
+    log.info("%s: companion telemetry %s in %.1fs, battery=%s mV, next in %ds", node.name,
+             "ok" if success else "FAILED", duration, battery_mv, state.interval(node))
+    return pts
+
+
+async def poll_node(mc: MeshCore, node: NodeCfg, cfg: Config, state: RepeaterState) -> list[Point]:
+    if node.kind == "companion":
+        return await poll_companion(mc, node, cfg, state)
+    return await poll_repeater(mc, node, cfg, state)
+
+
+# Local companion stats (CMD_GET_STATS): response key -> InfluxDB field
+LOCAL_STATS_FIELDS = {
+    "battery_mv": "battery_mv", "uptime_secs": "uptime_s", "errors": "err_flags", "queue_len": "tx_queue_len",
+    "noise_floor": "noise_floor_dbm", "last_rssi": "last_rssi_dbm", "last_snr": "last_snr_db",
+    "tx_air_secs": "tx_airtime_s", "rx_air_secs": "rx_airtime_s",
+    "recv": "packets_recv", "sent": "packets_sent", "flood_tx": "sent_flood", "direct_tx": "sent_direct",
+    "flood_rx": "recv_flood", "direct_rx": "recv_direct", "recv_errors": "recv_errors",
+}
+CONTACT_TYPES = {1: "chat", 2: "repeater", 3: "room", 4: "sensor"}
+
+
+async def collect_local(mc: MeshCore) -> tuple[dict, Optional[list], list[str]]:
+    """Stats from the attached companion over USB/TCP/BLE: no mesh airtime.
+    Returns (stats, self-telemetry LPP, unsupported request names)."""
+    stats: dict = {}
+    unsupported: list[str] = []
+    for name, fn in (("core", mc.commands.get_stats_core), ("radio", mc.commands.get_stats_radio),
+                     ("packets", mc.commands.get_stats_packets)):
+        try:
+            ev = await fn()
+        except Exception as e:  # noqa: BLE001 - older firmware may just not answer
+            log.debug("local stats %s failed: %s", name, e)
+            ev = None
+        if ev is None or ev.type == EventType.ERROR:
+            unsupported.append(name)
+        else:
+            stats.update({k: v for k, v in ev.payload.items() if v is not None})
+    lpp = None
+    try:
+        ev = await mc.commands.get_self_telemetry()
+        if ev is not None and ev.type != EventType.ERROR:
+            lpp = ev.payload.get("lpp")
+    except Exception as e:  # noqa: BLE001
+        log.debug("self telemetry failed: %s", e)
+    if lpp is None:
+        unsupported.append("telemetry")
+    # What the companion hears: contact counts by type, and how many advertised in the last hour.
+    now = time.time()
+    contacts = list((mc.contacts or {}).values())
+    stats["contacts"] = len(contacts)
+    for t, label in CONTACT_TYPES.items():
+        stats[f"contacts_{label}"] = sum(1 for c in contacts if c.get("type") == t)
+    stats["heard_1h"] = sum(1 for c in contacts if now - c.get("last_advert", 0) < 3600)
+    if "battery_mv" not in stats and (mv := battery_from_telemetry(lpp)):
+        stats["battery_mv"] = mv
+    return stats, lpp, unsupported
+
+
+def local_points(name: str, key: str, stats: dict, lpp: Optional[list], ts: int) -> list[Point]:
+    p = Point("meshcore_local_stats").tag("companion", name).tag("pubkey", key[:12])
+    for src, dst in LOCAL_STATS_FIELDS.items():
+        if src in stats:
+            v = stats[src]
+            p = p.field(dst, float(v) if src == "last_snr" else int(v))
+    if "battery_mv" in stats:
+        p = p.field("battery_v", stats["battery_mv"] / 1000.0)
+    for k in ("contacts", "heard_1h", *(f"contacts_{t}" for t in CONTACT_TYPES.values())):
+        p = p.field(k, int(stats[k]))
+    pts = [p.time(ts, WritePrecision.S)]
+    pts += telemetry_points(NodeCfg(name=name), key, lpp or [], ts, "meshcore_local_telemetry", "companion")
+    return pts
+
+
 def _influx_client(ic: dict) -> InfluxDBClientAsync:
     return InfluxDBClientAsync(url=ic["url"], token=ic.get("token", ""), org=ic.get("org") or "-",
                                timeout=10_000)
@@ -568,11 +723,13 @@ class Collector:
         self.raw = read_raw(cfg_path)
         self.cfg = Config.from_raw(self.raw)
         self.states = load_state(self.cfg.state_file)
-        for r in self.cfg.repeaters:
+        for r in self.cfg.nodes:
             self.states.setdefault(r.name, RepeaterState())
         self.mc: Optional[MeshCore] = None
         self.companion = {"connected": False, "name": None, "error": None, "since": None}
         self.influx_status: dict = {"ok": None, "error": None, "last_write": None, "points": 0}
+        self.local: dict = {"ts": None, "stats": {}, "unsupported": [], "error": None}
+        self._local_last = 0.0
         self.polling: Optional[str] = None
         self.force: set[str] = set()
         self.wake = asyncio.Event()
@@ -617,7 +774,7 @@ class Collector:
         for old_name, new_name in (renamed or {}).items():
             if old_name in self.states:
                 self.states[new_name] = self.states.pop(old_name)
-        names = {r.name for r in cfg.repeaters}
+        names = {r.name for r in cfg.nodes}
         for n in list(self.states):
             if n not in names:
                 del self.states[n]
@@ -716,28 +873,61 @@ class Collector:
             log.error("could not save state: %s", e)
 
     # ---- scheduling ----
-    def due(self, now: float, force_all: bool = False) -> list[RepeaterCfg]:
-        return [r for r in self.cfg.repeaters
+    def local_next_due(self) -> Optional[float]:
+        if not self.cfg.local_interval or self.mc is None:
+            return None
+        return self._local_last + self.cfg.local_interval
+
+    async def poll_local(self, force: bool = False) -> None:
+        """Stats from the attached companion itself (no mesh airtime)."""
+        nd = self.local_next_due()
+        if nd is None or (not force and nd > time.time()):
+            return
+        self._local_last = time.time()
+        ts = int(self._local_last)
+        try:
+            stats, lpp, unsupported = await collect_local(self.mc)
+        except Exception as e:  # noqa: BLE001 - e.g. radio unplugged
+            self.local.update(error=str(e) or type(e).__name__)
+            log.error("local companion stats failed: %s", e)
+            await self._disconnect()
+            self._next_connect = time.time() + self.RECONNECT_DELAY
+            return
+        if set(unsupported) != set(self.local["unsupported"]) and unsupported:
+            log.info("local companion: not supported by its firmware: %s", ", ".join(unsupported))
+        self.local.update(ts=ts, stats=stats, unsupported=unsupported, error=None)
+        info = self.mc.self_info or {}
+        await self._write(local_points(info.get("name") or "companion", info.get("public_key", ""),
+                                       stats, lpp, ts))
+
+    def due(self, now: float, force_all: bool = False) -> list[NodeCfg]:
+        return [r for r in self.cfg.nodes
                 if r.enabled and (force_all or r.name in self.force
                                   or self.states[r.name].next_due(r) <= now)]
 
     async def poll_due(self, force_all: bool = False) -> bool:
-        """Poll every repeater that is due. Returns False if the radio was unavailable."""
+        """Poll the local companion and every node that is due.
+        Returns False if the radio was unavailable."""
         due = self.due(time.time(), force_all)
-        if not due:
+        local_due = (self.cfg.local_interval > 0 and
+                     (force_all or self._local_last + self.cfg.local_interval <= time.time()))
+        if not due and not local_due:
             return True
         if not await self._ensure_companion():
+            return False
+        await self.poll_local(force=force_all)
+        if self.mc is None:
             return False
         for rpt in due:
             if self.stopping or self._reconnect:
                 break
-            if rpt not in self.cfg.repeaters:     # removed/edited while we were busy
+            if rpt not in self.cfg.nodes:     # removed/edited while we were busy
                 continue
             self.force.discard(rpt.name)
             state = self.states[rpt.name]
             self.polling = rpt.name
             try:
-                pts = await poll_repeater(self.mc, rpt, self.cfg, state)
+                pts = await poll_node(self.mc, rpt, self.cfg, state)
             except Exception as e:  # noqa: BLE001 - radio trouble: reconnect later
                 log.error("%s: poll failed: %s", rpt.name, e)
                 state.last_result = {"ts": int(time.time()), "success": False, "error": f"poll failed: {e}"}
@@ -761,8 +951,10 @@ class Collector:
             if self.stopping:
                 break
             now = time.time()
-            enabled = [r for r in self.cfg.repeaters if r.enabled]
+            enabled = [r for r in self.cfg.nodes if r.enabled]
             wake_at = min((self.states[r.name].next_due(r) for r in enabled), default=now + 3600)
+            if (ld := self.local_next_due()) is not None:
+                wake_at = min(wake_at, ld)
             if self.mc is None and self.cfg.companion_configured:
                 wake_at = max(wake_at, self._next_connect) if enabled else self._next_connect
             try:
@@ -776,8 +968,8 @@ async def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("-c", "--config", default="config.toml")
     ap.add_argument("--once", action="store_true",
-                    help="poll repeaters that are due, then exit (for cron/systemd timers); no web UI")
-    ap.add_argument("--force", action="store_true", help="with --once: poll every repeater even if not due")
+                    help="poll nodes that are due, then exit (for cron/systemd timers); no web UI")
+    ap.add_argument("--force", action="store_true", help="with --once: poll every node even if not due")
     ap.add_argument("--dry-run", action="store_true", help="print line protocol instead of writing")
     ap.add_argument("--set-password", action="store_true",
                     help="set the web UI password (prompts, or reads one line from stdin)")
@@ -810,7 +1002,7 @@ async def main() -> int:
 
     if args.once:
         if not col.due(time.time(), args.force):
-            log.info("no repeater due yet (use --force to poll anyway)")
+            log.info("nothing due yet (use --force to poll anyway)")
         ok = await col.poll_due(force_all=args.force)
         await col._disconnect()
         return 0 if ok else 1

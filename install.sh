@@ -137,6 +137,7 @@ interval_seconds = 900
 retries = 3
 timeout_seconds = 0
 state_file = "state.json"
+local_stats_interval_seconds = 60
 low_battery_mv = 3500
 recover_battery_mv = 3750
 low_battery_interval_seconds = 3600

@@ -116,7 +116,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
     <button class="btn sm" id="logoutBtn">Sign out</button>
   </div>
   <nav id="tabs">
-    <button data-tab="repeaters" class="active">Repeaters</button>
+    <button data-tab="repeaters" class="active">Nodes</button>
     <button data-tab="companion">Companion radio</button>
     <button data-tab="influx">InfluxDB</button>
     <button data-tab="poll">Polling defaults</button>
@@ -131,11 +131,11 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
     <div class="stats" id="summary"></div>
     <div class="card">
       <div class="row" style="margin-bottom:8px">
-        <h2 style="margin:0">Repeaters</h2><span class="spacer"></span>
-        <button class="btn primary" id="addRepBtn">Add repeater</button>
+        <h2 style="margin:0">Nodes</h2><span class="spacer"></span>
+        <button class="btn primary" id="addRepBtn">Add node</button>
       </div>
       <table class="rtable">
-        <thead><tr><th>Name</th><th>Status</th><th>Battery</th><th>Last success</th><th>Next poll</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Type</th><th>Status</th><th>Battery</th><th>Last success</th><th>Next poll</th><th></th></tr></thead>
         <tbody id="repRows"></tbody>
       </table>
     </div>
@@ -144,8 +144,18 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
   <!-- Companion -->
   <section data-panel="companion" class="hidden">
     <div class="card">
+      <div class="row" style="margin-bottom:8px">
+        <h2 style="margin:0">This companion</h2><span class="spacer"></span>
+        <span class="muted small" id="localWhen"></span>
+        <button class="btn sm" id="localRefresh">Refresh</button>
+      </div>
+      <p class="muted small" style="margin-top:0">Read over the local connection, so it costs no mesh airtime. Counters are cumulative since the companion booted.</p>
+      <div class="stats" id="localStats" style="margin-bottom:0"></div>
+      <div class="muted small" id="localNote"></div>
+    </div>
+    <div class="card">
       <h2>Connection</h2>
-      <p class="muted small" style="margin-top:-6px">The companion radio attached to this server. It relays requests to the repeaters over the mesh.</p>
+      <p class="muted small" style="margin-top:-6px">The companion radio attached to this server. It relays requests to the other nodes over the mesh.</p>
       <form id="connForm">
         <div class="grid">
           <label class="f">Type
@@ -210,6 +220,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
           <label class="f">Poll interval (seconds) <input type="number" name="interval_seconds" min="60" placeholder="900"><span class="hint">15 min is a good default; each poll uses shared airtime.</span></label>
           <label class="f">Retries per request <input type="number" name="retries" min="1" placeholder="3"></label>
           <label class="f">Timeout (seconds) <input type="number" name="timeout_seconds" min="0" step="any" placeholder="0"><span class="hint">0 = radio's suggestion (scales with hops)</span></label>
+          <label class="f">Local companion stats every (s) <input type="number" name="local_stats_interval_seconds" min="0" placeholder="60"><span class="hint">Stats of the attached companion; no airtime. 0 = off</span></label>
         </div>
         <fieldset><legend>Low-battery back-off</legend>
           <div class="grid">
@@ -253,19 +264,30 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
   <div class="head"><span id="repDlgTitle">Add repeater</span><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
   <div class="body">
     <form id="repForm">
-      <label class="f" id="pickWrap">Pick a repeater the companion has heard
+      <div id="typeWrap" style="margin-bottom:14px">
+        <label class="cb"><input type="radio" name="ntype" value="repeater" checked> Repeater</label>
+        <label class="cb"><input type="radio" name="ntype" value="companion"> Companion <span class="muted">(someone else's chat node)</span></label>
+      </div>
+      <label class="f" id="pickWrap"><span id="pickLabel">Pick a node your radio has heard</span>
         <select name="pick"><option value="">— or type the details below —</option></select>
       </label>
+      <p class="small hidden" id="compNote" style="background:var(--info-bg);color:var(--text);padding:10px 12px;border-radius:8px;margin:14px 0 0">
+        Companions only answer telemetry requests (battery, temperature, and any sensors), and only if their owner
+        allows it, either for everyone or for contacts they've marked. They must also have <b>this</b> companion in their contacts.
+        There is no login, so no password.</p>
       <div class="grid" style="margin-top:14px">
         <label class="f">Name <input type="text" name="name" required><span class="hint">Must match the advert name unless a key prefix is set. Also the Grafana label, so renaming starts a new series.</span></label>
-        <label class="f">Password <input type="password" name="password" autocomplete="off"><span class="hint">Guest is enough; admin unlocks extra sensors</span></label>
+        <label class="f" data-only="repeater">Password <input type="password" name="password" autocomplete="off"><span class="hint">Guest (or blank, if allowed) is enough; admin unlocks extra sensors</span></label>
         <label class="f">Public key prefix <input type="text" name="pubkey_prefix" placeholder="optional, e.g. a1b2c3d4"><span class="hint">Use if two nodes share a name</span></label>
       </div>
       <div style="margin-top:14px">
         <label class="cb"><input type="checkbox" name="enabled" checked> Enabled</label>
-        <label class="cb"><input type="checkbox" name="status" checked> Status</label>
-        <label class="cb"><input type="checkbox" name="telemetry" checked> Telemetry</label>
-        <label class="cb"><input type="checkbox" name="neighbours" checked> Neighbours</label>
+        <span data-only="repeater">
+          <label class="cb"><input type="checkbox" name="status" checked> Status</label>
+          <label class="cb"><input type="checkbox" name="telemetry" checked> Telemetry</label>
+          <label class="cb"><input type="checkbox" name="neighbours" checked> Neighbours</label>
+        </span>
+        <label class="cb" data-only="companion"><input type="checkbox" name="location"> Include location (GPS) <span class="muted">— only with the owner's agreement</span></label>
       </div>
       <fieldset><legend>Overrides (blank = use polling defaults)</legend>
         <div class="grid">
@@ -274,7 +296,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
           <label class="f">Recover at (mV) <input type="number" name="recover_battery_mv" min="0"></label>
           <label class="f">Low-power interval (s) <input type="number" name="low_battery_interval_seconds" min="60"></label>
         </div>
-        <div style="margin-top:12px" class="small">
+        <div style="margin-top:12px" class="small" data-only="repeater">
           <label class="cb"><input type="checkbox" name="skip_override"> Override low-power skip list:</label>
           <label class="cb"><input type="checkbox" name="skip_status"> status</label>
           <label class="cb"><input type="checkbox" name="skip_telemetry"> telemetry</label>
@@ -285,7 +307,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <button class="btn primary" type="submit">Save</button>
         <span class="msg bad" id="repMsg"></span>
         <span class="spacer"></span>
-        <button class="btn danger hidden" type="button" id="repDelete">Delete repeater</button>
+        <button class="btn danger hidden" type="button" id="repDelete">Delete</button>
       </div>
     </form>
   </div>
@@ -357,7 +379,7 @@ async function refresh() {
   if ($("#app").classList.contains("hidden")) return;
   try {
     status = await api("/api/status");
-    renderHeader(); renderRepeaters(); renderInfluxStats();
+    renderHeader(); renderRepeaters(); renderInfluxStats(); renderLocal();
     const t = activeTab();
     if (t === "companion") await loadContacts();
     if (t === "logs") await loadLogs();
@@ -385,12 +407,12 @@ function repStatus(r) {
 }
 
 function renderRepeaters() {
-  const reps = status.repeaters, now = status.now;
+  const reps = status.nodes, now = status.now;
   const okN = reps.filter(r => r.enabled && r.result?.success).length;
   const lowN = reps.filter(r => r.low_power).length;
   const c = status.companion;
   $("#summary").innerHTML = [
-    ["Repeaters", `${reps.filter(r => r.enabled).length} enabled`],
+    ["Nodes", `${reps.filter(r => r.enabled && r.type === "repeater").length} repeaters · ${reps.filter(r => r.enabled && r.type === "companion").length} companions`],
     ["Healthy", `${okN} / ${reps.filter(r => r.enabled).length}`],
     ["Low-power mode", lowN],
     ["Companion", c.connected ? esc(c.name || "connected") : c.configured ? "disconnected" : "not set up"],
@@ -403,6 +425,7 @@ function renderRepeaters() {
     const next = !r.enabled ? "—" : r.polling ? "now" : (status.companion.connected ? ago(r.next_due, now) : "waiting for radio");
     return `<tr>
       <td data-l="Name"><div class="c"><b>${esc(r.name)}</b>${err}</div></td>
+      <td data-l="Type"><div class="c"><span class="muted">${r.type === "companion" ? "Companion" : "Repeater"}</span></div></td>
       <td data-l="Status"><div class="c"><span class="pill ${cls}">${label}</span></div></td>
       <td data-l="Battery" class="num"><div class="c">${v} ${r.low_power ? '<span class="pill warn">low power</span>' : ""}</div></td>
       <td data-l="Last success" class="num"><div class="c">${ago(r.last_success, now)}</div></td>
@@ -412,12 +435,12 @@ function renderRepeaters() {
         <button class="btn sm" data-act="edit" data-name="${esc(r.name)}">Edit</button>
       </div></td></tr>`;
   }).join("");
-  $("#repRows").innerHTML = rows || `<tr><td colspan="6" class="empty">No repeaters yet. Add one, or pick one from the Companion radio tab.</td></tr>`;
+  $("#repRows").innerHTML = rows || `<tr><td colspan="7" class="empty">No nodes yet. Add one, or pick one from the Companion radio tab.</td></tr>`;
 }
 $("#repRows").addEventListener("click", async e => {
   const b = e.target.closest("button[data-act]"); if (!b) return;
   if (b.dataset.act === "edit") openRepeater(b.dataset.name);
-  if (b.dataset.act === "poll") { b.disabled = true; await api(`/api/repeaters/${encodeURIComponent(b.dataset.name)}/poll`, {method: "POST", body: {}}); refresh(); }
+  if (b.dataset.act === "poll") { b.disabled = true; await api(`/api/nodes/${encodeURIComponent(b.dataset.name)}/poll`, {method: "POST", body: {}}); refresh(); }
 });
 
 function renderInfluxStats() {
@@ -437,7 +460,7 @@ async function loadContacts() {
     <td data-l="Public key"><div class="c"><code>${esc(c.pubkey.slice(0, 12))}</code></div></td>
     <td data-l="Hops" class="num"><div class="c">${c.path_len < 0 ? "flood" : c.path_len}</div></td>
     <td data-l="Last advert" class="num"><div class="c">${c.last_advert ? ago(c.last_advert) : "—"}</div></td>
-    <td class="act"><div class="actions">${c.type === 2 ? (c.configured ? '<span class="pill ok">added</span>' : `<button class="btn sm" data-add="${esc(c.pubkey)}">Add</button>`) : ""}</div></td></tr>`).join("")
+    <td class="act"><div class="actions">${c.type === 1 || c.type === 2 ? (c.configured ? '<span class="pill ok">added</span>' : `<button class="btn sm" data-add="${esc(c.pubkey)}">Add</button>`) : ""}</div></td></tr>`).join("")
     || `<tr><td colspan="6" class="empty">${d.connected ? "The companion hasn't heard any contacts yet." : "Companion radio not connected."}</td></tr>`;
 }
 $("#contactRows").addEventListener("click", e => {
@@ -468,7 +491,7 @@ function fillForms() {
   ["url", "org", "bucket"].forEach(k => xf[k].value = ix[k] || ""); setSecret(xf.token, ix.token);
   // poll
   const p = config.poll, pf = $("#pollForm");
-  ["interval_seconds", "retries", "timeout_seconds", "low_battery_mv", "recover_battery_mv", "low_battery_interval_seconds"].forEach(k => pf[k].value = p[k] ?? "");
+  ["interval_seconds", "retries", "timeout_seconds", "low_battery_mv", "recover_battery_mv", "low_battery_interval_seconds", "local_stats_interval_seconds"].forEach(k => pf[k].value = p[k] ?? "");
   const skip = p.low_battery_skip ?? ["neighbours"];
   KINDS.forEach(k => pf["skip_" + k].checked = skip.includes(k));
 }
@@ -519,7 +542,7 @@ $("#influxTestBtn").onclick = async () => {
 $("#pollForm").addEventListener("submit", async e => {
   e.preventDefault(); const f = e.target;
   const body = {};
-  ["interval_seconds", "retries", "low_battery_mv", "recover_battery_mv", "low_battery_interval_seconds", "timeout_seconds"].forEach(k => body[k] = num(f[k].value));
+  ["interval_seconds", "retries", "low_battery_mv", "recover_battery_mv", "low_battery_interval_seconds", "timeout_seconds", "local_stats_interval_seconds"].forEach(k => body[k] = num(f[k].value));
   body.low_battery_skip = KINDS.filter(k => f["skip_" + k].checked);
   try { await api("/api/config/poll", {method: "PUT", body}); await loadConfig(); setMsg($("#pollMsg"), "Saved", true); }
   catch (err) { setMsg($("#pollMsg"), err.message, false); }
@@ -535,23 +558,37 @@ $("#pwForm").addEventListener("submit", async e => {
 // ------------------------------------------------------------- repeater dialog
 const dlg = $("#repDlg"), rf = $("#repForm");
 const OVR = ["interval_seconds", "low_battery_mv", "recover_battery_mv", "low_battery_interval_seconds"];
+const CTYPE = {repeater: 2, companion: 1};
+let dlgType = "repeater";
+function setDlgType(t) {
+  dlgType = t;
+  $$("#repForm [data-only]").forEach(el => el.classList.toggle("hidden", el.dataset.only !== t));
+  $("#compNote").classList.toggle("hidden", t !== "companion");
+  $("#pickLabel").textContent = `Pick a ${t} your radio has heard`;
+  if (!editing) {
+    $("#repDlgTitle").textContent = `Add ${t}`;
+    const avail = contacts.filter(c => c.type === CTYPE[t] && !c.configured);
+    rf.pick.innerHTML = `<option value="">${avail.length ? "— or type the details below —" : `No unconfigured ${t}s heard yet`}</option>` +
+      avail.map(c => `<option value="${esc(c.pubkey)}">${esc(c.name)} · ${esc(c.pubkey.slice(0, 8))} · ${c.path_len < 0 ? "flood" : c.path_len + " hop(s)"}</option>`).join("");
+  }
+}
 async function openRepeater(name, fromContact) {
   await loadConfig();
   editing = name;
   rf.reset(); $("#repMsg").textContent = "";
-  const r = name ? config.repeaters.find(x => x.name === name) : {};
-  $("#repDlgTitle").textContent = name ? `Edit ${name}` : "Add repeater";
+  const r = name ? config.nodes.find(x => x.name === name) : {};
+  const type = r.type || (fromContact?.type === 1 ? "companion" : "repeater");
+  $("#repDlgTitle").textContent = name ? `Edit ${name}` : `Add ${type}`;
   $("#repDelete").classList.toggle("hidden", !name);
   $("#pickWrap").classList.toggle("hidden", !!name);
-  if (!name) {
-    try { contacts = (await api("/api/contacts")).contacts; } catch {}
-    const reps = contacts.filter(c => c.type === 2 && !c.configured);
-    rf.pick.innerHTML = `<option value="">${reps.length ? "— or type the details below —" : "No unconfigured repeaters heard yet"}</option>` +
-      reps.map(c => `<option value="${esc(c.pubkey)}">${esc(c.name)} · ${esc(c.pubkey.slice(0, 8))} · ${c.path_len < 0 ? "flood" : c.path_len + " hop(s)"}</option>`).join("");
-  }
+  $("#typeWrap").classList.toggle("hidden", !!name);
+  if (!name) { try { contacts = (await api("/api/contacts")).contacts; } catch {} }
+  rf.querySelector(`[name=ntype][value=${type}]`).checked = true;
+  setDlgType(type);
   rf.name.value = r.name || ""; rf.pubkey_prefix.value = r.pubkey_prefix || "";
   setSecret(rf.password, r.password);
   for (const k of ["enabled", ...KINDS]) rf[k].checked = r[k] ?? true;
+  rf.location.checked = !!r.location;
   const d = config.poll;
   const dflt = {interval_seconds: d.interval_seconds ?? 900, low_battery_mv: d.low_battery_mv ?? 0,
                 recover_battery_mv: d.recover_battery_mv ?? d.low_battery_mv ?? 0, low_battery_interval_seconds: d.low_battery_interval_seconds ?? 3600};
@@ -563,6 +600,7 @@ async function openRepeater(name, fromContact) {
   if (fromContact) { rf.name.value = fromContact.name; rf.pubkey_prefix.value = fromContact.pubkey.slice(0, 8); rf.pick.value = fromContact.pubkey; }
   dlg.showModal();
 }
+$$("#repForm [name=ntype]").forEach(el => el.addEventListener("change", () => setDlgType(el.value)));
 function syncSkip() { KINDS.forEach(k => rf["skip_" + k].disabled = !rf.skip_override.checked); }
 rf.skip_override.addEventListener("change", syncSkip);
 rf.pick.addEventListener("change", () => {
@@ -573,23 +611,54 @@ $("#addRepBtn").onclick = () => openRepeater(null);
 dlg.addEventListener("click", e => { if (e.target.closest("[data-close]")) dlg.close(); });
 rf.addEventListener("submit", async e => {
   e.preventDefault();
-  const body = {name: rf.name.value, password: secretVal(rf.password), pubkey_prefix: rf.pubkey_prefix.value};
-  for (const k of ["enabled", ...KINDS]) body[k] = rf[k].checked;
+  const body = {name: rf.name.value, pubkey_prefix: rf.pubkey_prefix.value, enabled: rf.enabled.checked};
+  if (dlgType === "repeater") {
+    body.password = secretVal(rf.password);
+    for (const k of KINDS) body[k] = rf[k].checked;
+    body.low_battery_skip = rf.skip_override.checked ? KINDS.filter(k => rf["skip_" + k].checked) : null;
+  } else {
+    body.location = rf.location.checked;
+  }
   OVR.forEach(k => body[k] = num(rf[k].value));
-  body.low_battery_skip = rf.skip_override.checked ? KINDS.filter(k => rf["skip_" + k].checked) : null;
   try {
-    if (editing) await api(`/api/repeaters/${encodeURIComponent(editing)}`, {method: "PUT", body});
-    else await api("/api/repeaters", {method: "POST", body});
+    if (editing) await api(`/api/nodes/${encodeURIComponent(editing)}`, {method: "PUT", body});
+    else await api("/api/nodes", {method: "POST", body: {...body, type: dlgType}});
     dlg.close(); await loadConfig(); refresh();
   } catch (err) { $("#repMsg").textContent = err.message; }
 });
 $("#repDelete").onclick = async () => {
   const b = $("#repDelete");
-  if (b.dataset.confirm !== "1") { b.dataset.confirm = "1"; b.textContent = "Click again to delete"; setTimeout(() => { b.dataset.confirm = ""; b.textContent = "Delete repeater"; }, 4000); return; }
-  b.dataset.confirm = ""; b.textContent = "Delete repeater";
-  try { await api(`/api/repeaters/${encodeURIComponent(editing)}`, {method: "DELETE"}); dlg.close(); await loadConfig(); refresh(); }
+  if (b.dataset.confirm !== "1") { b.dataset.confirm = "1"; b.textContent = "Click again to delete"; setTimeout(() => { b.dataset.confirm = ""; b.textContent = "Delete"; }, 4000); return; }
+  b.dataset.confirm = ""; b.textContent = "Delete";
+  try { await api(`/api/nodes/${encodeURIComponent(editing)}`, {method: "DELETE"}); dlg.close(); await loadConfig(); refresh(); }
   catch (err) { $("#repMsg").textContent = err.message; }
 };
+
+// ------------------------------------------------------------- local companion stats
+function renderLocal() {
+  const L = status.local, st = L.stats || {}, c = status.companion;
+  const v = (x, f) => x === undefined || x === null ? "—" : f(x);
+  const tiles = [
+    ["Battery", v(st.battery_mv, x => (x / 1000).toFixed(2) + " V")],
+    ["Uptime", v(st.uptime_secs, x => x >= 86400 ? `${(x / 86400).toFixed(1)} d` : dur(x))],
+    ["Noise floor", v(st.noise_floor, x => `${x} dBm`)],
+    ["Last RSSI", v(st.last_rssi, x => `${x} dBm`)],
+    ["Last SNR", v(st.last_snr, x => `${x} dB`)],
+    ["Packets rx / tx", st.recv === undefined ? "—" : `${st.recv.toLocaleString()} / ${st.sent.toLocaleString()}`],
+    ["Airtime tx / rx", st.tx_air_secs === undefined ? "—" : `${dur(st.tx_air_secs)} / ${dur(st.rx_air_secs)}`],
+    ["TX queue", v(st.queue_len, x => x)],
+    ["Contacts heard (1 h)", v(st.heard_1h, x => `${x} of ${st.contacts}`)],
+  ];
+  $("#localStats").innerHTML = tiles.map(([k, val]) => `<div class="stat"><div class="k">${k}</div><div class="v">${val}</div></div>`).join("");
+  $("#localWhen").textContent = !L.interval ? "collection off" : L.ts ? `updated ${ago(L.ts, status.now)}` : "";
+  $("#localRefresh").disabled = !c.connected || !L.interval;
+  const notes = [];
+  if (!c.connected) notes.push("Companion not connected.");
+  if (L.error) notes.push(`Error: ${esc(L.error)}`);
+  if (L.unsupported?.length) notes.push(`Not supported by this companion's firmware: ${esc(L.unsupported.join(", "))} (update the firmware to get these).`);
+  $("#localNote").innerHTML = notes.length ? `<div style="margin-top:10px">${notes.join(" ")}</div>` : "";
+}
+$("#localRefresh").onclick = async () => { await api("/api/companion/refresh", {method: "POST", body: {}}); setTimeout(refresh, 1500); };
 
 boot();
 </script>

@@ -1,5 +1,5 @@
 """
-Web UI for meshcore_influx: status, repeater management, companion radio and
+Web UI for meshcore_influx: status, node (repeater/companion) management, companion radio and
 InfluxDB settings. Runs inside the collector's event loop (aiohttp).
 
 Security model: one admin password (scrypt hash in [web] password_hash),
@@ -32,11 +32,16 @@ CONNECTION_KEYS = {"type": str, "port": str, "baudrate": int, "host": str, "addr
 INFLUX_KEYS = {"url": str, "token": str, "org": str, "bucket": str}
 POLL_KEYS = {"interval_seconds": int, "retries": int, "timeout_seconds": float,
              "low_battery_mv": int, "recover_battery_mv": int,
-             "low_battery_interval_seconds": int, "low_battery_skip": list}
+             "low_battery_interval_seconds": int, "low_battery_skip": list,
+             "local_stats_interval_seconds": int}
 REPEATER_KEYS = {"name": str, "password": str, "pubkey_prefix": str, "enabled": bool,
                  "status": bool, "telemetry": bool, "neighbours": bool,
                  "interval_seconds": int, "low_battery_mv": int, "recover_battery_mv": int,
                  "low_battery_interval_seconds": int, "low_battery_skip": list}
+COMPANION_KEYS = {"name": str, "pubkey_prefix": str, "enabled": bool, "location": bool,
+                  "interval_seconds": int, "low_battery_mv": int, "recover_battery_mv": int,
+                  "low_battery_interval_seconds": int}
+NODE_SCHEMAS = {"repeater": REPEATER_KEYS, "companion": COMPANION_KEYS}
 SECRET_KEYS = {"token", "password", "pin"}
 
 
@@ -155,11 +160,11 @@ class Api:
     # ------------------------------------------------------------ read
     async def status(self, request: web.Request) -> web.Response:
         col, now = self.col, time.time()
-        reps = []
-        for r in col.cfg.repeaters:
+        nodes = []
+        for r in col.cfg.nodes:
             st = col.states.get(r.name, mi.RepeaterState())
-            reps.append({
-                "name": r.name, "enabled": r.enabled,
+            nodes.append({
+                "name": r.name, "type": r.kind, "enabled": r.enabled,
                 "low_power": bool(st.low_power) and r.battery.enabled,
                 "battery_mv": st.battery_mv,
                 "interval": st.interval(r),
@@ -175,7 +180,9 @@ class Api:
             "companion": {**col.companion, "configured": col.cfg.companion_configured},
             "influx": {**col.influx_status, "configured": col.cfg.influx_configured,
                        "url": col.cfg.influx.get("url", ""), "bucket": col.cfg.influx.get("bucket", "")},
-            "repeaters": reps,
+            "nodes": nodes,
+            "local": {**col.local, "interval": col.cfg.local_interval,
+                      "pubkey": (col.mc.self_info or {}).get("public_key", "")[:12] if col.mc else ""},
             "dry_run": col.dry_run,
         })
 
@@ -186,18 +193,18 @@ class Api:
             "connection": self._mask(raw.get("connection", {})),
             "influxdb": self._mask(raw.get("influxdb", {})),
             "poll": poll,
-            "repeaters": [self._mask(r) for r in raw.get("repeater", [])],
+            "nodes": [{**self._mask(r), "type": kind} for kind in NODE_SCHEMAS for r in raw.get(kind, [])],
             "web": {k: v for k, v in raw.get("web", {}).items() if k != "password_hash"},
         })
 
     async def contacts(self, request: web.Request) -> web.Response:
-        configured = {r.name.lower() for r in self.col.cfg.repeaters}
-        prefixes = [r.pubkey_prefix for r in self.col.cfg.repeaters if r.pubkey_prefix]
+        configured = {r.name.lower() for r in self.col.cfg.nodes}
+        prefixes = [r.pubkey_prefix for r in self.col.cfg.nodes if r.pubkey_prefix]
         out = []
         for c in self.col.contacts():
             c["configured"] = c["name"].lower() in configured or any(c["pubkey"].startswith(p) for p in prefixes)
             out.append(c)
-        out.sort(key=lambda c: (c["type"] != 2, -c["last_advert"]))
+        out.sort(key=lambda c: ({2: 0, 1: 1}.get(c["type"], 2), -c["last_advert"]))
         return web.json_response({"connected": self.col.companion["connected"], "contacts": out})
 
     async def serial_ports(self, request: web.Request) -> web.Response:
@@ -237,43 +244,53 @@ class Api:
         ic = self._clean(body, INFLUX_KEYS, self.col.raw.get("influxdb", {}))
         return web.json_response(await mi.influx_test(ic))
 
-    def _find(self, raw: dict, name: str) -> int:
-        for i, r in enumerate(raw.get("repeater", [])):
-            if r.get("name", "").lower() == name.lower():
-                return i
-        raise web.HTTPNotFound(text=f"no repeater named {name!r}")
+    def _find(self, raw: dict, name: str) -> tuple[str, int]:
+        for kind in NODE_SCHEMAS:
+            for i, r in enumerate(raw.get(kind, [])):
+                if r.get("name", "").lower() == name.lower():
+                    return kind, i
+        raise web.HTTPNotFound(text=f"no node named {name!r}")
 
-    async def add_repeater(self, request: web.Request) -> web.Response:
+    async def add_node(self, request: web.Request) -> web.Response:
         body = await self._json(request)
+        kind = body.pop("type", "repeater")
+        if kind not in NODE_SCHEMAS:
+            raise web.HTTPBadRequest(text="type must be repeater or companion")
         raw = copy.deepcopy(self.col.raw)
-        raw.setdefault("repeater", []).append(self._clean(body, REPEATER_KEYS, {}))
+        raw.setdefault(kind, []).append(self._clean(body, NODE_SCHEMAS[kind], {}))
         resp = await self._apply(raw)
-        self.col.request_poll(raw["repeater"][-1]["name"])
+        self.col.request_poll(raw[kind][-1]["name"])
         return resp
 
-    async def update_repeater(self, request: web.Request) -> web.Response:
-        name = request.match_info["name"]
+    async def update_node(self, request: web.Request) -> web.Response:
         body = await self._json(request)
+        body.pop("type", None)          # a node's type can't change; delete and re-add instead
         raw = copy.deepcopy(self.col.raw)
-        i = self._find(raw, name)
-        old = raw["repeater"][i]
+        kind, i = self._find(raw, request.match_info["name"])
+        old = raw[kind][i]
         # Override fields absent from the body mean "inherit": don't carry the old value over.
         keep = {k: v for k, v in old.items() if k in ("password",) or k in body}
-        new = self._clean(body, REPEATER_KEYS, keep)
-        raw["repeater"][i] = new
+        new = self._clean(body, NODE_SCHEMAS[kind], keep)
+        raw[kind][i] = new
         renamed = {old["name"]: new["name"]} if new.get("name") and new["name"] != old["name"] else None
         return await self._apply(raw, renamed)
 
-    async def delete_repeater(self, request: web.Request) -> web.Response:
+    async def delete_node(self, request: web.Request) -> web.Response:
         raw = copy.deepcopy(self.col.raw)
-        del raw["repeater"][self._find(raw, request.match_info["name"])]
+        kind, i = self._find(raw, request.match_info["name"])
+        del raw[kind][i]
         return await self._apply(raw)
 
     async def poll_now(self, request: web.Request) -> web.Response:
         name = request.match_info["name"]
-        if not any(r.name == name for r in self.col.cfg.repeaters):
-            raise web.HTTPNotFound(text=f"no repeater named {name!r}")
+        if not any(r.name == name for r in self.col.cfg.nodes):
+            raise web.HTTPNotFound(text=f"no node named {name!r}")
         self.col.request_poll(name)
+        return web.json_response({"ok": True})
+
+    async def poll_local(self, request: web.Request) -> web.Response:
+        self.col._local_last = 0.0
+        self.col.wake.set()
         return web.json_response({"ok": True})
 
     async def reconnect(self, request: web.Request) -> web.Response:
@@ -325,10 +342,11 @@ def build_app(col: "mi.Collector", logbuf: "mi.LogBuffer") -> web.Application:
     app.router.add_get("/api/serial-ports", api.serial_ports)
     app.router.add_get("/api/logs", api.logs)
     app.router.add_post("/api/companion/reconnect", api.reconnect)
-    app.router.add_post("/api/repeaters", api.add_repeater)
-    app.router.add_put("/api/repeaters/{name}", api.update_repeater)
-    app.router.add_delete("/api/repeaters/{name}", api.delete_repeater)
-    app.router.add_post("/api/repeaters/{name}/poll", api.poll_now)
+    app.router.add_post("/api/companion/refresh", api.poll_local)
+    app.router.add_post("/api/nodes", api.add_node)
+    app.router.add_put("/api/nodes/{name}", api.update_node)
+    app.router.add_delete("/api/nodes/{name}", api.delete_node)
+    app.router.add_post("/api/nodes/{name}/poll", api.poll_now)
     return app
 
 

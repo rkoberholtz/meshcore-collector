@@ -24,6 +24,7 @@ interval_seconds = 900          # see README: 15 min is a sensible default
 retries = 3                     # per request; mesh packets get lost
 timeout_seconds = 0             # 0 = use the radio's suggested timeout (scales with hop count)
 state_file = "state.json"       # remembers last poll time + low-power mode across restarts
+local_stats_interval_seconds = 60   # stats of the attached companion (no airtime); 0 = off
 
 # Low-battery back-off (solar nodes). Below low_battery_mv, poll every
 # low_battery_interval_seconds and skip the requests in low_battery_skip;
@@ -55,3 +56,11 @@ neighbours = true
 # name = "Hilltop"
 # password = "..."
 # low_battery_mv = 0            # mains powered: never back off
+
+# Remote companions (other people's chat nodes): telemetry only, no password.
+# They answer only if their owner shares telemetry and has this companion as a contact.
+# [[companion]]
+# name = "Bob's T-Deck"
+# pubkey_prefix = "0b1c2d3e"
+# location = false              # true = also request GPS (only with the owner's agreement)
+# interval_seconds = 1800
