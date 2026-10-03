@@ -180,6 +180,8 @@ class Config:
     timeout: float = 0             # 0 = use the radio's suggested timeout
     state_file: str = "state.json"
     local_interval: int = 60       # local companion stats; 0 = off
+    advert_hours: int = 0          # automatic self-advert interval; 0 = off
+    advert_flood: bool = True      # automatic adverts: flood (whole mesh) or zero-hop
     nodes: list[NodeCfg] = field(default_factory=list)
 
     @property
@@ -206,6 +208,11 @@ class Config:
         local_interval = _int(poll.get("local_stats_interval_seconds", 60), "local_stats_interval_seconds")
         if 0 < local_interval < 10:
             raise ValueError("local_stats_interval_seconds: must be 0 (off) or >= 10")
+        adv = raw.get("advert", {})
+        advert_hours = _int(adv.get("interval_hours", 0), "advert interval_hours")
+        if advert_hours and not 3 <= advert_hours <= 168:
+            # Same range the repeater firmware enforces for its own flood adverts.
+            raise ValueError("advert interval_hours: must be 0 (off) or 3-168")
         return cls(
             connection=conn,
             influx=dict(raw.get("influxdb", {})),
@@ -214,6 +221,8 @@ class Config:
             timeout=float(poll.get("timeout_seconds", 0) or 0),
             state_file=poll.get("state_file", "state.json"),
             local_interval=local_interval,
+            advert_hours=advert_hours,
+            advert_flood=bool(adv.get("flood", True)),
             nodes=nodes,
         )
 
@@ -225,7 +234,7 @@ def read_raw(path: str) -> dict:
 
 def write_raw(path: str, raw: dict) -> None:
     """Atomically rewrite the config (comments are not preserved), keeping it private."""
-    order = ["connection", "influxdb", "poll", "web"]
+    order = ["connection", "influxdb", "poll", "advert", "web"]
     rest = {k: raw[k] for k in order if k in raw}
     rest.update({k: v for k, v in raw.items() if k not in order and k not in NODE_SECTIONS})
     text = "# Managed by the meshcore-influx web UI; hand edits are picked up automatically.\n\n"
@@ -730,6 +739,9 @@ class Collector:
         self.influx_status: dict = {"ok": None, "error": None, "last_write": None, "points": 0}
         self.local: dict = {"ts": None, "stats": {}, "unsupported": [], "error": None}
         self._local_last = 0.0
+        self.advert: dict = {"ts": None, "flood": None, "ok": None, "error": None, "auto": False, "pending": None}
+        self._advert_file = os.path.join(os.path.dirname(self.cfg.state_file) or ".", "advert.json")
+        self._advert_last_auto = self._load_advert_time()
         self.polling: Optional[str] = None
         self.force: set[str] = set()
         self.wake = asyncio.Event()
@@ -795,6 +807,56 @@ class Collector:
         self.stopping = True
         self.wake.set()
 
+    # ---- self adverts (so other companions can add us) ----
+    def request_advert(self, flood: bool) -> None:
+        self.advert["pending"] = bool(flood)
+        self.wake.set()
+
+    def _load_advert_time(self) -> float:
+        try:
+            with open(self._advert_file) as f:
+                return float(json.load(f).get("last_auto", 0))
+        except (OSError, ValueError):
+            return 0.0
+
+    def advert_next_due(self) -> Optional[float]:
+        if not self.cfg.advert_hours or self.mc is None:
+            return None
+        return self._advert_last_auto + self.cfg.advert_hours * 3600
+
+    async def maybe_advert(self) -> None:
+        """Send a requested advert, or an automatic one when due."""
+        if self.mc is None:
+            return
+        flood = self.advert["pending"]
+        auto = False
+        if flood is None:
+            nd = self.advert_next_due()
+            if nd is None or nd > time.time():
+                return
+            flood, auto = self.cfg.advert_flood, True
+        self.advert["pending"] = None
+        try:
+            ev = await self.mc.commands.send_advert(flood=flood)
+            ok = ev is not None and ev.type != EventType.ERROR
+            err = None if ok else str((ev.payload if ev else None) or "no response")
+        except Exception as e:  # noqa: BLE001
+            ok, err = False, str(e) or type(e).__name__
+        self.advert.update(ts=time.time(), flood=flood, ok=ok, error=err, auto=auto)
+        log.log(logging.INFO if ok else logging.ERROR, "%s %s advert %s%s",
+                "automatic" if auto else "manual", "flood" if flood else "zero-hop",
+                "sent" if ok else "FAILED", f": {err}" if err else "")
+        # Restart the automatic timer after an automatic attempt (even a failed one, so it
+        # can't retry in a tight loop) or after a successful manual advert of the same kind.
+        if auto or (ok and flood == self.cfg.advert_flood):
+            self._advert_last_auto = time.time()
+            if not self.dry_run:
+                try:
+                    with open(self._advert_file, "w") as f:
+                        json.dump({"last_auto": self._advert_last_auto}, f)
+                except OSError as e:
+                    log.error("could not save advert time: %s", e)
+
     # ---- radio ----
     async def _disconnect(self) -> None:
         if self.mc is not None:
@@ -809,7 +871,7 @@ class Collector:
         if self._reconnect:
             self._reconnect = False
             await self._disconnect()
-            self.companion.update(name=None, error=None)
+            self.companion.update(name=None, error=None, uri=None)
         if self.mc is not None and self.mc.is_connected:
             return True
         if self.mc is not None:
@@ -825,7 +887,13 @@ class Collector:
             self.mc.auto_update_contacts = True
             await self.mc.ensure_contacts()
             self.companion.update(connected=True, name=self.mc.self_info.get("name"),
-                                  error=None, since=time.time())
+                                  error=None, since=time.time(), uri=None)
+            try:   # our own contact card, so people can add us by QR/link
+                ev = await self.mc.commands.export_contact()
+                if ev is not None and ev.type == EventType.CONTACT_URI:
+                    self.companion["uri"] = ev.payload.get("uri")
+            except Exception as e:  # noqa: BLE001 - optional
+                log.debug("export_contact failed: %s", e)
             return True
         except Exception as e:  # noqa: BLE001
             self.mc = None
@@ -947,14 +1015,16 @@ class Collector:
             self.wake.clear()
             self.reload_if_changed()
             await self._ensure_companion()
+            await self.maybe_advert()
             await self.poll_due()
             if self.stopping:
                 break
             now = time.time()
             enabled = [r for r in self.cfg.nodes if r.enabled]
             wake_at = min((self.states[r.name].next_due(r) for r in enabled), default=now + 3600)
-            if (ld := self.local_next_due()) is not None:
-                wake_at = min(wake_at, ld)
+            for nd in (self.local_next_due(), self.advert_next_due()):
+                if nd is not None:
+                    wake_at = min(wake_at, nd)
             if self.mc is None and self.cfg.companion_configured:
                 wake_at = max(wake_at, self._next_connect) if enabled else self._next_connect
             try:
@@ -1004,6 +1074,8 @@ async def main() -> int:
         if not col.due(time.time(), args.force):
             log.info("nothing due yet (use --force to poll anyway)")
         ok = await col.poll_due(force_all=args.force)
+        if ok and col.cfg.advert_hours and await col._ensure_companion():
+            await col.maybe_advert()
         await col._disconnect()
         return 0 if ok else 1
 

@@ -82,6 +82,12 @@ dialog .head { padding: 16px 18px; border-bottom: 1px solid var(--line); font-we
 dialog .body { padding: 16px 18px; overflow: auto; }
 #login { max-width: 360px; margin: 12vh auto; }
 .hidden { display: none !important; }
+.share { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 20px; }
+.share .qr { background: #fff; border-radius: 10px; padding: 8px; border: 1px solid var(--line); align-self: start; }
+.share .qr img { width: 100%; display: block; }
+.uri { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; max-height: 5.6em; overflow: auto; }
+ol.steps { margin: 8px 0 0; padding-left: 20px; } ol.steps li { margin: 3px 0; }
+@media (max-width: 760px) { .share { grid-template-columns: 1fr; } .share .qr { max-width: 240px; } }
 code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius: 4px; }
 @media (max-width: 760px) {
   .rtable thead { display: none; }
@@ -152,6 +158,42 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <p class="muted small" style="margin-top:0">Read over the local connection, so it costs no mesh airtime. Counters are cumulative since the companion booted.</p>
       <div class="stats" id="localStats" style="margin-bottom:0"></div>
       <div class="muted small" id="localNote"></div>
+    </div>
+    <div class="card">
+      <h2>Let others add this companion</h2>
+      <div class="share">
+        <div>
+          <p class="small" style="margin-top:0">Other people's companions only share telemetry with contacts they know. Send an
+            advert so this radio (<b id="selfName">—</b>) appears in their contact list, or let them scan the QR code.</p>
+          <div class="row">
+            <button class="btn" id="advZero">Send advert (zero-hop)</button>
+            <button class="btn" id="advFlood">Send advert (flood)</button>
+            <span class="msg" id="advMsg"></span>
+          </div>
+          <p class="muted small">Zero-hop reaches only nodes in direct radio range. Flood is repeated across the whole mesh,
+            so it uses everyone's airtime; don't send it often.</p>
+          <form id="advForm" class="row" style="margin-top:10px">
+            <label class="f" style="width:170px">Automatic advert every (h) <input type="number" name="interval_hours" min="0" max="168" placeholder="0 = off"></label>
+            <label class="cb" style="margin-top:20px"><input type="checkbox" name="flood"> flood</label>
+            <button class="btn" type="submit" style="margin-top:20px">Save</button>
+            <span class="msg" id="advCfgMsg" style="margin-top:20px"></span>
+          </form>
+          <p class="muted small" style="margin:6px 0 0">0 turns it off; otherwise 3–168 hours (repeaters default to 47 h for flood adverts).</p>
+          <div class="small" style="margin-top:14px"><b>Then ask the other owner to:</b>
+            <ol class="steps">
+              <li>Add this companion as a contact (from the advert, or by scanning the QR code).</li>
+              <li>Allow telemetry for it: either telemetry for all contacts, or telemetry permission on this contact.
+                Marking it as a <i>favourite</i> alone isn't enough; the firmware keeps telemetry permissions separate from the favourite flag.</li>
+              <li>Have this server's radio know <i>their</i> companion too (it appears under Heard contacts once it hears their advert).</li>
+            </ol>
+          </div>
+        </div>
+        <div>
+          <div class="qr" id="qrBox"><div class="muted small" style="padding:40px 10px;text-align:center">Connect the companion to show its contact QR code.</div></div>
+          <div class="uri small" id="uriBox" style="margin-top:8px"></div>
+          <button class="btn sm" id="copyUri" style="margin-top:6px">Copy link</button>
+        </div>
+      </div>
     </div>
     <div class="card">
       <h2>Connection</h2>
@@ -379,7 +421,7 @@ async function refresh() {
   if ($("#app").classList.contains("hidden")) return;
   try {
     status = await api("/api/status");
-    renderHeader(); renderRepeaters(); renderInfluxStats(); renderLocal();
+    renderHeader(); renderRepeaters(); renderInfluxStats(); renderLocal(); renderAdvert();
     const t = activeTab();
     if (t === "companion") await loadContacts();
     if (t === "logs") await loadLogs();
@@ -489,6 +531,9 @@ function fillForms() {
   // influx
   const ix = config.influxdb, xf = $("#influxForm");
   ["url", "org", "bucket"].forEach(k => xf[k].value = ix[k] || ""); setSecret(xf.token, ix.token);
+  // advert
+  const ad = config.advert || {}, af = $("#advForm");
+  af.interval_hours.value = ad.interval_hours || ""; af.flood.checked = ad.flood ?? true;
   // poll
   const p = config.poll, pf = $("#pollForm");
   ["interval_seconds", "retries", "timeout_seconds", "low_battery_mv", "recover_battery_mv", "low_battery_interval_seconds", "local_stats_interval_seconds"].forEach(k => pf[k].value = p[k] ?? "");
@@ -658,6 +703,41 @@ function renderLocal() {
   if (L.unsupported?.length) notes.push(`Not supported by this companion's firmware: ${esc(L.unsupported.join(", "))} (update the firmware to get these).`);
   $("#localNote").innerHTML = notes.length ? `<div style="margin-top:10px">${notes.join(" ")}</div>` : "";
 }
+let shownUri = null;
+function renderAdvert() {
+  const a = status.advert, c = status.companion;
+  $("#selfName").textContent = c.name || "—";
+  $("#advZero").disabled = $("#advFlood").disabled = !c.connected || a.pending !== null;
+  const m = $("#advMsg");
+  if (a.pending !== null) { m.className = "msg"; m.textContent = `${a.pending ? "Flood" : "Zero-hop"} advert queued…`; }
+  else if (a.ts) { m.className = "msg " + (a.ok ? "ok" : "bad");
+    m.textContent = `${a.auto ? "Automatic" : "Last"} ${a.flood ? "flood" : "zero-hop"} advert ${a.ok ? "sent" : "failed"} ${ago(a.ts, status.now)}${a.error ? ": " + a.error : ""}${a.next_auto ? ` · next automatic ${ago(a.next_auto, status.now)}` : ""}`; }
+  else m.textContent = a.next_auto ? `Next automatic advert ${ago(a.next_auto, status.now)}` : "";
+  if (c.uri !== shownUri) {
+    shownUri = c.uri || null;
+    $("#qrBox").innerHTML = shownUri ? `<img alt="Contact QR code" src="/api/companion/qr.svg?u=${encodeURIComponent(shownUri.slice(-16))}">`
+      : '<div class="muted small" style="padding:40px 10px;text-align:center">Connect the companion to show its contact QR code.</div>';
+    $("#uriBox").textContent = shownUri || "";
+    $("#copyUri").classList.toggle("hidden", !shownUri);
+  }
+}
+async function sendAdvert(flood) {
+  try { await api("/api/companion/advert", {method: "POST", body: {flood}}); setTimeout(refresh, 600); refresh(); }
+  catch (err) { setMsg($("#advMsg"), err.message, false); }
+}
+$("#advZero").onclick = () => sendAdvert(false);
+$("#advFlood").onclick = () => { if (confirm("Send a flood advert across the whole mesh?")) sendAdvert(true); };
+$("#copyUri").onclick = async () => {
+  try { await navigator.clipboard.writeText(shownUri); setMsg($("#advMsg"), "Link copied", true); }
+  catch { const r = document.createRange(); r.selectNodeContents($("#uriBox")); getSelection().removeAllRanges(); getSelection().addRange(r); }
+};
+$("#advForm").addEventListener("submit", async e => {
+  e.preventDefault(); const f = e.target;
+  try { await api("/api/config/advert", {method: "PUT", body: {interval_hours: num(f.interval_hours.value) ?? 0, flood: f.flood.checked}});
+        await loadConfig(); setMsg($("#advCfgMsg"), "Saved", true); refresh(); }
+  catch (err) { setMsg($("#advCfgMsg"), err.message, false); }
+});
+
 $("#localRefresh").onclick = async () => { await api("/api/companion/refresh", {method: "POST", body: {}}); setTimeout(refresh, 1500); };
 
 boot();

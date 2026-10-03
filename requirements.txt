@@ -2,4 +2,5 @@ meshcore>=2.3
 influxdb-client[async]>=1.40
 aiohttp>=3.9
 tomli-w>=1.0
+segno>=1.5
 tomli>=2.0; python_version < "3.11"

@@ -117,6 +117,21 @@ lists. A companion answers only if all of these are true:
 3. **It's switched on and in range.** Phones and handhelds come and go, so expect
    some failed polls. The *Companion reachability* panel shows when it answered.
 
+**Getting them to add you.** On the *Companion radio* tab, under **Let others add this
+companion**, you can:
+
+- **Send an advert.** Zero-hop reaches only nodes in direct range and costs almost
+  nothing. Flood is repeated across the whole mesh, so use it sparingly.
+- **Send adverts automatically.** Off by default; when on, every 3–168 hours. That's the
+  range the repeater firmware allows; repeaters default to 47 hours. A successful manual
+  advert of the same kind restarts the timer.
+- **Show the radio's contact card** as a QR code and `meshcore://` link that the
+  other owner can scan or paste.
+
+Being a contact isn't enough on its own. The owner must also **allow telemetry for
+your contact**, or for all contacts. Marking you as a *favourite* doesn't do it: the
+companion firmware keeps the favourite flag and the telemetry permissions separate.
+
 The collector requests basic and environment telemetry. It requests **location only
 if you tick "Include location"** for that companion. Only do that with the owner's
 agreement, because it records their GPS position.

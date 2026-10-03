@@ -42,6 +42,7 @@ COMPANION_KEYS = {"name": str, "pubkey_prefix": str, "enabled": bool, "location"
                   "interval_seconds": int, "low_battery_mv": int, "recover_battery_mv": int,
                   "low_battery_interval_seconds": int}
 NODE_SCHEMAS = {"repeater": REPEATER_KEYS, "companion": COMPANION_KEYS}
+ADVERT_KEYS = {"interval_hours": int, "flood": bool}
 SECRET_KEYS = {"token", "password", "pin"}
 
 
@@ -183,6 +184,8 @@ class Api:
             "nodes": nodes,
             "local": {**col.local, "interval": col.cfg.local_interval,
                       "pubkey": (col.mc.self_info or {}).get("public_key", "")[:12] if col.mc else ""},
+            "advert": {**col.advert, "interval_hours": col.cfg.advert_hours, "flood_default": col.cfg.advert_flood,
+                       "next_auto": col.advert_next_due()},
             "dry_run": col.dry_run,
         })
 
@@ -194,6 +197,7 @@ class Api:
             "influxdb": self._mask(raw.get("influxdb", {})),
             "poll": poll,
             "nodes": [{**self._mask(r), "type": kind} for kind in NODE_SCHEMAS for r in raw.get(kind, [])],
+            "advert": raw.get("advert", {}),
             "web": {k: v for k, v in raw.get("web", {}).items() if k != "password_hash"},
         })
 
@@ -227,7 +231,8 @@ class Api:
     # ------------------------------------------------------------ write
     async def put_section(self, request: web.Request) -> web.Response:
         section = request.match_info["section"]
-        schema = {"connection": CONNECTION_KEYS, "influxdb": INFLUX_KEYS, "poll": POLL_KEYS}.get(section)
+        schema = {"connection": CONNECTION_KEYS, "influxdb": INFLUX_KEYS, "poll": POLL_KEYS,
+                  "advert": ADVERT_KEYS}.get(section)
         if schema is None:
             raise web.HTTPNotFound()
         body = await self._json(request)
@@ -293,6 +298,24 @@ class Api:
         self.col.wake.set()
         return web.json_response({"ok": True})
 
+    async def send_advert(self, request: web.Request) -> web.Response:
+        body = await self._json(request)
+        if not self.col.companion["connected"]:
+            raise web.HTTPConflict(text="companion radio not connected")
+        self.col.request_advert(bool(body.get("flood", False)))
+        return web.json_response({"ok": True, "queued": True})
+
+    async def contact_qr(self, request: web.Request) -> web.Response:
+        uri = self.col.companion.get("uri")
+        if not uri:
+            raise web.HTTPNotFound(text="contact card not available (companion not connected?)")
+        import io
+        import segno
+        buf = io.BytesIO()
+        segno.make(uri, error="m").save(buf, kind="svg", scale=5, border=2, dark="#000", light="#fff",
+                                       xmldecl=False, svgns=True)
+        return web.Response(body=buf.getvalue(), content_type="image/svg+xml")
+
     async def reconnect(self, request: web.Request) -> web.Response:
         self.col._reconnect = True
         self.col._next_connect = 0.0
@@ -343,6 +366,8 @@ def build_app(col: "mi.Collector", logbuf: "mi.LogBuffer") -> web.Application:
     app.router.add_get("/api/logs", api.logs)
     app.router.add_post("/api/companion/reconnect", api.reconnect)
     app.router.add_post("/api/companion/refresh", api.poll_local)
+    app.router.add_post("/api/companion/advert", api.send_advert)
+    app.router.add_get("/api/companion/qr.svg", api.contact_qr)
     app.router.add_post("/api/nodes", api.add_node)
     app.router.add_put("/api/nodes/{name}", api.update_node)
     app.router.add_delete("/api/nodes/{name}", api.delete_node)
