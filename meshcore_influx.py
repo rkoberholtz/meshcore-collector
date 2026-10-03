@@ -180,6 +180,7 @@ class Config:
     timeout: float = 0             # 0 = use the radio's suggested timeout
     state_file: str = "state.json"
     local_interval: int = 60       # local companion stats; 0 = off
+    location_interval: int = 900   # node locations from the contact list; 0 = off
     advert_hours: int = 0          # automatic self-advert interval; 0 = off
     advert_flood: bool = True      # automatic adverts: flood (whole mesh) or zero-hop
     nodes: list[NodeCfg] = field(default_factory=list)
@@ -208,6 +209,9 @@ class Config:
         local_interval = _int(poll.get("local_stats_interval_seconds", 60), "local_stats_interval_seconds")
         if 0 < local_interval < 10:
             raise ValueError("local_stats_interval_seconds: must be 0 (off) or >= 10")
+        location_interval = _int(poll.get("location_interval_seconds", 900), "location_interval_seconds")
+        if 0 < location_interval < 60:
+            raise ValueError("location_interval_seconds: must be 0 (off) or >= 60")
         adv = raw.get("advert", {})
         advert_hours = _int(adv.get("interval_hours", 0), "advert interval_hours")
         if advert_hours and not 3 <= advert_hours <= 168:
@@ -221,6 +225,7 @@ class Config:
             timeout=float(poll.get("timeout_seconds", 0) or 0),
             state_file=poll.get("state_file", "state.json"),
             local_interval=local_interval,
+            location_interval=location_interval,
             advert_hours=advert_hours,
             advert_flood=bool(adv.get("flood", True)),
             nodes=nodes,
@@ -658,6 +663,40 @@ def local_points(name: str, key: str, stats: dict, lpp: Optional[list], ts: int)
     return pts
 
 
+def location_points(mc: MeshCore, nodes: list[NodeCfg], ts: int) -> list[Point]:
+    """Positions from adverts in the companion's contact list (public broadcasts),
+    plus the companion's own advertised position. Nodes without a position are skipped."""
+    polled = {}
+    for n in nodes:
+        c = find_contact(mc, n)
+        if c:
+            polled[c["public_key"]] = n.name
+    pts = []
+    for c in (mc.contacts or {}).values():
+        lat, lon = c.get("adv_lat", 0), c.get("adv_lon", 0)
+        if not lat and not lon:
+            continue
+        key = c.get("public_key", "")
+        pts.append(Point("meshcore_node_location")
+                   .tag("name", polled.get(key) or c.get("adv_name") or key[:12])
+                   .tag("pubkey", key[:12])
+                   .tag("type", CONTACT_TYPES.get(c.get("type"), "other"))
+                   .field("lat", float(lat)).field("lon", float(lon))
+                   .field("hops", int(c.get("out_path_len", -1)))
+                   .field("last_advert", int(c.get("last_advert", 0)))
+                   .field("polled", int(key in polled))
+                   .time(ts, WritePrecision.S))
+    info = mc.self_info or {}
+    if info.get("adv_lat") or info.get("adv_lon"):
+        pts.append(Point("meshcore_node_location")
+                   .tag("name", info.get("name") or "companion")
+                   .tag("pubkey", info.get("public_key", "")[:12]).tag("type", "self")
+                   .field("lat", float(info["adv_lat"])).field("lon", float(info["adv_lon"]))
+                   .field("hops", 0).field("last_advert", ts).field("polled", 0)
+                   .time(ts, WritePrecision.S))
+    return pts
+
+
 def _influx_client(ic: dict) -> InfluxDBClientAsync:
     return InfluxDBClientAsync(url=ic["url"], token=ic.get("token", ""), org=ic.get("org") or "-",
                                timeout=10_000)
@@ -739,6 +778,7 @@ class Collector:
         self.influx_status: dict = {"ok": None, "error": None, "last_write": None, "points": 0}
         self.local: dict = {"ts": None, "stats": {}, "unsupported": [], "error": None}
         self._local_last = 0.0
+        self._location_last = 0.0
         self.advert: dict = {"ts": None, "flood": None, "ok": None, "error": None, "auto": False, "pending": None}
         self._advert_file = os.path.join(os.path.dirname(self.cfg.state_file) or ".", "advert.json")
         self._advert_last_auto = self._load_advert_time()
@@ -968,6 +1008,20 @@ class Collector:
         await self._write(local_points(info.get("name") or "companion", info.get("public_key", ""),
                                        stats, lpp, ts))
 
+    def location_next_due(self) -> Optional[float]:
+        if not self.cfg.location_interval or self.mc is None:
+            return None
+        return self._location_last + self.cfg.location_interval
+
+    async def poll_locations(self, force: bool = False) -> None:
+        nd = self.location_next_due()
+        if nd is None or (not force and nd > time.time()):
+            return
+        self._location_last = time.time()
+        pts = location_points(self.mc, self.cfg.nodes, int(self._location_last))
+        log.debug("writing %d node locations", len(pts))
+        await self._write(pts)
+
     def due(self, now: float, force_all: bool = False) -> list[NodeCfg]:
         return [r for r in self.cfg.nodes
                 if r.enabled and (force_all or r.name in self.force
@@ -977,13 +1031,18 @@ class Collector:
         """Poll the local companion and every node that is due.
         Returns False if the radio was unavailable."""
         due = self.due(time.time(), force_all)
+        now = time.time()
         local_due = (self.cfg.local_interval > 0 and
-                     (force_all or self._local_last + self.cfg.local_interval <= time.time()))
-        if not due and not local_due:
+                     (force_all or self._local_last + self.cfg.local_interval <= now))
+        loc_due = (self.cfg.location_interval > 0 and
+                   (force_all or self._location_last + self.cfg.location_interval <= now))
+        if not due and not local_due and not loc_due:
             return True
         if not await self._ensure_companion():
             return False
         await self.poll_local(force=force_all)
+        if self.mc is not None:
+            await self.poll_locations(force=force_all)
         if self.mc is None:
             return False
         for rpt in due:
@@ -1022,7 +1081,7 @@ class Collector:
             now = time.time()
             enabled = [r for r in self.cfg.nodes if r.enabled]
             wake_at = min((self.states[r.name].next_due(r) for r in enabled), default=now + 3600)
-            for nd in (self.local_next_due(), self.advert_next_due()):
+            for nd in (self.local_next_due(), self.location_next_due(), self.advert_next_due()):
                 if nd is not None:
                     wake_at = min(wake_at, nd)
             if self.mc is None and self.cfg.companion_configured:

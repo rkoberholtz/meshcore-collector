@@ -25,6 +25,7 @@ retries = 3                     # per request; mesh packets get lost
 timeout_seconds = 0             # 0 = use the radio's suggested timeout (scales with hop count)
 state_file = "state.json"       # remembers last poll time + low-power mode across restarts
 local_stats_interval_seconds = 60   # stats of the attached companion (no airtime); 0 = off
+location_interval_seconds = 900     # node positions from heard adverts, for the map; 0 = off
 
 # Low-battery back-off (solar nodes). Below low_battery_mv, poll every
 # low_battery_interval_seconds and skip the requests in low_battery_skip;

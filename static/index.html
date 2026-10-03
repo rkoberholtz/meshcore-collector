@@ -263,6 +263,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
           <label class="f">Retries per request <input type="number" name="retries" min="1" placeholder="3"></label>
           <label class="f">Timeout (seconds) <input type="number" name="timeout_seconds" min="0" step="any" placeholder="0"><span class="hint">0 = radio's suggestion (scales with hops)</span></label>
           <label class="f">Local companion stats every (s) <input type="number" name="local_stats_interval_seconds" min="0" placeholder="60"><span class="hint">Stats of the attached companion; no airtime. 0 = off</span></label>
+          <label class="f">Node locations every (s) <input type="number" name="location_interval_seconds" min="0" placeholder="900"><span class="hint">Positions from heard adverts, for the map dashboard. No airtime. 0 = off</span></label>
         </div>
         <fieldset><legend>Low-battery back-off</legend>
           <div class="grid">
@@ -536,7 +537,7 @@ function fillForms() {
   af.interval_hours.value = ad.interval_hours || ""; af.flood.checked = ad.flood ?? true;
   // poll
   const p = config.poll, pf = $("#pollForm");
-  ["interval_seconds", "retries", "timeout_seconds", "low_battery_mv", "recover_battery_mv", "low_battery_interval_seconds", "local_stats_interval_seconds"].forEach(k => pf[k].value = p[k] ?? "");
+  ["interval_seconds", "retries", "timeout_seconds", "low_battery_mv", "recover_battery_mv", "low_battery_interval_seconds", "local_stats_interval_seconds", "location_interval_seconds"].forEach(k => pf[k].value = p[k] ?? "");
   const skip = p.low_battery_skip ?? ["neighbours"];
   KINDS.forEach(k => pf["skip_" + k].checked = skip.includes(k));
 }
@@ -587,7 +588,7 @@ $("#influxTestBtn").onclick = async () => {
 $("#pollForm").addEventListener("submit", async e => {
   e.preventDefault(); const f = e.target;
   const body = {};
-  ["interval_seconds", "retries", "low_battery_mv", "recover_battery_mv", "low_battery_interval_seconds", "timeout_seconds", "local_stats_interval_seconds"].forEach(k => body[k] = num(f[k].value));
+  ["interval_seconds", "retries", "low_battery_mv", "recover_battery_mv", "low_battery_interval_seconds", "timeout_seconds", "local_stats_interval_seconds", "location_interval_seconds"].forEach(k => body[k] = num(f[k].value));
   body.low_battery_skip = KINDS.filter(k => f["skip_" + k].checked);
   try { await api("/api/config/poll", {method: "PUT", body}); await loadConfig(); setMsg($("#pollMsg"), "Saved", true); }
   catch (err) { setMsg($("#pollMsg"), err.message, false); }

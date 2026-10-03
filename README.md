@@ -149,6 +149,7 @@ agreement, because it records their GPS position.
 | `meshcore_companion_poll` | this script | remote companion polls: `success`, path length, duration, `low_power_mode`, `interval_s` |
 | `meshcore_local_stats` | local companion, `CMD_GET_STATS` | battery, uptime, TX queue, noise floor, last RSSI/SNR, TX/RX airtime, packet counters, contact counts (`contacts`, `contacts_repeater`, `contacts_chat`, …, `heard_1h`) |
 | `meshcore_local_telemetry` | local companion, self telemetry | its own sensors, same shape as the other telemetry measurements |
+| `meshcore_node_location` | positions from heard adverts, plus the radio's own position | `lat`, `lon`, `hops`, `last_advert`, `polled`; tagged `name`, `pubkey`, `type` (repeater/chat/room/sensor/self) |
 
 Repeater points are tagged `repeater`, and companion points (local or remote) are
 tagged `companion`. Both also carry `pubkey` (12 hex characters).
@@ -227,8 +228,13 @@ Li-ion cell. LiFePO4 has a much flatter curve, so use something like 3200 / 3300
 
 ## Grafana dashboard
 
-Import `grafana/meshcore-repeater-dashboard.json` (Dashboards → New → Import). Then
-pick your InfluxDB data source and repeater from the dropdowns at the top. Sections:
+There are two dashboards. Import each one under Dashboards → New → Import; they
+link to each other.
+
+### Mesh dashboard (`grafana/meshcore-repeater-dashboard.json`)
+
+Pick your InfluxDB data source, a **Repeater** and one or more **Companions** from the
+dropdowns at the top. Sections:
 
 - **Overview stats:** battery, polling mode, poll interval, poll success %,
   uptime, noise floor, temperature, neighbour count.
@@ -240,6 +246,24 @@ pick your InfluxDB data source and repeater from the dropdowns at the top. Secti
 - **Neighbours:** SNR history and latest SNR for each neighbouring repeater.
 - **Collector & link health:** poll duration, hop count, uptime (reboots show as
   drops), and any extra telemetry sensors.
+- **This server's companion:** noise floor, RSSI, duty cycle, packets per hour,
+  contacts heard, battery and SNR.
+- **Remote companions** (filtered by the *Companion* selector): battery, latest
+  battery, reachability, temperature, and any other shared sensors (e.g. illuminance).
+
+### Node map (`grafana/meshcore-map-dashboard.json`)
+
+A Geomap of every node that advertises a position, with a table of them underneath.
+The layers are repeaters (green), companions (blue), rooms and sensors (purple),
+this server's radio (red star), and companions' shared GPS (orange; only for
+companions you've set to *Include location*). The map zooms to fit the nodes.
+
+Positions come from the adverts your radio has heard, so collecting them uses no
+airtime. They're written every 15 minutes (`[poll] location_interval_seconds`;
+0 turns it off). Nodes that don't advertise a position aren't shown. The map tiles
+load from Grafana's default basemap service, so the browser viewing the dashboard
+needs internet access.
+
 
 The queries are **InfluxQL**, which works with InfluxDB 1.x, 2.x and 3.x:
 

@@ -43,9 +43,40 @@
         "includeAll": false,
         "current": {},
         "hide": 0
+      },
+      {
+        "name": "companion",
+        "label": "Companion",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${datasource}"
+        },
+        "query": "SHOW TAG VALUES FROM \"meshcore_companion_poll\" WITH KEY = \"companion\"",
+        "definition": "SHOW TAG VALUES FROM \"meshcore_companion_poll\" WITH KEY = \"companion\"",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {},
+        "hide": 0
       }
     ]
   },
+  "links": [
+    {
+      "title": "Node map",
+      "type": "dashboards",
+      "tags": [
+        "meshcore-map"
+      ],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "icon": "external link",
+      "targetBlank": false
+    }
+  ],
   "annotations": {
     "list": [
       {
@@ -2616,7 +2647,7 @@
     {
       "id": 36,
       "type": "row",
-      "title": "Remote companions",
+      "title": "Remote companions (pick them with the Companion selector)",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -2648,7 +2679,7 @@
             "uid": "${datasource}"
           },
           "rawQuery": true,
-          "query": "SELECT \"value\" FROM \"meshcore_companion_telemetry\" WHERE $timeFilter AND \"sensor\" = 'voltage' AND \"channel\" = '1' GROUP BY \"companion\"",
+          "query": "SELECT \"value\" FROM \"meshcore_companion_telemetry\" WHERE \"companion\" =~ /^$companion$/ AND $timeFilter AND \"sensor\" = 'voltage' AND \"channel\" = '1' GROUP BY \"companion\"",
           "resultFormat": "time_series",
           "alias": "$tag_companion"
         }
@@ -2720,7 +2751,7 @@
             "uid": "${datasource}"
           },
           "rawQuery": true,
-          "query": "SELECT last(\"value\") FROM \"meshcore_companion_telemetry\" WHERE $timeFilter AND \"sensor\" = 'voltage' AND \"channel\" = '1' GROUP BY \"companion\"",
+          "query": "SELECT last(\"value\") FROM \"meshcore_companion_telemetry\" WHERE \"companion\" =~ /^$companion$/ AND $timeFilter AND \"sensor\" = 'voltage' AND \"channel\" = '1' GROUP BY \"companion\"",
           "resultFormat": "time_series",
           "alias": "$tag_companion"
         }
@@ -2784,7 +2815,7 @@
             "uid": "${datasource}"
           },
           "rawQuery": true,
-          "query": "SELECT \"success\" FROM \"meshcore_companion_poll\" WHERE $timeFilter GROUP BY \"companion\"",
+          "query": "SELECT \"success\" FROM \"meshcore_companion_poll\" WHERE \"companion\" =~ /^$companion$/ AND $timeFilter GROUP BY \"companion\"",
           "resultFormat": "time_series",
           "alias": "$tag_companion"
         }
@@ -2847,7 +2878,7 @@
             "uid": "${datasource}"
           },
           "rawQuery": true,
-          "query": "SELECT \"value\" FROM \"meshcore_companion_telemetry\" WHERE $timeFilter AND \"sensor\" = 'temperature' GROUP BY \"companion\", \"channel\"",
+          "query": "SELECT \"value\" FROM \"meshcore_companion_telemetry\" WHERE \"companion\" =~ /^$companion$/ AND $timeFilter AND \"sensor\" = 'temperature' GROUP BY \"companion\", \"channel\"",
           "resultFormat": "time_series",
           "alias": "$tag_companion ch$tag_channel"
         }
@@ -2876,6 +2907,77 @@
             "mode": "palette-classic"
           },
           "unit": "celsius"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull",
+            "min",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 41,
+      "type": "timeseries",
+      "title": "Companion sensors (other)",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 109,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "rawQuery": true,
+          "query": "SELECT \"value\" FROM \"meshcore_companion_telemetry\" WHERE \"companion\" =~ /^$companion$/ AND $timeFilter AND \"sensor\" !~ /^(voltage|temperature|gps)$/ GROUP BY \"companion\", \"sensor\", \"channel\"",
+          "resultFormat": "time_series",
+          "alias": "$tag_companion \u00b7 $tag_sensor ch$tag_channel"
+        }
+      ],
+      "description": "Any other sensors the companion shares, e.g. illuminance, humidity or pressure (environment telemetry).",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": 7200000,
+            "lineInterpolation": "linear",
+            "gradientMode": "opacity",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisSoftMin": null,
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
         },
         "overrides": []
       },
