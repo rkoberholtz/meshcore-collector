@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeshCore Collector</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='5' fill='%2322a06b'/%3E%3Cpath d='M6 16a10 10 0 0 1 20 0M2 16a14 14 0 0 1 28 0' fill='none' stroke='%2322a06b' stroke-width='2.5'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #f5f6f8; --card: #fff; --text: #1d2330; --muted: #677085; --line: #e1e4ea;
+  --accent: #1f7a55; --accent-ink: #fff; --ok: #1f8a5b; --warn: #c27a0e; --bad: #c8382f; --info: #2f6fcf;
+  --ok-bg: #e3f4ec; --warn-bg: #fbf0dc; --bad-bg: #fbe6e4; --info-bg: #e5eefb; --input: #fff;
+  --shadow: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.08);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12151b; --card: #1b1f27; --text: #e6e9ef; --muted: #98a1b3; --line: #2c323e;
+    --accent: #2fae7b; --accent-ink: #0d1612; --ok: #45c28d; --warn: #e3a240; --bad: #f0706a; --info: #6ea2f2;
+    --ok-bg: #173327; --warn-bg: #3a2c12; --bad-bg: #3d1d1c; --info-bg: #1b2a44; --input: #151920;
+    --shadow: none;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+header { background: var(--card); border-bottom: 1px solid var(--line); }
+.bar { max-width: 1180px; margin: 0 auto; padding: 12px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.brand { font-weight: 650; font-size: 16px; display: flex; align-items: center; gap: 8px; margin-right: auto; }
+.brand svg { width: 22px; height: 22px; }
+nav { max-width: 1180px; margin: 0 auto; padding: 0 16px; display: flex; gap: 4px; overflow-x: auto; }
+nav button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 12px; color: var(--muted); font: inherit; cursor: pointer; white-space: nowrap; }
+nav button.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+main { max-width: 1180px; margin: 0 auto; padding: 20px 16px 48px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 18px; margin-bottom: 16px; }
+.card h2 { font-size: 15px; margin: 0 0 12px; }
+.row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.spacer { flex: 1; }
+.muted { color: var(--muted); }
+.small { font-size: 12.5px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 550; white-space: nowrap; }
+.pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.pill.ok { background: var(--ok-bg); color: var(--ok); } .pill.warn { background: var(--warn-bg); color: var(--warn); }
+.pill.bad { background: var(--bad-bg); color: var(--bad); } .pill.info { background: var(--info-bg); color: var(--info); }
+.pill.off { background: var(--line); color: var(--muted); }
+button.btn, a.btn { font: inherit; font-weight: 550; border-radius: 7px; padding: 7px 13px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; text-decoration: none; display: inline-block; }
+button.btn:hover { border-color: var(--muted); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+button.primary:hover { filter: brightness(1.08); border-color: var(--accent); }
+button.danger { color: var(--bad); }
+button.sm { padding: 4px 9px; font-size: 12.5px; }
+button:disabled { opacity: .55; cursor: default; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+td.num { font-variant-numeric: tabular-nums; }
+.actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+td.act { width: 1%; white-space: nowrap; }
+td.act .actions { flex-wrap: nowrap; }
+.err { color: var(--bad); font-size: 12.5px; margin-top: 3px; }
+.empty { text-align: center; padding: 28px 10px; color: var(--muted); }
+form .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px 16px; }
+label.f { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: 550; }
+label.f .hint { font-weight: 400; color: var(--muted); font-size: 12px; }
+input[type=text], input[type=password], input[type=number], select {
+  font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--input); color: var(--text); width: 100%; }
+input:focus, select:focus { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 0; border-color: var(--accent); }
+label.cb { display: inline-flex; align-items: center; gap: 7px; margin-right: 16px; font-size: 13.5px; cursor: pointer; }
+fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 14px 0 0; }
+legend { font-size: 12.5px; font-weight: 600; color: var(--muted); padding: 0 6px; }
+.formfoot { display: flex; gap: 10px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
+.msg { font-size: 13px; }
+.msg.ok { color: var(--ok); } .msg.bad { color: var(--bad); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.stat { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; box-shadow: var(--shadow); }
+.stat .k { font-size: 12px; color: var(--muted); }
+.stat .v { font-size: 18px; font-weight: 650; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.logs { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; max-height: 65vh; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+.logs .WARNING { color: var(--warn); } .logs .ERROR, .logs .CRITICAL { color: var(--bad); }
+dialog { border: 1px solid var(--line); border-radius: 12px; padding: 0; background: var(--card); color: var(--text); width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 32px); }
+dialog::backdrop { background: rgba(10,12,16,.5); }
+dialog .head { padding: 16px 18px; border-bottom: 1px solid var(--line); font-weight: 650; display: flex; align-items: center; }
+dialog .body { padding: 16px 18px; overflow: auto; }
+#login { max-width: 360px; margin: 12vh auto; }
+.hidden { display: none !important; }
+code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius: 4px; }
+@media (max-width: 760px) {
+  .rtable thead { display: none; }
+  .rtable tr { display: block; border-bottom: 1px solid var(--line); padding: 8px 0; }
+  .rtable td { display: flex; justify-content: space-between; gap: 12px; border: 0; padding: 4px 2px; }
+  .rtable td::before { content: attr(data-l); color: var(--muted); font-size: 12px; flex: none; }
+  .rtable td .c { text-align: right; }
+  .rtable td.act { width: auto; }
+  .rtable td.act::before { content: none; }
+}
+</style>
+</head>
+<body>
+
+<div id="login" class="card hidden">
+  <h2>MeshCore Collector</h2>
+  <form id="loginForm">
+    <label class="f">Password <input type="password" name="password" autocomplete="current-password" autofocus required></label>
+    <div class="formfoot"><button class="btn primary" type="submit">Sign in</button><span id="loginMsg" class="msg bad"></span></div>
+  </form>
+</div>
+
+<div id="app" class="hidden">
+<header>
+  <div class="bar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="20" r="4" fill="var(--accent)"/><path d="M8 20a8 8 0 0 1 16 0M3 20a13 13 0 0 1 26 0" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round"/></svg>
+      MeshCore Collector
+    </div>
+    <span id="hdrCompanion" class="pill off">Companion</span>
+    <span id="hdrInflux" class="pill off">InfluxDB</span>
+    <button class="btn sm" id="logoutBtn">Sign out</button>
+  </div>
+  <nav id="tabs">
+    <button data-tab="repeaters" class="active">Repeaters</button>
+    <button data-tab="companion">Companion radio</button>
+    <button data-tab="influx">InfluxDB</button>
+    <button data-tab="poll">Polling defaults</button>
+    <button data-tab="logs">Logs</button>
+    <button data-tab="account">Account</button>
+  </nav>
+</header>
+
+<main>
+  <!-- Repeaters -->
+  <section data-panel="repeaters">
+    <div class="stats" id="summary"></div>
+    <div class="card">
+      <div class="row" style="margin-bottom:8px">
+        <h2 style="margin:0">Repeaters</h2><span class="spacer"></span>
+        <button class="btn primary" id="addRepBtn">Add repeater</button>
+      </div>
+      <table class="rtable">
+        <thead><tr><th>Name</th><th>Status</th><th>Battery</th><th>Last success</th><th>Next poll</th><th></th></tr></thead>
+        <tbody id="repRows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Companion -->
+  <section data-panel="companion" class="hidden">
+    <div class="card">
+      <h2>Connection</h2>
+      <p class="muted small" style="margin-top:-6px">The companion radio attached to this server. It relays requests to the repeaters over the mesh.</p>
+      <form id="connForm">
+        <div class="grid">
+          <label class="f">Type
+            <select name="type"><option value="serial">USB serial</option><option value="tcp">TCP / WiFi</option><option value="ble">Bluetooth LE</option></select>
+          </label>
+          <label class="f" data-for="serial">Serial port
+            <select name="portSelect"></select>
+            <input type="text" name="port" placeholder="/dev/serial/by-id/…">
+            <span class="hint">Prefer a /dev/serial/by-id path; it survives reboots and re-plugging.</span>
+          </label>
+          <label class="f" data-for="serial">Baud rate <input type="number" name="baudrate" placeholder="115200"></label>
+          <label class="f" data-for="tcp">Host <input type="text" name="host" placeholder="192.168.1.50"></label>
+          <label class="f" data-for="tcp">TCP port <input type="number" name="port_tcp" placeholder="5000"></label>
+          <label class="f" data-for="ble">BLE address <input type="text" name="address" placeholder="AA:BB:CC:DD:EE:FF"></label>
+          <label class="f" data-for="ble">BLE PIN <input type="password" name="pin" autocomplete="off"></label>
+        </div>
+        <div class="formfoot">
+          <button class="btn primary" type="submit">Save &amp; connect</button>
+          <button class="btn" type="button" id="reconnectBtn">Reconnect</button>
+          <span class="msg" id="connMsg"></span>
+        </div>
+      </form>
+    </div>
+    <div class="card">
+      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Heard contacts</h2><span class="spacer"></span><span class="muted small">from the companion's contact list</span></div>
+      <table class="rtable">
+        <thead><tr><th>Name</th><th>Type</th><th>Public key</th><th>Hops</th><th>Last advert</th><th></th></tr></thead>
+        <tbody id="contactRows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- InfluxDB -->
+  <section data-panel="influx" class="hidden">
+    <div class="stats" id="influxStats"></div>
+    <div class="card">
+      <h2>InfluxDB target</h2>
+      <form id="influxForm">
+        <div class="grid">
+          <label class="f">URL <input type="text" name="url" placeholder="http://10.3.1.10:8086"></label>
+          <label class="f">Organization <input type="text" name="org" placeholder="home"><span class="hint">InfluxDB 1.8: use <code>-</code></span></label>
+          <label class="f">Bucket <input type="text" name="bucket" placeholder="meshcore"><span class="hint">InfluxDB 1.8: <code>database/retention_policy</code></span></label>
+          <label class="f">Token <input type="password" name="token" autocomplete="off"><span class="hint">InfluxDB 1.8: <code>username:password</code></span></label>
+        </div>
+        <div class="formfoot">
+          <button class="btn primary" type="submit">Save</button>
+          <button class="btn" type="button" id="influxTestBtn">Test connection</button>
+          <span class="msg" id="influxMsg"></span>
+        </div>
+        <p class="muted small">Test writes one marker point (<code>meshcore_collector</code>) to check the token can write to the bucket.</p>
+      </form>
+    </div>
+  </section>
+
+  <!-- Polling defaults -->
+  <section data-panel="poll" class="hidden">
+    <div class="card">
+      <h2>Polling defaults</h2>
+      <p class="muted small" style="margin-top:-6px">Apply to every repeater unless overridden on the repeater itself.</p>
+      <form id="pollForm">
+        <div class="grid">
+          <label class="f">Poll interval (seconds) <input type="number" name="interval_seconds" min="60" placeholder="900"><span class="hint">15 min is a good default; each poll uses shared airtime.</span></label>
+          <label class="f">Retries per request <input type="number" name="retries" min="1" placeholder="3"></label>
+          <label class="f">Timeout (seconds) <input type="number" name="timeout_seconds" min="0" step="any" placeholder="0"><span class="hint">0 = radio's suggestion (scales with hops)</span></label>
+        </div>
+        <fieldset><legend>Low-battery back-off</legend>
+          <div class="grid">
+            <label class="f">Low battery (mV) <input type="number" name="low_battery_mv" min="0" placeholder="3500"><span class="hint">0 disables. Li-ion ≈ 3500, LiFePO4 ≈ 3200</span></label>
+            <label class="f">Recover at (mV) <input type="number" name="recover_battery_mv" min="0" placeholder="3750"></label>
+            <label class="f">Low-power interval (s) <input type="number" name="low_battery_interval_seconds" min="60" placeholder="3600"></label>
+          </div>
+          <div style="margin-top:12px" class="small">Skip while in low-power mode:
+            <label class="cb"><input type="checkbox" name="skip_status"> status</label>
+            <label class="cb"><input type="checkbox" name="skip_telemetry"> telemetry</label>
+            <label class="cb"><input type="checkbox" name="skip_neighbours"> neighbours</label>
+          </div>
+        </fieldset>
+        <div class="formfoot"><button class="btn primary" type="submit">Save</button><span class="msg" id="pollMsg"></span></div>
+      </form>
+    </div>
+  </section>
+
+  <!-- Logs -->
+  <section data-panel="logs" class="hidden">
+    <div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Recent log</h2><span class="spacer"></span><span class="muted small">newest at the bottom · refreshes every 5 s</span></div>
+      <div class="logs" id="logBox"></div></div>
+  </section>
+
+  <!-- Account -->
+  <section data-panel="account" class="hidden">
+    <div class="card" style="max-width:480px">
+      <h2>Change password</h2>
+      <form id="pwForm">
+        <label class="f">Current password <input type="password" name="current" autocomplete="current-password" required></label><br>
+        <label class="f">New password <input type="password" name="new" autocomplete="new-password" minlength="8" required></label><br>
+        <label class="f">Repeat new password <input type="password" name="new2" autocomplete="new-password" minlength="8" required></label>
+        <div class="formfoot"><button class="btn primary" type="submit">Change password</button><span class="msg" id="pwMsg"></span></div>
+      </form>
+    </div>
+  </section>
+</main>
+</div>
+
+<dialog id="repDlg">
+  <div class="head"><span id="repDlgTitle">Add repeater</span><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
+  <div class="body">
+    <form id="repForm">
+      <label class="f" id="pickWrap">Pick a repeater the companion has heard
+        <select name="pick"><option value="">— or type the details below —</option></select>
+      </label>
+      <div class="grid" style="margin-top:14px">
+        <label class="f">Name <input type="text" name="name" required><span class="hint">Must match the advert name unless a key prefix is set. Also the Grafana label, so renaming starts a new series.</span></label>
+        <label class="f">Password <input type="password" name="password" autocomplete="off"><span class="hint">Guest is enough; admin unlocks extra sensors</span></label>
+        <label class="f">Public key prefix <input type="text" name="pubkey_prefix" placeholder="optional, e.g. a1b2c3d4"><span class="hint">Use if two nodes share a name</span></label>
+      </div>
+      <div style="margin-top:14px">
+        <label class="cb"><input type="checkbox" name="enabled" checked> Enabled</label>
+        <label class="cb"><input type="checkbox" name="status" checked> Status</label>
+        <label class="cb"><input type="checkbox" name="telemetry" checked> Telemetry</label>
+        <label class="cb"><input type="checkbox" name="neighbours" checked> Neighbours</label>
+      </div>
+      <fieldset><legend>Overrides (blank = use polling defaults)</legend>
+        <div class="grid">
+          <label class="f">Poll interval (s) <input type="number" name="interval_seconds" min="60"></label>
+          <label class="f">Low battery (mV) <input type="number" name="low_battery_mv" min="0"><span class="hint">0 = never back off (mains powered)</span></label>
+          <label class="f">Recover at (mV) <input type="number" name="recover_battery_mv" min="0"></label>
+          <label class="f">Low-power interval (s) <input type="number" name="low_battery_interval_seconds" min="60"></label>
+        </div>
+        <div style="margin-top:12px" class="small">
+          <label class="cb"><input type="checkbox" name="skip_override"> Override low-power skip list:</label>
+          <label class="cb"><input type="checkbox" name="skip_status"> status</label>
+          <label class="cb"><input type="checkbox" name="skip_telemetry"> telemetry</label>
+          <label class="cb"><input type="checkbox" name="skip_neighbours"> neighbours</label>
+        </div>
+      </fieldset>
+      <div class="formfoot">
+        <button class="btn primary" type="submit">Save</button>
+        <span class="msg bad" id="repMsg"></span>
+        <span class="spacer"></span>
+        <button class="btn danger hidden" type="button" id="repDelete">Delete repeater</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<script>
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const SECRET = "__unchanged__";
+const KINDS = ["status", "telemetry", "neighbours"];
+const TYPES = {1: "Chat", 2: "Repeater", 3: "Room", 4: "Sensor"};
+let config = null, status = null, contacts = [], editing = null, timer = null;
+
+async function api(path, opts = {}) {
+  const o = {method: opts.method || "GET", headers: {}};
+  if (opts.body !== undefined) { o.headers["Content-Type"] = "application/json"; o.body = JSON.stringify(opts.body); }
+  const r = await fetch(path, o);
+  if (r.status === 401 && path !== "/api/login") { showLogin(); throw new Error("login required"); }
+  const text = await r.text();
+  if (!r.ok) throw new Error(text.replace(/^\d+: /, "") || r.statusText);
+  return text ? JSON.parse(text) : {};
+}
+
+function ago(ts, now = Date.now() / 1000) {
+  if (!ts) return "never";
+  const d = Math.round(now - ts), a = Math.abs(d);
+  const s = a < 60 ? `${a}s` : a < 3600 ? `${Math.round(a / 60)} min` : a < 86400 ? `${(a / 3600).toFixed(a < 36000 ? 1 : 0)} h` : `${(a / 86400).toFixed(1)} d`;
+  return d >= 0 ? `${s} ago` : `in ${s}`;
+}
+const dur = s => s >= 3600 ? `${+(s / 3600).toFixed(1)} h` : `${Math.round(s / 60)} min`;
+function setMsg(el, text, ok) { el.textContent = text; el.className = "msg " + (ok ? "ok" : "bad"); if (ok) setTimeout(() => { if (el.textContent === text) el.textContent = ""; }, 4000); }
+
+// ------------------------------------------------------------- auth
+function showLogin() { $("#app").classList.add("hidden"); $("#login").classList.remove("hidden"); clearInterval(timer); timer = null; }
+async function boot() {
+  const s = await api("/api/session");
+  if (!s.authed) {
+    showLogin();
+    if (!s.password_set) $("#loginMsg").textContent = "No password set yet. On the server run: meshcore_influx.py --set-password";
+    return;
+  }
+  $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
+  await loadConfig(); await refresh();
+  if (!timer) timer = setInterval(refresh, 5000);
+}
+$("#loginForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  try { await api("/api/login", {method: "POST", body: {password: e.target.password.value}}); e.target.reset(); boot(); }
+  catch (err) { $("#loginMsg").textContent = err.message; }
+});
+$("#logoutBtn").onclick = async () => { await api("/api/logout", {method: "POST", body: {}}); showLogin(); };
+
+// ------------------------------------------------------------- tabs
+$("#tabs").addEventListener("click", e => {
+  const b = e.target.closest("button[data-tab]"); if (!b) return;
+  $$("#tabs button").forEach(x => x.classList.toggle("active", x === b));
+  $$("[data-panel]").forEach(p => p.classList.toggle("hidden", p.dataset.panel !== b.dataset.tab));
+  history.replaceState(null, "", "#" + b.dataset.tab);
+  refresh();
+});
+{ const t = location.hash.slice(1); if (t) $(`#tabs [data-tab="${CSS.escape(t)}"]`)?.click(); }
+const activeTab = () => $("#tabs .active").dataset.tab;
+
+// ------------------------------------------------------------- data
+async function loadConfig() { config = await api("/api/config"); fillForms(); }
+async function refresh() {
+  if ($("#app").classList.contains("hidden")) return;
+  try {
+    status = await api("/api/status");
+    renderHeader(); renderRepeaters(); renderInfluxStats();
+    const t = activeTab();
+    if (t === "companion") await loadContacts();
+    if (t === "logs") await loadLogs();
+  } catch (err) { console.warn(err); }
+}
+
+function renderHeader() {
+  const c = status.companion, i = status.influx;
+  const hc = $("#hdrCompanion"), hi = $("#hdrInflux");
+  hc.className = "pill " + (c.connected ? "ok" : c.configured ? "bad" : "off");
+  hc.textContent = c.connected ? `Radio: ${c.name || "connected"}` : c.configured ? "Radio: disconnected" : "Radio: not set up";
+  hc.title = c.error || "";
+  hi.className = "pill " + (!i.configured ? "off" : i.ok === false ? "bad" : i.ok ? "ok" : "info");
+  hi.textContent = !i.configured ? "InfluxDB: not set up" : i.ok === false ? "InfluxDB: error" : i.ok ? "InfluxDB: writing" : "InfluxDB: waiting";
+  hi.title = i.error || "";
+  if (status.dry_run) { hi.className = "pill warn"; hi.textContent = "Dry run"; }
+}
+
+function repStatus(r) {
+  if (r.polling) return ["info", "Polling…"];
+  if (r.queued) return ["info", "Queued"];
+  if (!r.enabled) return ["off", "Disabled"];
+  if (!r.result || !r.result.ts) return ["off", "Not polled yet"];
+  return r.result.success ? ["ok", "OK"] : ["bad", "Failed"];
+}
+
+function renderRepeaters() {
+  const reps = status.repeaters, now = status.now;
+  const okN = reps.filter(r => r.enabled && r.result?.success).length;
+  const lowN = reps.filter(r => r.low_power).length;
+  const c = status.companion;
+  $("#summary").innerHTML = [
+    ["Repeaters", `${reps.filter(r => r.enabled).length} enabled`],
+    ["Healthy", `${okN} / ${reps.filter(r => r.enabled).length}`],
+    ["Low-power mode", lowN],
+    ["Companion", c.connected ? esc(c.name || "connected") : c.configured ? "disconnected" : "not set up"],
+  ].map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+
+  const rows = reps.map(r => {
+    const [cls, label] = repStatus(r);
+    const v = r.battery_mv ? (r.battery_mv / 1000).toFixed(2) + " V" : "—";
+    const err = r.enabled && r.result && !r.result.success && r.result.error ? `<div class="err">${esc(r.result.error)}</div>` : "";
+    const next = !r.enabled ? "—" : r.polling ? "now" : (status.companion.connected ? ago(r.next_due, now) : "waiting for radio");
+    return `<tr>
+      <td data-l="Name"><div class="c"><b>${esc(r.name)}</b>${err}</div></td>
+      <td data-l="Status"><div class="c"><span class="pill ${cls}">${label}</span></div></td>
+      <td data-l="Battery" class="num"><div class="c">${v} ${r.low_power ? '<span class="pill warn">low power</span>' : ""}</div></td>
+      <td data-l="Last success" class="num"><div class="c">${ago(r.last_success, now)}</div></td>
+      <td data-l="Next poll" class="num"><div class="c">${next}<div class="muted small">every ${dur(r.interval)}</div></div></td>
+      <td class="act"><div class="actions">
+        <button class="btn sm" data-act="poll" data-name="${esc(r.name)}" ${!r.enabled || r.polling || r.queued ? "disabled" : ""}>Poll now</button>
+        <button class="btn sm" data-act="edit" data-name="${esc(r.name)}">Edit</button>
+      </div></td></tr>`;
+  }).join("");
+  $("#repRows").innerHTML = rows || `<tr><td colspan="6" class="empty">No repeaters yet. Add one, or pick one from the Companion radio tab.</td></tr>`;
+}
+$("#repRows").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-act]"); if (!b) return;
+  if (b.dataset.act === "edit") openRepeater(b.dataset.name);
+  if (b.dataset.act === "poll") { b.disabled = true; await api(`/api/repeaters/${encodeURIComponent(b.dataset.name)}/poll`, {method: "POST", body: {}}); refresh(); }
+});
+
+function renderInfluxStats() {
+  const i = status.influx;
+  $("#influxStats").innerHTML = [
+    ["Status", !i.configured ? "Not configured" : i.ok === false ? "Error" : i.ok ? "OK" : "No writes yet"],
+    ["Last write", ago(i.last_write, status.now)],
+    ["Points written", i.points.toLocaleString() + '<span class="muted small"> since start</span>'],
+  ].map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("")
+   + (i.error ? `<div class="stat" style="grid-column:1/-1"><div class="k">Last error</div><div class="err">${esc(i.error)}</div></div>` : "");
+}
+
+async function loadContacts() {
+  const d = await api("/api/contacts"); contacts = d.contacts;
+  $("#contactRows").innerHTML = contacts.map(c => `<tr>
+    <td data-l="Name"><div class="c"><b>${esc(c.name)}</b></div></td><td data-l="Type"><div class="c">${TYPES[c.type] || c.type}</div></td>
+    <td data-l="Public key"><div class="c"><code>${esc(c.pubkey.slice(0, 12))}</code></div></td>
+    <td data-l="Hops" class="num"><div class="c">${c.path_len < 0 ? "flood" : c.path_len}</div></td>
+    <td data-l="Last advert" class="num"><div class="c">${c.last_advert ? ago(c.last_advert) : "—"}</div></td>
+    <td class="act"><div class="actions">${c.type === 2 ? (c.configured ? '<span class="pill ok">added</span>' : `<button class="btn sm" data-add="${esc(c.pubkey)}">Add</button>`) : ""}</div></td></tr>`).join("")
+    || `<tr><td colspan="6" class="empty">${d.connected ? "The companion hasn't heard any contacts yet." : "Companion radio not connected."}</td></tr>`;
+}
+$("#contactRows").addEventListener("click", e => {
+  const b = e.target.closest("button[data-add]"); if (!b) return;
+  const c = contacts.find(x => x.pubkey === b.dataset.add);
+  openRepeater(null, c);
+});
+
+async function loadLogs() {
+  const d = await api("/api/logs"), box = $("#logBox");
+  const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+  box.innerHTML = d.lines.map(l => `<div class="${l.level}">${new Date(l.ts * 1000).toLocaleString()}  ${l.level.padEnd(7)} ${esc(l.msg)}</div>`).join("") || '<span class="muted">No log lines yet.</span>';
+  if (stick) box.scrollTop = box.scrollHeight;
+}
+
+// ------------------------------------------------------------- forms
+function fillForms() {
+  // connection
+  const cn = config.connection, cf = $("#connForm");
+  cf.type.value = cn.type || "serial";
+  cf.port.value = cn.type === "serial" || !cn.type ? (cn.port || "") : "";
+  cf.port_tcp.value = cn.type === "tcp" ? (cn.port || "") : "";
+  cf.baudrate.value = cn.baudrate || ""; cf.host.value = cn.host || ""; cf.address.value = cn.address || "";
+  setSecret(cf.pin, cn.pin);
+  showConnFields(); loadPorts();
+  // influx
+  const ix = config.influxdb, xf = $("#influxForm");
+  ["url", "org", "bucket"].forEach(k => xf[k].value = ix[k] || ""); setSecret(xf.token, ix.token);
+  // poll
+  const p = config.poll, pf = $("#pollForm");
+  ["interval_seconds", "retries", "timeout_seconds", "low_battery_mv", "recover_battery_mv", "low_battery_interval_seconds"].forEach(k => pf[k].value = p[k] ?? "");
+  const skip = p.low_battery_skip ?? ["neighbours"];
+  KINDS.forEach(k => pf["skip_" + k].checked = skip.includes(k));
+}
+function setSecret(input, v) { input.value = ""; input.dataset.secret = v === SECRET ? "1" : ""; input.placeholder = v === SECRET ? "•••••• (unchanged)" : ""; }
+const secretVal = input => input.value === "" && input.dataset.secret ? SECRET : input.value;
+const num = v => v === "" ? null : Number(v);
+
+function showConnFields() {
+  const t = $("#connForm").type.value;
+  $$("#connForm [data-for]").forEach(el => el.classList.toggle("hidden", el.dataset.for !== t));
+}
+$("#connForm").type.addEventListener("change", showConnFields);
+async function loadPorts() {
+  const sel = $("#connForm").portSelect, cur = $("#connForm").port.value;
+  try {
+    const d = await api("/api/serial-ports");
+    sel.innerHTML = `<option value="">${d.ports.length ? "— detected ports —" : "No serial ports detected"}</option>` +
+      d.ports.map(p => `<option value="${esc(p.path)}" ${p.path === cur ? "selected" : ""}>${esc(p.desc)}${p.target !== p.path ? " → " + esc(p.target) : ""}</option>`).join("");
+  } catch {}
+}
+$("#connForm").portSelect.addEventListener("change", e => { if (e.target.value) $("#connForm").port.value = e.target.value; });
+
+$("#connForm").addEventListener("submit", async e => {
+  e.preventDefault(); const f = e.target, t = f.type.value;
+  const body = {type: t};
+  if (t === "serial") Object.assign(body, {port: f.port.value, baudrate: num(f.baudrate.value)});
+  if (t === "tcp") Object.assign(body, {host: f.host.value, port: num(f.port_tcp.value) ?? 5000});
+  if (t === "ble") Object.assign(body, {address: f.address.value, pin: secretVal(f.pin)});
+  for (const k of ["port", "baudrate", "host", "address", "pin"]) if (!(k in body)) body[k] = null;
+  try { await api("/api/config/connection", {method: "PUT", body}); await loadConfig(); setMsg($("#connMsg"), "Saved, connecting…", true); setTimeout(refresh, 1500); }
+  catch (err) { setMsg($("#connMsg"), err.message, false); }
+});
+$("#reconnectBtn").onclick = async () => { await api("/api/companion/reconnect", {method: "POST", body: {}}); setMsg($("#connMsg"), "Reconnecting…", true); setTimeout(refresh, 2000); };
+
+function influxBody() { const f = $("#influxForm"); return {url: f.url.value, org: f.org.value, bucket: f.bucket.value, token: secretVal(f.token)}; }
+$("#influxForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  try { await api("/api/config/influxdb", {method: "PUT", body: influxBody()}); await loadConfig(); setMsg($("#influxMsg"), "Saved", true); }
+  catch (err) { setMsg($("#influxMsg"), err.message, false); }
+});
+$("#influxTestBtn").onclick = async () => {
+  const m = $("#influxMsg"); m.className = "msg"; m.textContent = "Testing…";
+  try { const r = await api("/api/influxdb/test", {method: "POST", body: influxBody()});
+        setMsg(m, r.ok ? `Connected (InfluxDB ${r.version}) and test write succeeded` : r.error, r.ok); }
+  catch (err) { setMsg(m, err.message, false); }
+};
+
+$("#pollForm").addEventListener("submit", async e => {
+  e.preventDefault(); const f = e.target;
+  const body = {};
+  ["interval_seconds", "retries", "low_battery_mv", "recover_battery_mv", "low_battery_interval_seconds", "timeout_seconds"].forEach(k => body[k] = num(f[k].value));
+  body.low_battery_skip = KINDS.filter(k => f["skip_" + k].checked);
+  try { await api("/api/config/poll", {method: "PUT", body}); await loadConfig(); setMsg($("#pollMsg"), "Saved", true); }
+  catch (err) { setMsg($("#pollMsg"), err.message, false); }
+});
+
+$("#pwForm").addEventListener("submit", async e => {
+  e.preventDefault(); const f = e.target;
+  if (f.new.value !== f.new2.value) return setMsg($("#pwMsg"), "New passwords don't match", false);
+  try { await api("/api/password", {method: "POST", body: {current: f.current.value, new: f.new.value}}); f.reset(); setMsg($("#pwMsg"), "Password changed", true); }
+  catch (err) { setMsg($("#pwMsg"), err.message, false); }
+});
+
+// ------------------------------------------------------------- repeater dialog
+const dlg = $("#repDlg"), rf = $("#repForm");
+const OVR = ["interval_seconds", "low_battery_mv", "recover_battery_mv", "low_battery_interval_seconds"];
+async function openRepeater(name, fromContact) {
+  await loadConfig();
+  editing = name;
+  rf.reset(); $("#repMsg").textContent = "";
+  const r = name ? config.repeaters.find(x => x.name === name) : {};
+  $("#repDlgTitle").textContent = name ? `Edit ${name}` : "Add repeater";
+  $("#repDelete").classList.toggle("hidden", !name);
+  $("#pickWrap").classList.toggle("hidden", !!name);
+  if (!name) {
+    try { contacts = (await api("/api/contacts")).contacts; } catch {}
+    const reps = contacts.filter(c => c.type === 2 && !c.configured);
+    rf.pick.innerHTML = `<option value="">${reps.length ? "— or type the details below —" : "No unconfigured repeaters heard yet"}</option>` +
+      reps.map(c => `<option value="${esc(c.pubkey)}">${esc(c.name)} · ${esc(c.pubkey.slice(0, 8))} · ${c.path_len < 0 ? "flood" : c.path_len + " hop(s)"}</option>`).join("");
+  }
+  rf.name.value = r.name || ""; rf.pubkey_prefix.value = r.pubkey_prefix || "";
+  setSecret(rf.password, r.password);
+  for (const k of ["enabled", ...KINDS]) rf[k].checked = r[k] ?? true;
+  const d = config.poll;
+  const dflt = {interval_seconds: d.interval_seconds ?? 900, low_battery_mv: d.low_battery_mv ?? 0,
+                recover_battery_mv: d.recover_battery_mv ?? d.low_battery_mv ?? 0, low_battery_interval_seconds: d.low_battery_interval_seconds ?? 3600};
+  OVR.forEach(k => { rf[k].value = r[k] ?? ""; rf[k].placeholder = `default: ${dflt[k]}`; });
+  rf.skip_override.checked = Array.isArray(r.low_battery_skip);
+  const skip = r.low_battery_skip ?? d.low_battery_skip ?? ["neighbours"];
+  KINDS.forEach(k => rf["skip_" + k].checked = skip.includes(k));
+  syncSkip();
+  if (fromContact) { rf.name.value = fromContact.name; rf.pubkey_prefix.value = fromContact.pubkey.slice(0, 8); rf.pick.value = fromContact.pubkey; }
+  dlg.showModal();
+}
+function syncSkip() { KINDS.forEach(k => rf["skip_" + k].disabled = !rf.skip_override.checked); }
+rf.skip_override.addEventListener("change", syncSkip);
+rf.pick.addEventListener("change", () => {
+  const c = contacts.find(x => x.pubkey === rf.pick.value);
+  if (c) { rf.name.value = c.name; rf.pubkey_prefix.value = c.pubkey.slice(0, 8); }
+});
+$("#addRepBtn").onclick = () => openRepeater(null);
+dlg.addEventListener("click", e => { if (e.target.closest("[data-close]")) dlg.close(); });
+rf.addEventListener("submit", async e => {
+  e.preventDefault();
+  const body = {name: rf.name.value, password: secretVal(rf.password), pubkey_prefix: rf.pubkey_prefix.value};
+  for (const k of ["enabled", ...KINDS]) body[k] = rf[k].checked;
+  OVR.forEach(k => body[k] = num(rf[k].value));
+  body.low_battery_skip = rf.skip_override.checked ? KINDS.filter(k => rf["skip_" + k].checked) : null;
+  try {
+    if (editing) await api(`/api/repeaters/${encodeURIComponent(editing)}`, {method: "PUT", body});
+    else await api("/api/repeaters", {method: "POST", body});
+    dlg.close(); await loadConfig(); refresh();
+  } catch (err) { $("#repMsg").textContent = err.message; }
+});
+$("#repDelete").onclick = async () => {
+  const b = $("#repDelete");
+  if (b.dataset.confirm !== "1") { b.dataset.confirm = "1"; b.textContent = "Click again to delete"; setTimeout(() => { b.dataset.confirm = ""; b.textContent = "Delete repeater"; }, 4000); return; }
+  b.dataset.confirm = ""; b.textContent = "Delete repeater";
+  try { await api(`/api/repeaters/${encodeURIComponent(editing)}`, {method: "DELETE"}); dlg.close(); await loadConfig(); refresh(); }
+  catch (err) { $("#repMsg").textContent = err.message; }
+};
+
+boot();
+</script>
+</body>
+</html>

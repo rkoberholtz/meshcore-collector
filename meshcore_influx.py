@@ -2,33 +2,49 @@
 """
 Poll MeshCore repeaters over the mesh (via a locally attached companion radio)
 and write their stats, sensor telemetry and neighbour table to InfluxDB.
+Includes a web interface for managing repeaters and the InfluxDB target.
 
     companion radio (USB / TCP / BLE)  ->  mesh  ->  repeater(s)
                   |
             this script  ->  InfluxDB  ->  Grafana
+                  |
+              web UI (:8080)
 
 Usage:
-    python meshcore_influx.py -c config.toml            # run forever
-    python meshcore_influx.py -c config.toml --once     # single poll (cron)
-    python meshcore_influx.py -c config.toml --once --dry-run   # print, don't write
+    python meshcore_influx.py -c config.toml                  # run forever (+ web UI)
+    python meshcore_influx.py -c config.toml --once           # poll due repeaters (cron)
+    python meshcore_influx.py -c config.toml --once --dry-run # print, don't write
+    python meshcore_influx.py -c config.toml --set-password   # set web UI password
 """
 
 import argparse
 import asyncio
+import collections
+import getpass
 import json
 import logging
 import os
 import signal
 import sys
 import time
-import tomllib
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from typing import Optional
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10
+    import tomli as tomllib
+import tomli_w
 
 from meshcore import MeshCore, EventType
 from influxdb_client import Point, WritePrecision
 from influxdb_client.client.influxdb_client_async import InfluxDBClientAsync
 
+log = logging.getLogger("meshcore_influx")
+
+# Status response key (meshcore lib) -> InfluxDB field name.
+# Counters are cumulative since the repeater last booted (they live in RAM),
+# so graph them with non_negative_derivative / increase().
 log = logging.getLogger("meshcore_influx")
 
 # Status response key (meshcore lib) -> InfluxDB field name.
@@ -57,6 +73,9 @@ STATUS_FIELDS = {
 FLOAT_STATUS_FIELDS = {"last_snr"}
 
 
+REQUEST_KINDS = ("status", "telemetry", "neighbours")
+
+
 @dataclass
 class BatteryPolicy:
     """Low-battery back-off with hysteresis: enter below low_mv, leave at/above recover_mv."""
@@ -73,6 +92,7 @@ class BatteryPolicy:
 # Keys that may be set in [poll] and overridden per [[repeater]].
 POLICY_KEYS = ("interval_seconds", "low_battery_mv", "recover_battery_mv",
                "low_battery_interval_seconds", "low_battery_skip")
+REPEATER_KEYS = ("name", "password", "pubkey_prefix", "enabled", *REQUEST_KINDS)
 
 
 @dataclass
@@ -80,6 +100,7 @@ class RepeaterCfg:
     name: str                       # contact name as seen by the companion
     password: str = ""              # admin or guest password ("" = rely on existing ACL entry)
     pubkey_prefix: str = ""         # optional, used instead of name if set
+    enabled: bool = True
     status: bool = True
     telemetry: bool = True
     neighbours: bool = True
@@ -87,44 +108,115 @@ class RepeaterCfg:
     battery: BatteryPolicy = field(default_factory=BatteryPolicy)
 
 
+def _int(v, what: str, minimum: int = 0) -> int:
+    try:
+        i = int(v)
+    except (TypeError, ValueError):
+        raise ValueError(f"{what}: {v!r} is not a whole number") from None
+    if i < minimum:
+        raise ValueError(f"{what}: must be >= {minimum}")
+    return i
+
+
 def build_repeater(raw: dict, poll: dict) -> RepeaterCfg:
+    name = str(raw.get("name", "")).strip()
+    if not name:
+        raise ValueError("repeater name is required")
+    unknown = set(raw) - set(REPEATER_KEYS) - set(POLICY_KEYS)
+    if unknown:
+        raise ValueError(f"{name}: unknown setting(s) {', '.join(sorted(unknown))}")
     eff = {k: raw.get(k, poll.get(k)) for k in POLICY_KEYS}
-    low = int(eff["low_battery_mv"] or 0)
-    recover = int(eff["recover_battery_mv"] or low)
+    low = _int(eff["low_battery_mv"] or 0, f"{name}: low_battery_mv")
+    recover = _int(eff["recover_battery_mv"] or low, f"{name}: recover_battery_mv")
     if recover < low:
-        raise ValueError(f"{raw['name']}: recover_battery_mv ({recover}) must be >= low_battery_mv ({low})")
+        raise ValueError(f"{name}: recover_battery_mv ({recover}) must be >= low_battery_mv ({low})")
+    skip = eff["low_battery_skip"] if eff["low_battery_skip"] is not None else ["neighbours"]
+    if bad := set(skip) - set(REQUEST_KINDS):
+        raise ValueError(f"{name}: low_battery_skip has unknown item(s) {', '.join(sorted(bad))}")
     pol = BatteryPolicy(
         low_mv=low,
         recover_mv=recover,
-        interval=int(eff["low_battery_interval_seconds"] or 3600),
-        skip=tuple(eff["low_battery_skip"] if eff["low_battery_skip"] is not None else ("neighbours",)),
+        interval=_int(eff["low_battery_interval_seconds"] or 3600, f"{name}: low_battery_interval_seconds", 60),
+        skip=tuple(skip),
     )
-    rest = {k: v for k, v in raw.items() if k not in POLICY_KEYS}
-    return RepeaterCfg(**rest, interval=int(eff["interval_seconds"] or 900), battery=pol)
+    prefix = str(raw.get("pubkey_prefix", "")).strip().lower()
+    if prefix and any(c not in "0123456789abcdef" for c in prefix):
+        raise ValueError(f"{name}: pubkey_prefix must be hex")
+    return RepeaterCfg(
+        name=name,
+        password=str(raw.get("password", "")),
+        pubkey_prefix=prefix,
+        enabled=bool(raw.get("enabled", True)),
+        status=bool(raw.get("status", True)),
+        telemetry=bool(raw.get("telemetry", True)),
+        neighbours=bool(raw.get("neighbours", True)),
+        interval=_int(eff["interval_seconds"] or 900, f"{name}: interval_seconds", 60),
+        battery=pol,
+    )
 
 
 @dataclass
 class Config:
     connection: dict
     influx: dict
+    web: dict
     retries: int = 3
     timeout: float = 0             # 0 = use the radio's suggested timeout
     state_file: str = "state.json"
     repeaters: list[RepeaterCfg] = field(default_factory=list)
 
+    @property
+    def companion_configured(self) -> bool:
+        c = self.connection
+        return bool({"serial": c.get("port"), "tcp": c.get("host"), "ble": c.get("address")}.get(c.get("type")))
+
+    @property
+    def influx_configured(self) -> bool:
+        return bool(self.influx.get("url") and self.influx.get("bucket"))
+
     @classmethod
-    def load(cls, path: str) -> "Config":
-        with open(path, "rb") as f:
-            raw = tomllib.load(f)
+    def from_raw(cls, raw: dict) -> "Config":
+        """Build and validate. Raises ValueError with a user-readable message."""
         poll = raw.get("poll", {})
+        conn = dict(raw.get("connection", {}))
+        conn.setdefault("type", "serial")
+        if conn["type"] not in ("serial", "tcp", "ble"):
+            raise ValueError(f"connection type must be serial, tcp or ble (got {conn['type']!r})")
+        reps = [build_repeater(r, poll) for r in raw.get("repeater", [])]
+        names = [r.name.lower() for r in reps]
+        if len(names) != len(set(names)):
+            raise ValueError("repeater names must be unique")
         return cls(
-            connection=raw["connection"],
-            influx=raw["influxdb"],
-            retries=int(poll.get("retries", 3)),
-            timeout=float(poll.get("timeout_seconds", 0)),
+            connection=conn,
+            influx=dict(raw.get("influxdb", {})),
+            web=dict(raw.get("web", {})),
+            retries=_int(poll.get("retries", 3), "retries", 1),
+            timeout=float(poll.get("timeout_seconds", 0) or 0),
             state_file=poll.get("state_file", "state.json"),
-            repeaters=[build_repeater(r, poll) for r in raw["repeater"]],
+            repeaters=reps,
         )
+
+
+def read_raw(path: str) -> dict:
+    with open(path, "rb") as f:
+        return tomllib.load(f)
+
+
+def write_raw(path: str, raw: dict) -> None:
+    """Atomically rewrite the config (comments are not preserved), keeping it private."""
+    order = ["connection", "influxdb", "poll", "web"]
+    rest = {k: raw[k] for k in order if k in raw}
+    rest.update({k: v for k, v in raw.items() if k not in order and k != "repeater"})
+    text = "# Managed by the meshcore-influx web UI; hand edits are picked up automatically.\n\n"
+    text += tomli_w.dumps(rest)
+    # tomli_w inlines short arrays of tables; keep [[repeater]] blocks for readability.
+    for r in raw.get("repeater", []):
+        text += "\n[[repeater]]\n" + tomli_w.dumps(r)
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
 
 
 # --------------------------------------------------------------------------
@@ -136,6 +228,8 @@ class RepeaterState:
     low_power: Optional[bool] = None   # None = no battery reading yet
     last_poll: float = 0.0             # wall-clock epoch of last poll attempt
     battery_mv: Optional[int] = None
+    last_success: float = 0.0          # epoch of last fully successful poll
+    last_result: dict = field(default_factory=dict)   # summary for the web UI
 
     def interval(self, rpt: RepeaterCfg) -> int:
         return rpt.battery.interval if self.low_power else rpt.interval
@@ -160,14 +254,17 @@ class RepeaterState:
         elif not was and mv < pol.low_mv:
             self.low_power = True
         if self.low_power != was:
-            log.log(logging.INFO if was is None else logging.WARNING,"%s: battery %d mV -> %s mode, polling every %ds", rpt.name, mv,
-                        "LOW-POWER" if self.low_power else "normal", self.interval(rpt))
+            log.log(logging.INFO if was is None else logging.WARNING,
+                    "%s: battery %d mV -> %s mode, polling every %ds", rpt.name, mv,
+                    "LOW-POWER" if self.low_power else "normal", self.interval(rpt))
 
 
 def load_state(path: str) -> dict[str, RepeaterState]:
+    known = {f.name for f in fields(RepeaterState)}
     try:
         with open(path) as f:
-            return {k: RepeaterState(**v) for k, v in json.load(f).items()}
+            return {k: RepeaterState(**{kk: vv for kk, vv in v.items() if kk in known})
+                    for k, v in json.load(f).items()}
     except FileNotFoundError:
         return {}
     except Exception as e:  # noqa: BLE001 - corrupt state is not fatal
@@ -309,21 +406,23 @@ def battery_from_telemetry(lpp: Optional[list[dict]]) -> Optional[int]:
     return None
 
 
+
 async def poll_repeater(mc: MeshCore, rpt: RepeaterCfg, cfg: Config, state: RepeaterState) -> list[Point]:
     t0 = time.monotonic()
     ts = int(time.time())
     state.last_poll = time.time()
     pts: list[Point] = []
     low = bool(state.low_power) and rpt.battery.enabled
-    wanted = {k: getattr(rpt, k) and not (low and k in rpt.battery.skip)
-              for k in ("status", "telemetry", "neighbours")}
+    wanted = {k: getattr(rpt, k) and not (low and k in rpt.battery.skip) for k in REQUEST_KINDS}
     ok = {k: False for k in wanted}
     battery_mv: Optional[int] = None
 
     await mc.ensure_contacts(follow=True)
     contact = find_contact(mc, rpt)
     if contact is None:
-        log.error("%s: not in companion's contact list (wait for its advert, or add it)", rpt.name)
+        msg = "not in companion's contact list (wait for its advert, or add it)"
+        log.error("%s: %s", rpt.name, msg)
+        state.last_result = {"ts": ts, "success": False, "error": msg}
         return [Point("meshcore_poll").tag("repeater", rpt.name).field("success", 0)
                 .field("error", "contact not found").time(ts, WritePrecision.S)]
     key = contact["public_key"]
@@ -361,111 +460,385 @@ async def poll_repeater(mc: MeshCore, rpt: RepeaterCfg, cfg: Config, state: Repe
             pass
 
     state.update_battery(rpt, battery_mv)
+    success = logged_in and all(ok[k] for k in ok if wanted[k])
+    duration = round(time.monotonic() - t0, 2)
+    if success:
+        state.last_success = time.time()
+    missing = [k for k in ok if wanted[k] and not ok[k]]
+    state.last_result = {
+        "ts": ts, "success": success, "logged_in": logged_in, "ok": ok, "wanted": wanted,
+        "battery_mv": battery_mv, "duration_s": duration, "path_len": contact.get("out_path_len", -1),
+        "pubkey": key[:12],
+        "error": "" if success else ("login failed (wrong password or no response)" if not logged_in
+                                     else "no response for: " + ", ".join(missing)),
+    }
 
     # Poll health + power-management state: for alerting and dashboards.
     p = (Point("meshcore_poll")
          .tag("repeater", rpt.name).tag("pubkey", key[:12])
-         .field("success", int(logged_in and all(ok[k] for k in ok if wanted[k])))
+         .field("success", int(success))
          .field("login_ok", int(logged_in))
          .field("status_ok", int(ok["status"]))
          .field("telemetry_ok", int(ok["telemetry"]))
          .field("neighbours_ok", int(ok["neighbours"]))
          .field("path_len", int(contact.get("out_path_len", -1)))
-         .field("duration_s", round(time.monotonic() - t0, 2))
+         .field("duration_s", float(duration))
          .field("low_power_mode", int(bool(state.low_power)))
          .field("interval_s", int(state.interval(rpt))))
     if rpt.battery.enabled:
         p = (p.field("low_battery_v", rpt.battery.low_mv / 1000.0)
               .field("recover_battery_v", rpt.battery.recover_mv / 1000.0))
     pts.append(p.time(ts, WritePrecision.S))
-    log.info("%s: polled in %.1fs, battery=%s mV, mode=%s, next in %ds %s", rpt.name,
-             time.monotonic() - t0, battery_mv, "low-power" if state.low_power else "normal",
-             state.interval(rpt), ok)
+    log.info("%s: polled in %.1fs, battery=%s mV, mode=%s, next in %ds %s", rpt.name, duration,
+             battery_mv, "low-power" if state.low_power else "normal", state.interval(rpt), ok)
     return pts
 
 
-async def write_points(cfg: Config, pts: list[Point], dry_run: bool) -> None:
-    if dry_run:
-        for p in pts:
-            print(p.to_line_protocol())
-        return
-    ic = cfg.influx
-    async with InfluxDBClientAsync(url=ic["url"], token=ic["token"], org=ic.get("org", "-")) as client:
-        await client.write_api().write(bucket=ic["bucket"], record=pts)
-    log.info("wrote %d points to InfluxDB", len(pts))
+def _influx_client(ic: dict) -> InfluxDBClientAsync:
+    return InfluxDBClientAsync(url=ic["url"], token=ic.get("token", ""), org=ic.get("org") or "-",
+                               timeout=10_000)
+
+
+async def influx_test(ic: dict) -> dict:
+    """Check reachability and write access by writing one marker point."""
+    if not (ic.get("url") and ic.get("bucket")):
+        return {"ok": False, "error": "URL and bucket are required"}
+    try:
+        async with _influx_client(ic) as client:
+            if not await client.ping():
+                return {"ok": False, "error": f"no response from {ic['url']}"}
+            try:
+                version = await client.version()
+            except Exception:  # noqa: BLE001 - 1.x may not report it
+                version = "unknown"
+            await client.write_api().write(
+                bucket=ic["bucket"],
+                record=Point("meshcore_collector").field("test_write", 1).time(int(time.time()), WritePrecision.S))
+        return {"ok": True, "version": version}
+    except Exception as e:  # noqa: BLE001 - report anything to the UI
+        return {"ok": False, "error": str(e).strip().splitlines()[0][:300]}
+
+
+# --------------------------------------------------------------------------
+# Web UI password (scrypt, stdlib only)
+# --------------------------------------------------------------------------
+
+def hash_password(pw: str) -> str:
+    import hashlib
+    salt = os.urandom(16)
+    h = hashlib.scrypt(pw.encode(), salt=salt, n=2**14, r=8, p=1)
+    return f"scrypt$16384$8$1${salt.hex()}${h.hex()}"
+
+
+def verify_password(pw: str, stored: str) -> bool:
+    import hashlib
+    import hmac
+    try:
+        _, n, r, p, salt, h = stored.split("$")
+        calc = hashlib.scrypt(pw.encode(), salt=bytes.fromhex(salt), n=int(n), r=int(r), p=int(p))
+        return hmac.compare_digest(calc.hex(), h)
+    except (ValueError, TypeError):
+        return False
+
+
+class LogBuffer(logging.Handler):
+    """Keeps recent log lines for the web UI."""
+
+    def __init__(self, size: int = 500):
+        super().__init__()
+        self.lines: collections.deque = collections.deque(maxlen=size)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            self.lines.append({"ts": record.created, "level": record.levelname, "msg": record.getMessage()})
+        except Exception:  # noqa: BLE001
+            pass
+
+
+# --------------------------------------------------------------------------
+# Collector: owns config, radio connection and schedule; the web UI drives it
+# --------------------------------------------------------------------------
+
+class Collector:
+    RECONNECT_DELAY = 60
+
+    def __init__(self, cfg_path: str, dry_run: bool = False):
+        self.cfg_path = cfg_path
+        self.dry_run = dry_run
+        self.raw = read_raw(cfg_path)
+        self.cfg = Config.from_raw(self.raw)
+        self.states = load_state(self.cfg.state_file)
+        for r in self.cfg.repeaters:
+            self.states.setdefault(r.name, RepeaterState())
+        self.mc: Optional[MeshCore] = None
+        self.companion = {"connected": False, "name": None, "error": None, "since": None}
+        self.influx_status: dict = {"ok": None, "error": None, "last_write": None, "points": 0}
+        self.polling: Optional[str] = None
+        self.force: set[str] = set()
+        self.wake = asyncio.Event()
+        self.stopping = False
+        self._reconnect = False
+        self._next_connect = 0.0
+        self._mtime = self._config_mtime()
+
+    # ---- config changes (from the web UI) ----
+    async def update_config(self, raw: dict, renamed: Optional[dict] = None) -> None:
+        """Validate, persist and apply a new raw config. Raises ValueError if invalid."""
+        self.reload_if_changed()      # don't clobber edits made on disk meanwhile
+        cfg = Config.from_raw(raw)
+        write_raw(self.cfg_path, raw)
+        self._mtime = self._config_mtime()
+        self._apply(raw, cfg, renamed)
+
+    def reload_if_changed(self) -> None:
+        """Pick up edits to the config file made outside the web UI (e.g. --set-password)."""
+        m = self._config_mtime()
+        if m is None or m == self._mtime:
+            return
+        self._mtime = m
+        try:
+            raw = read_raw(self.cfg_path)
+            cfg = Config.from_raw(raw)
+        except Exception as e:  # noqa: BLE001 - keep running on the old config
+            log.error("config file changed but is invalid, keeping current settings: %s", e)
+            return
+        log.info("config file changed on disk; reloaded")
+        self._apply(raw, cfg)
+
+    def _config_mtime(self) -> Optional[int]:
+        try:
+            return os.stat(self.cfg_path).st_mtime_ns
+        except OSError:
+            return None
+
+    def _apply(self, raw: dict, cfg: Config, renamed: Optional[dict] = None) -> None:
+        old = self.cfg
+        self.raw, self.cfg = raw, cfg
+        for old_name, new_name in (renamed or {}).items():
+            if old_name in self.states:
+                self.states[new_name] = self.states.pop(old_name)
+        names = {r.name for r in cfg.repeaters}
+        for n in list(self.states):
+            if n not in names:
+                del self.states[n]
+        for n in names:
+            self.states.setdefault(n, RepeaterState())
+        if cfg.connection != old.connection:
+            self._reconnect = True
+            self._next_connect = 0.0
+        self._save_state()
+        log.info("configuration updated")
+        self.wake.set()
+
+    def request_poll(self, name: str) -> None:
+        self.force.add(name)
+        self.wake.set()
+
+    def stop(self) -> None:
+        self.stopping = True
+        self.wake.set()
+
+    # ---- radio ----
+    async def _disconnect(self) -> None:
+        if self.mc is not None:
+            try:
+                await self.mc.disconnect()
+            except Exception:  # noqa: BLE001
+                pass
+        self.mc = None
+        self.companion.update(connected=False, since=None)
+
+    async def _ensure_companion(self) -> bool:
+        if self._reconnect:
+            self._reconnect = False
+            await self._disconnect()
+            self.companion.update(name=None, error=None)
+        if self.mc is not None and self.mc.is_connected:
+            return True
+        if self.mc is not None:
+            log.warning("companion radio disconnected")
+            await self._disconnect()
+        if not self.cfg.companion_configured:
+            self.companion.update(error="not configured")
+            return False
+        if time.time() < self._next_connect:
+            return False
+        try:
+            self.mc = await connect_companion(self.cfg.connection)
+            self.mc.auto_update_contacts = True
+            await self.mc.ensure_contacts()
+            self.companion.update(connected=True, name=self.mc.self_info.get("name"),
+                                  error=None, since=time.time())
+            return True
+        except Exception as e:  # noqa: BLE001
+            self.mc = None
+            self._next_connect = time.time() + self.RECONNECT_DELAY
+            self.companion.update(connected=False, error=str(e) or type(e).__name__)
+            log.error("companion connection failed: %s (retrying in %ds)", e, self.RECONNECT_DELAY)
+            return False
+
+    def contacts(self) -> list[dict]:
+        if self.mc is None or not self.mc.contacts:
+            return []
+        return [{"name": c.get("adv_name", ""), "pubkey": c.get("public_key", ""), "type": c.get("type"),
+                 "path_len": c.get("out_path_len", -1), "last_advert": c.get("last_advert", 0)}
+                for c in self.mc.contacts.values()]
+
+    # ---- influx ----
+    async def _write(self, pts: list[Point]) -> None:
+        if not pts:
+            return
+        if self.dry_run:
+            for p in pts:
+                print(p.to_line_protocol())
+            return
+        if not self.cfg.influx_configured:
+            log.warning("InfluxDB not configured; dropping %d points", len(pts))
+            self.influx_status.update(ok=False, error="not configured")
+            return
+        try:
+            async with _influx_client(self.cfg.influx) as client:
+                await client.write_api().write(bucket=self.cfg.influx["bucket"], record=pts)
+            self.influx_status.update(ok=True, error=None, last_write=time.time(),
+                                      points=self.influx_status["points"] + len(pts))
+            log.info("wrote %d points to InfluxDB", len(pts))
+        except Exception as e:  # noqa: BLE001 - keep running
+            msg = str(e).strip().splitlines()[0][:300] if str(e).strip() else type(e).__name__
+            self.influx_status.update(ok=False, error=msg)
+            log.error("InfluxDB write failed: %s", msg)
+
+    def _save_state(self) -> None:
+        if self.dry_run:
+            return
+        try:
+            save_state(self.cfg.state_file, self.states)
+        except OSError as e:
+            log.error("could not save state: %s", e)
+
+    # ---- scheduling ----
+    def due(self, now: float, force_all: bool = False) -> list[RepeaterCfg]:
+        return [r for r in self.cfg.repeaters
+                if r.enabled and (force_all or r.name in self.force
+                                  or self.states[r.name].next_due(r) <= now)]
+
+    async def poll_due(self, force_all: bool = False) -> bool:
+        """Poll every repeater that is due. Returns False if the radio was unavailable."""
+        due = self.due(time.time(), force_all)
+        if not due:
+            return True
+        if not await self._ensure_companion():
+            return False
+        for rpt in due:
+            if self.stopping or self._reconnect:
+                break
+            if rpt not in self.cfg.repeaters:     # removed/edited while we were busy
+                continue
+            self.force.discard(rpt.name)
+            state = self.states[rpt.name]
+            self.polling = rpt.name
+            try:
+                pts = await poll_repeater(self.mc, rpt, self.cfg, state)
+            except Exception as e:  # noqa: BLE001 - radio trouble: reconnect later
+                log.error("%s: poll failed: %s", rpt.name, e)
+                state.last_result = {"ts": int(time.time()), "success": False, "error": f"poll failed: {e}"}
+                state.last_poll = time.time() - state.interval(rpt) + self.RECONNECT_DELAY
+                await self._disconnect()
+                self.companion["error"] = str(e)
+                self._next_connect = time.time() + self.RECONNECT_DELAY
+                return False
+            finally:
+                self.polling = None
+            await self._write(pts)
+            self._save_state()
+        return True
+
+    async def run(self) -> None:
+        while not self.stopping:
+            self.wake.clear()
+            self.reload_if_changed()
+            await self._ensure_companion()
+            await self.poll_due()
+            if self.stopping:
+                break
+            now = time.time()
+            enabled = [r for r in self.cfg.repeaters if r.enabled]
+            wake_at = min((self.states[r.name].next_due(r) for r in enabled), default=now + 3600)
+            if self.mc is None and self.cfg.companion_configured:
+                wake_at = max(wake_at, self._next_connect) if enabled else self._next_connect
+            try:
+                await asyncio.wait_for(self.wake.wait(), timeout=max(1.0, wake_at - now))
+            except asyncio.TimeoutError:
+                pass
+        await self._disconnect()
 
 
 async def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("-c", "--config", default="config.toml")
     ap.add_argument("--once", action="store_true",
-                    help="poll repeaters that are due, then exit (for cron/systemd timers)")
+                    help="poll repeaters that are due, then exit (for cron/systemd timers); no web UI")
     ap.add_argument("--force", action="store_true", help="with --once: poll every repeater even if not due")
     ap.add_argument("--dry-run", action="store_true", help="print line protocol instead of writing")
+    ap.add_argument("--set-password", action="store_true",
+                    help="set the web UI password (prompts, or reads one line from stdin)")
+    ap.add_argument("--no-web", action="store_true", help="don't start the web UI")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
 
+    logbuf = LogBuffer()
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    cfg = Config.load(args.config)
-    states = load_state(cfg.state_file)
-    for r in cfg.repeaters:
-        states.setdefault(r.name, RepeaterState())
+    logbuf.setLevel(logging.INFO)
+    logging.getLogger().addHandler(logbuf)
 
-    stop = asyncio.Event()
+    if args.set_password:
+        pw = getpass.getpass("New web UI password: ") if sys.stdin.isatty() else sys.stdin.readline().rstrip("\n")
+        if len(pw) < 8:
+            print("password must be at least 8 characters", file=sys.stderr)
+            return 1
+        raw = read_raw(args.config)
+        raw.setdefault("web", {})["password_hash"] = hash_password(pw)
+        write_raw(args.config, raw)
+        print("web UI password updated")
+        return 0
+
+    try:
+        col = Collector(args.config, dry_run=args.dry_run)
+    except (OSError, ValueError, tomllib.TOMLDecodeError) as e:
+        log.error("cannot load config %s: %s", args.config, e)
+        return 1
+
+    if args.once:
+        if not col.due(time.time(), args.force):
+            log.info("no repeater due yet (use --force to poll anyway)")
+        ok = await col.poll_due(force_all=args.force)
+        await col._disconnect()
+        return 0 if ok else 1
+
+    runner = None
+    if not args.no_web and col.cfg.web.get("enabled", True):
+        import web
+        runner = await web.start(col, logbuf)
+
+    task = asyncio.create_task(col.run())
+
+    def on_signal():
+        col.stop()
+        # Give an in-flight poll a moment to finish, then cancel it.
+        asyncio.get_running_loop().call_later(5, task.cancel)
+
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(sig, stop.set)
-
-    mc: Optional[MeshCore] = None
-    rc = 0
+        loop.add_signal_handler(sig, on_signal)
     try:
-        while not stop.is_set():
-            now = time.time()
-            due = [r for r in cfg.repeaters
-                   if args.force or states[r.name].next_due(r) <= now]
-            if due:
-                pts: list[Point] = []
-                try:
-                    if mc is None or not mc.is_connected:
-                        mc = await connect_companion(cfg.connection)
-                    for rpt in due:  # sequential: one radio, one request in flight
-                        pts += await poll_repeater(mc, rpt, cfg, states[rpt.name])
-                except Exception as e:  # noqa: BLE001 - reconnect on next cycle
-                    log.error("poll cycle failed: %s", e)
-                    rc = 1
-                    if mc is not None:
-                        try:
-                            await mc.disconnect()
-                        except Exception:  # noqa: BLE001
-                            pass
-                    mc = None
-                    # Don't spin on a dead companion: retry unpolled repeaters in a minute.
-                    for rpt in due:
-                        st = states[rpt.name]
-                        if st.next_due(rpt) <= time.time():
-                            st.last_poll = time.time() - st.interval(rpt) + 60
-                if pts:
-                    try:
-                        await write_points(cfg, pts, args.dry_run)
-                    except Exception as e:  # noqa: BLE001 - keep the daemon alive
-                        log.error("InfluxDB write failed: %s", e)
-                        rc = 1
-                save_state(cfg.state_file, states)
-            elif args.once:
-                log.info("no repeater due yet (use --force to poll anyway)")
-
-            if args.once:
-                break
-            next_wake = min(states[r.name].next_due(r) for r in cfg.repeaters)
-            try:
-                await asyncio.wait_for(stop.wait(), timeout=max(1.0, next_wake - time.time()))
-            except asyncio.TimeoutError:
-                pass
+        await task
+    except asyncio.CancelledError:
+        log.info("stopped while polling")
+        await col._disconnect()
     finally:
-        if mc is not None:
-            await mc.disconnect()
-    return rc if args.once else 0
+        if runner is not None:
+            await runner.cleanup()
+    return 0
 
 
 if __name__ == "__main__":

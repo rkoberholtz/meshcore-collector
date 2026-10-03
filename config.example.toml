@@ -1,4 +1,5 @@
-# Copy to config.toml and edit.
+# Copy to config.toml and edit, or use install.sh and manage everything from
+# the web UI. Note: when the web UI saves, it rewrites this file without comments.
 
 [connection]
 # The companion radio attached to the machine running this script.
@@ -35,11 +36,17 @@ low_battery_skip = ["neighbours"]   # any of "status", "telemetry", "neighbours"
 # Every key in this [poll] block from interval_seconds down (except state_file)
 # can be overridden per [[repeater]].
 
+[web]
+listen = "0.0.0.0"              # "127.0.0.1" to only allow local access (e.g. behind a reverse proxy)
+port = 8080
+# password_hash is set with:  python meshcore_influx.py -c config.toml --set-password
+
 # One block per repeater. It must already be in the companion's contact list.
 [[repeater]]
 name = "My Repeater"            # advert name, case-insensitive
 password = "guest-or-admin-pw"  # guest is enough for status + basic telemetry + neighbours
-# pubkey_prefix = "a1b2c3d4"   # use instead of name if names collide
+# pubkey_prefix = "a1b2c3d4"   # match by key instead of name; name is then just a label
+enabled = true
 status = true
 telemetry = true
 neighbours = true

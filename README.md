@@ -1,28 +1,92 @@
 # meshcore-repeater-stat-influx
 
-Polls MeshCore repeaters **over the mesh** through a companion radio attached to
-this machine (USB serial, TCP/WiFi or BLE), and writes the results to InfluxDB
-for Grafana.
+Polls any number of MeshCore repeaters **over the mesh** through a companion radio
+attached to this machine (USB serial, TCP/WiFi or BLE), and writes the results to
+InfluxDB for Grafana. A built-in web UI manages the repeaters, the companion
+connection and the InfluxDB target.
 
 ```
-[this script] --USB/TCP/BLE--> [companion radio] ~~LoRa mesh~~> [repeater(s)]
-      |
-      +--> InfluxDB --> Grafana
+[this service] --USB/TCP/BLE--> [companion radio] ~~LoRa mesh~~> [repeater 1..n]
+   |      |
+   |      +--> InfluxDB --> Grafana
+   +--> web UI (:8080)
 ```
 
-Each poll cycle, for each repeater: **login → status → telemetry → neighbours → logout**.
+Each repeater has its own schedule. When it's due: **login → status → telemetry →
+neighbours → logout**. With one radio, repeaters are polled one at a time.
 
-## Setup
+## Install on a Linux server (systemd)
+
+```sh
+git clone https://git.rickelobe.com/rich/meshcore-repeaters-stat-influx.git
+cd meshcore-repeaters-stat-influx
+sudo ./install.sh              # or: sudo ./install.sh --port 9090
+```
+
+The installer:
+- creates a `meshcore` system user, with serial and Bluetooth access
+- installs to `/opt/meshcore-influx`, in its own Python virtualenv
+- writes a starter config to `/etc/meshcore-influx/config.toml`, picking up the
+  first `/dev/serial/by-id` device it finds
+- asks for the web UI password
+- starts `meshcore-influx.service`
+- prints the URL
+
+Then open `http://<server>:8080/` and set things up:
+1. **Companion radio:** check the serial port (or switch to TCP/BLE).
+2. **InfluxDB:** enter the URL, org, bucket and token, then click *Test connection*.
+3. **Repeaters:** click *Add repeater* and pick from the repeaters the companion
+   has heard. This fills in the key prefix, so the name is just a label you can change.
+
+**Upgrading:** `git pull && sudo ./install.sh`. This keeps your config and state,
+and restarts the service.
+**Uninstalling:** `sudo ./install.sh --uninstall`. This keeps `/etc/meshcore-influx` and
+`/var/lib/meshcore-influx`.
+
+| | |
+|---|---|
+| Logs | `journalctl -u meshcore-influx -f` (the most recent lines are also on the UI's *Logs* tab) |
+| Reset the web password | `sudo runuser -u meshcore -- /opt/meshcore-influx/.venv/bin/python /opt/meshcore-influx/meshcore_influx.py -c /etc/meshcore-influx/config.toml --set-password` |
+| Firewall | `sudo ufw allow 8080/tcp` if ufw is active |
+
+## Web UI
+
+- **Repeaters:**
+  - status of each repeater: OK, failed (with the reason), polling or queued
+  - battery and low-power badge, last success, next poll
+  - *Poll now*, *Edit*, *Add repeater*
+  - in the editor: enable or disable the repeater, choose which requests to make,
+    and override the interval or battery thresholds
+- **Companion radio:** serial, TCP or BLE settings, with a picker for detected
+  serial ports. Also lists every contact the companion has heard, with a one-click
+  *Add* for repeaters.
+- **InfluxDB:** URL, org, bucket and token, plus a *Test connection* button that does a
+  real test write. Also shows the last write and the last error.
+- **Polling defaults:** interval, retries, timeout and low-battery back-off.
+- **Logs:** the last 300 log lines. **Account:** change the password.
+
+Changes apply immediately, with no restart. They're saved back to `config.toml`,
+which you can still edit by hand; the service notices and reloads it. An invalid
+hand edit is rejected and logged, and the service keeps its current settings.
+
+**Security.** There is one admin password, stored as a scrypt hash. Sessions are an
+HttpOnly, SameSite=Strict cookie, and all changes must be sent as JSON, which blocks
+cross-site form posts. Secrets (InfluxDB token, repeater passwords, BLE PIN) are never
+sent to the browser. The UI uses plain HTTP, so keep it on your LAN or put it behind
+a reverse proxy with TLS (set `[web] listen = "127.0.0.1"`).
+
+## Run by hand (any OS)
 
 ```sh
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 cp config.example.toml config.toml   # edit it
-python meshcore_influx.py -c config.toml --once --dry-run -v   # test, prints line protocol
-python meshcore_influx.py -c config.toml                       # run forever
+python meshcore_influx.py -c config.toml --set-password        # for the web UI
+python meshcore_influx.py -c config.toml --once --force --dry-run -v   # test, prints line protocol
+python meshcore_influx.py -c config.toml                       # run forever (+ web UI)
 ```
 
-Requires Python 3.11+. The companion must run **companion radio firmware**, and the
+Requires Python 3.10+. The companion must run **companion radio firmware**, and the
 repeater must already be in its contact list (it gets added when the companion hears
 the repeater's advert). A guest password gets you status, base telemetry and the
 neighbour table. Use the admin password if you want the extra sensor channels.
@@ -163,21 +227,3 @@ Other useful panels:
 - noise_floor_dbm
 - neighbour `snr_db` grouped by `neighbour_name`
 - `meshcore_poll.success` as a state timeline, for "is the repeater reachable"
-
-## Running as a service (Linux, systemd)
-
-```ini
-# /etc/systemd/system/meshcore-influx.service
-[Unit]
-Description=MeshCore repeater -> InfluxDB
-After=network-online.target
-
-[Service]
-WorkingDirectory=/opt/meshcore-repeater-stat-influx
-ExecStart=/opt/meshcore-repeater-stat-influx/.venv/bin/python meshcore_influx.py -c config.toml
-Restart=always
-RestartSec=30
-
-[Install]
-WantedBy=multi-user.target
-```
