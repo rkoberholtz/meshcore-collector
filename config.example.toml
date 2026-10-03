@@ -1,0 +1,50 @@
+# Copy to config.toml and edit.
+
+[connection]
+# The companion radio attached to the machine running this script.
+type = "serial"                 # "serial", "tcp" or "ble"
+port = "/dev/ttyUSB0"           # serial: device path (macOS: /dev/cu.usbserial-XXXX or /dev/cu.usbmodemXXXX)
+baudrate = 115200
+# type = "tcp"
+# host = "192.168.1.50"
+# port = 5000
+# type = "ble"
+# address = "AA:BB:CC:DD:EE:FF"
+# pin = "123456"
+
+[influxdb]
+url = "http://localhost:8086"
+token = "my-token"              # InfluxDB 1.8: "username:password"
+org = "home"                    # InfluxDB 1.8: "-"
+bucket = "meshcore"             # InfluxDB 1.8: "database/retention_policy"
+
+[poll]
+interval_seconds = 900          # see README: 15 min is a sensible default
+retries = 3                     # per request; mesh packets get lost
+timeout_seconds = 0             # 0 = use the radio's suggested timeout (scales with hop count)
+state_file = "state.json"       # remembers last poll time + low-power mode across restarts
+
+# Low-battery back-off (solar nodes). Below low_battery_mv, poll every
+# low_battery_interval_seconds and skip the requests in low_battery_skip;
+# stay there until the battery reaches recover_battery_mv. 0 disables.
+# Values below suit a single Li-ion cell; LiFePO4 is flatter (e.g. 3200 / 3300).
+low_battery_mv = 3500
+recover_battery_mv = 3750
+low_battery_interval_seconds = 3600
+low_battery_skip = ["neighbours"]   # any of "status", "telemetry", "neighbours"
+# Every key in this [poll] block from interval_seconds down (except state_file)
+# can be overridden per [[repeater]].
+
+# One block per repeater. It must already be in the companion's contact list.
+[[repeater]]
+name = "My Repeater"            # advert name, case-insensitive
+password = "guest-or-admin-pw"  # guest is enough for status + basic telemetry + neighbours
+# pubkey_prefix = "a1b2c3d4"   # use instead of name if names collide
+status = true
+telemetry = true
+neighbours = true
+
+# [[repeater]]
+# name = "Hilltop"
+# password = "..."
+# low_battery_mv = 0            # mains powered: never back off

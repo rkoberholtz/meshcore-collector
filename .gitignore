@@ -1,0 +1,4 @@
+config.toml
+state.json
+.venv/
+__pycache__/

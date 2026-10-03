@@ -1,0 +1,183 @@
+# meshcore-repeater-stat-influx
+
+Polls MeshCore repeaters **over the mesh** through a companion radio attached to
+this machine (USB serial, TCP/WiFi or BLE), and writes the results to InfluxDB
+for Grafana.
+
+```
+[this script] --USB/TCP/BLE--> [companion radio] ~~LoRa mesh~~> [repeater(s)]
+      |
+      +--> InfluxDB --> Grafana
+```
+
+Each poll cycle, for each repeater: **login → status → telemetry → neighbours → logout**.
+
+## Setup
+
+```sh
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+cp config.example.toml config.toml   # edit it
+python meshcore_influx.py -c config.toml --once --dry-run -v   # test, prints line protocol
+python meshcore_influx.py -c config.toml                       # run forever
+```
+
+Requires Python 3.11+. The companion must run **companion radio firmware**, and the
+repeater must already be in its contact list (it gets added when the companion hears
+the repeater's advert). A guest password gets you status, base telemetry and the
+neighbour table. Use the admin password if you want the extra sensor channels.
+
+> While this script is connected over USB/BLE, the phone app can't use the same
+> companion at the same time.
+
+## What gets collected
+
+| Measurement | Source | Contents |
+|---|---|---|
+| `meshcore_repeater_status` | `REQ_TYPE_GET_STATUS` | battery mV/V, TX queue, noise floor, last RSSI/SNR, packets rx/tx, flood/direct rx/tx, dup counts, TX/RX airtime, uptime, recv errors, error flags |
+| `meshcore_repeater_telemetry` | `REQ_TYPE_GET_TELEMETRY_DATA` (CayenneLPP) | one point per sensor, tagged `channel` + `sensor` (voltage, temperature, humidity, gps…). Usually at least battery voltage and MCU temperature |
+| `meshcore_repeater_neighbours` | `REQ_TYPE_GET_NEIGHBOURS` | `count` |
+| `meshcore_repeater_neighbour` | same | per zero-hop neighbouring repeater: `snr_db`, `secs_ago`, `last_heard` |
+| `meshcore_poll` | this script | per-request success flags, path length, poll duration, `low_power_mode`, `interval_s`, configured battery thresholds |
+
+All points are tagged `repeater` (configured name) and `pubkey` (12 hex chars).
+
+## Does the repeater store telemetry history? No.
+
+I checked this against the firmware source (`examples/simple_repeater`, v1.17.x):
+
+- **Nothing is buffered for later.** Every reply is built from live values when the
+  request arrives. The min/max/avg history request (`REQ_TYPE_GET_AVG_MIN_MAX`, backed by
+  `TimeSeriesData`) is only in the **sensor** firmware (`simple_sensor`). The
+  repeater firmware doesn't implement it.
+- **The status counters are cumulative since boot**, and they live in RAM. A reboot,
+  power loss, or `clear stats` resets them to zero.
+- **Gauges are instantaneous.** Battery, noise floor, TX queue, last RSSI/SNR and
+  temperature are only valid when sampled. Anything between two polls is never seen.
+- **The neighbour table** holds the last-heard time and SNR for up to `MAX_NEIGHBOURS`
+  (50 on nearly every board) zero-hop repeaters. It lives in RAM, and the oldest entry
+  gets overwritten.
+- **The on-flash packet log** (`log start`) can only be dumped over the local serial
+  console (`sender_timestamp == 0`), not over the mesh.
+
+### So how often should you poll?
+
+Because the counters are cumulative, a missed poll costs resolution, not data. The
+next successful poll still gives correct totals and rates. What you lose between polls:
+
+1. **Gauges** (battery, noise floor, temperature): you only see what you sample.
+   Battery and temperature change slowly, so 15 min is plenty.
+2. **Activity across a reboot**: everything since the last poll before the reboot.
+   Watch `uptime_s` dropping to spot reboots.
+3. **`direct_dups` / `flood_dups`** are sent as uint16 and wrap at 65,536. A busy
+   repeater could wrap these between infrequent polls.
+
+The trade-off is airtime. One cycle is about 4–6 request/response exchanges, and each
+one is repeated on every hop between your companion and the repeater. That airtime is
+shared with everyone else on the mesh.
+
+**Recommendation:** `interval_seconds = 900` (15 min). Go to 300 s if the repeater is
+1 hop away and you want finer traffic graphs. Go to 1800–3600 s if it's several hops
+out or the mesh is busy. You can also turn `neighbours = false` to cut the largest
+reply.
+
+## Low-battery back-off (solar nodes)
+
+Every poll costs the repeater some power: it has to receive and transmit the
+replies. So when its battery is low, the collector polls less often:
+
+```
+battery < low_battery_mv              -> low-power mode: poll every low_battery_interval_seconds,
+                                         skip the requests in low_battery_skip
+battery >= recover_battery_mv         -> back to normal interval
+in between                            -> stay in whichever mode you're in (hysteresis)
+```
+
+The defaults are 3500 / 3750 mV, 1 hour, and skip neighbours. They suit a single
+Li-ion cell. LiFePO4 has a much flatter curve, so use something like 3200 / 3300.
+
+- **Where the battery reading comes from:** the status reply. If status is disabled
+  or fails, it falls back to the voltage reading in telemetry. A board that reports
+  0 mV can't measure its battery, so the back-off never triggers for it.
+- **Per-repeater settings:** any `[poll]` setting except `state_file` can be overridden in a
+  `[[repeater]]` block. For example, use `low_battery_mv = 0` for a mains-powered repeater.
+- **First run:** with no history, the collector starts in low-power mode if the
+  battery is below the *recover* level. This is the safe choice for solar nodes.
+- **State file:** `state.json` keeps the mode and last poll time across restarts.
+  This also means `--once` from cron works: run it every few minutes and it only
+  polls repeaters that are due. `--force` polls everything regardless.
+- **Unreachable repeater:** a repeater with a flat battery usually doesn't answer.
+  The collector stays in its current mode and tries again at the current interval.
+
+## Grafana dashboard
+
+Import `grafana/meshcore-repeater-dashboard.json` (Dashboards → New → Import). Then
+pick your InfluxDB data source and repeater from the dropdowns at the top. Sections:
+
+- **Overview stats:** battery, polling mode, poll interval, poll success %,
+  uptime, noise floor, temperature, neighbour count.
+- **Power:** battery voltage with the low/recover thresholds drawn as dashed lines.
+  The thresholds are read from the data, so they always match your config. There's also
+  a polling-mode / reachability timeline, temperature, and poll interval.
+- **Radio:** noise floor and RSSI, SNR, TX/RX duty cycle %, packets per hour,
+  flood vs direct, duplicates and receive errors, TX queue and error flags.
+- **Neighbours:** SNR history and latest SNR for each neighbouring repeater.
+- **Collector & link health:** poll duration, hop count, uptime (reboots show as
+  drops), and any extra telemetry sensors.
+
+The queries are **InfluxQL**, which works with InfluxDB 1.x, 2.x and 3.x:
+
+- **InfluxDB 1.8:** add an InfluxDB data source with query language *InfluxQL*.
+- **InfluxDB 2.x:** create a DBRP mapping for the bucket first:
+  `influx v1 dbrp create --db meshcore --rp autogen --bucket-id <id> --default`.
+  Then add the data source as InfluxQL, with the token in an `Authorization: Token <token>` header.
+- **InfluxDB 3:** use the InfluxQL query language option.
+
+The **Battery** stat's colour thresholds are static, set to 3.50 / 3.75 V. Edit them if
+your config differs.
+
+I tested the dashboard on Grafana 13.2 against InfluxDB 1.8, using simulated
+data written by this collector.
+
+## Grafana queries
+
+Counters reset on reboot, so always use a non-negative derivative.
+
+**InfluxQL** (packets/min received):
+```sql
+SELECT non_negative_derivative(last("packets_recv"), 1m) FROM "meshcore_repeater_status"
+WHERE $timeFilter AND "repeater" = 'My Repeater' GROUP BY time($__interval)
+```
+
+**Flux** (TX duty cycle %):
+```flux
+from(bucket: "meshcore")
+  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)
+  |> filter(fn: (r) => r._measurement == "meshcore_repeater_status" and r._field == "tx_airtime_s")
+  |> derivative(unit: 1s, nonNegative: true)
+  |> map(fn: (r) => ({r with _value: r._value * 100.0}))
+```
+
+Other useful panels:
+- battery_v
+- noise_floor_dbm
+- neighbour `snr_db` grouped by `neighbour_name`
+- `meshcore_poll.success` as a state timeline, for "is the repeater reachable"
+
+## Running as a service (Linux, systemd)
+
+```ini
+# /etc/systemd/system/meshcore-influx.service
+[Unit]
+Description=MeshCore repeater -> InfluxDB
+After=network-online.target
+
+[Service]
+WorkingDirectory=/opt/meshcore-repeater-stat-influx
+ExecStart=/opt/meshcore-repeater-stat-influx/.venv/bin/python meshcore_influx.py -c config.toml
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+```

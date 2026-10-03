@@ -1,0 +1,2 @@
+meshcore>=2.3
+influxdb-client[async]>=1.40
