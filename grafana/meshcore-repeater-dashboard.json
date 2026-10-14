@@ -90,6 +90,20 @@
         "iconColor": "rgba(0, 211, 255, 1)",
         "name": "Annotations & Alerts",
         "type": "dashboard"
+      },
+      {
+        "name": "Firmware changes",
+        "enable": true,
+        "hide": false,
+        "iconColor": "purple",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${datasource}"
+        },
+        "query": "SELECT \"firmware\" FROM \"meshcore_repeater_info\" WHERE \"repeater\" =~ /^$repeater$/ AND \"changed\" = 1 AND $timeFilter",
+        "textColumn": "firmware",
+        "titleColumn": "",
+        "tagsColumn": ""
       }
     ]
   },
@@ -674,9 +688,20 @@
           "query": "SELECT \"recover_battery_v\" FROM \"meshcore_poll\" WHERE \"repeater\" =~ /^$repeater$/ AND $timeFilter",
           "resultFormat": "time_series",
           "alias": "Recover threshold"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "rawQuery": true,
+          "query": "SELECT \"battery_v\" FROM \"meshcore_repeater_history\" WHERE \"repeater\" =~ /^$repeater$/ AND $timeFilter",
+          "resultFormat": "time_series",
+          "alias": "Battery (on-device history)"
         }
       ],
-      "description": "Threshold lines come from the collector's config, so they always match what it is using.",
+      "description": "Threshold lines come from the collector's config, so they always match what it is using. Dotted: half-hourly readings the repeater kept itself, backfilled after missed polls (if enabled).",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -771,6 +796,39 @@
                   "dash": [
                     10,
                     10
+                  ]
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Battery (on-device history)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dot",
+                  "dash": [
+                    2,
+                    6
                   ]
                 }
               },
@@ -978,6 +1036,17 @@
           "query": "SELECT \"value\" FROM \"meshcore_repeater_telemetry\" WHERE \"repeater\" =~ /^$repeater$/ AND $timeFilter AND \"sensor\" = 'temperature' GROUP BY \"channel\"",
           "resultFormat": "time_series",
           "alias": "Temperature ch$tag_channel"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "rawQuery": true,
+          "query": "SELECT \"temperature_c\" FROM \"meshcore_repeater_history\" WHERE \"repeater\" =~ /^$repeater$/ AND $timeFilter",
+          "resultFormat": "time_series",
+          "alias": "MCU temperature (on-device history)"
         }
       ],
       "fieldConfig": {
@@ -1005,7 +1074,34 @@
           },
           "unit": "celsius"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "MCU temperature (on-device history)"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dot",
+                  "dash": [
+                    2,
+                    6
+                  ]
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -1022,7 +1118,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "description": "Dotted: half-hourly MCU temperature the repeater kept itself, backfilled after missed polls (if enabled)."
     },
     {
       "id": 13,
@@ -1881,7 +1978,7 @@
       "gridPos": {
         "x": 0,
         "y": 58,
-        "w": 8,
+        "w": 6,
         "h": 8
       },
       "targets": [
@@ -1950,9 +2047,9 @@
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 8,
+        "x": 6,
         "y": 58,
-        "w": 8,
+        "w": 6,
         "h": 8
       },
       "targets": [
@@ -2022,9 +2119,9 @@
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 16,
+        "x": 12,
         "y": 58,
-        "w": 8,
+        "w": 6,
         "h": 8
       },
       "targets": [
@@ -2084,6 +2181,70 @@
           "sort": "desc"
         }
       }
+    },
+    {
+      "id": 42,
+      "type": "stat",
+      "title": "Firmware",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 58,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "${datasource}"
+          },
+          "rawQuery": true,
+          "query": "SELECT last(\"firmware\") FROM \"meshcore_repeater_info\" WHERE \"repeater\" =~ /^$repeater$/ AND $timeFilter",
+          "resultFormat": "time_series",
+          "alias": "Firmware"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "wideLayout": true,
+        "text": {
+          "valueSize": 16
+        }
+      },
+      "description": "Version reported by the repeater, checked daily and after every reboot. Upgrades also show as annotations."
     },
     {
       "id": 29,
@@ -2951,7 +3112,7 @@
           "rawQuery": true,
           "query": "SELECT \"value\" FROM \"meshcore_companion_telemetry\" WHERE \"companion\" =~ /^$companion$/ AND $timeFilter AND \"sensor\" !~ /^(voltage|temperature|gps)$/ GROUP BY \"companion\", \"sensor\", \"channel\"",
           "resultFormat": "time_series",
-          "alias": "$tag_companion \u00b7 $tag_sensor ch$tag_channel"
+          "alias": "$tag_companion · $tag_sensor ch$tag_channel"
         }
       ],
       "description": "Any other sensors the companion shares, e.g. illuminance, humidity or pressure (environment telemetry).",

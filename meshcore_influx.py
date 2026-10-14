@@ -20,10 +20,12 @@ Usage:
 
 import argparse
 import asyncio
+import base64
 import collections
 import getpass
 import json
 import logging
+import math
 import os
 import signal
 import sys
@@ -94,7 +96,7 @@ class BatteryPolicy:
 # Keys that may be set in [poll] and overridden per [[repeater]].
 POLICY_KEYS = ("interval_seconds", "low_battery_mv", "recover_battery_mv",
                "low_battery_interval_seconds", "low_battery_skip")
-REPEATER_KEYS = ("name", "password", "pubkey_prefix", "enabled", *REQUEST_KINDS)
+REPEATER_KEYS = ("name", "password", "pubkey_prefix", "enabled", *REQUEST_KINDS, "history")
 COMPANION_KEYS = ("name", "pubkey_prefix", "enabled", "location")
 NODE_SECTIONS = {"repeater": REPEATER_KEYS, "companion": COMPANION_KEYS}   # TOML [[section]] -> keys
 
@@ -115,6 +117,7 @@ class NodeCfg:
     telemetry: bool = True
     neighbours: bool = True
     location: bool = False          # companion: also request GPS location telemetry
+    history: bool = False           # repeater: backfill gaps from its on-device history (admin only)
     interval: int = 900
     battery: BatteryPolicy = field(default_factory=BatteryPolicy)
 
@@ -155,7 +158,7 @@ def build_node(raw: dict, poll: dict, kind: str = "repeater") -> NodeCfg:
         raise ValueError(f"{name}: pubkey_prefix must be hex")
     if kind == "companion":
         # Companions only answer telemetry requests; there is no login.
-        raw = {**raw, "status": False, "telemetry": True, "neighbours": False}
+        raw = {**raw, "status": False, "telemetry": True, "neighbours": False, "history": False}
     return NodeCfg(
         name=name,
         kind=kind,
@@ -166,6 +169,7 @@ def build_node(raw: dict, poll: dict, kind: str = "repeater") -> NodeCfg:
         telemetry=bool(raw.get("telemetry", True)),
         neighbours=bool(raw.get("neighbours", True)),
         location=bool(raw.get("location", False)),
+        history=bool(raw.get("history", False)),
         interval=_int(eff["interval_seconds"] or 900, f"{name}: interval_seconds", 60),
         battery=pol,
     )
@@ -266,6 +270,10 @@ class RepeaterState:
     battery_mv: Optional[int] = None
     last_success: float = 0.0          # epoch of last fully successful poll
     last_result: dict = field(default_factory=dict)   # summary for the web UI
+    firmware: str = ""                 # version string from the owner-info request
+    firmware_checked: float = 0.0      # epoch of the last owner-info request
+    uptime_s: Optional[int] = None     # last reported uptime, to spot reboots (and possible upgrades)
+    history_through: float = 0.0       # epoch up to which battery/temperature are written (live or backfilled)
 
     def interval(self, rpt: NodeCfg) -> int:
         return rpt.battery.interval if self.low_power else rpt.interval
@@ -356,16 +364,164 @@ async def retry(what: str, attempts: int, coro_fn):
     return None
 
 
-async def login(mc: MeshCore, contact: dict, rpt: NodeCfg, cfg: Config) -> bool:
+async def login(mc: MeshCore, contact: dict, rpt: NodeCfg, cfg: Config) -> Optional[dict]:
+    """Returns the LOGIN_SUCCESS payload (is_admin, server_timestamp, ...), or None."""
     async def _do():
         ev = await mc.commands.send_login_sync(contact, rpt.password, timeout=cfg.timeout)
         if ev is None or ev.type != EventType.LOGIN_SUCCESS:
             return None
         return ev
     ev = await retry(f"{rpt.name} login", cfg.retries, _do)
-    if ev:
-        log.info("%s: logged in (admin=%s)", rpt.name, ev.payload.get("is_admin"))
-    return ev is not None
+    if ev is None:
+        return None
+    log.info("%s: logged in (admin=%s)", rpt.name, ev.payload.get("is_admin"))
+    return ev.payload or {}
+
+
+REQ_TYPE_GET_OWNER_INFO = 0x07   # repeater firmware; not in meshcore's BinaryReqType yet
+
+
+async def req_owner_info(mc: MeshCore, contact: dict, timeout: float) -> Optional[dict]:
+    """Firmware version, node name and owner info ("ver\\nname\\nowner"). Guests may ask."""
+    res = await mc.commands.send(b"\x32" + bytes.fromhex(contact["public_key"]) + bytes([REQ_TYPE_GET_OWNER_INFO]),
+                                 [EventType.MSG_SENT, EventType.ERROR])
+    if res is None or res.type == EventType.ERROR:
+        return None
+    wait = timeout or res.payload["suggested_timeout"] / 800
+    ev = await mc.dispatcher.wait_for_event(EventType.BINARY_RESPONSE,
+                                            attribute_filters={"tag": res.payload["expected_ack"].hex()},
+                                            timeout=wait)
+    if ev is None:
+        return None
+    text = bytes.fromhex(ev.payload["data"]).decode("utf-8", "replace").strip("\x00")
+    firmware, _, rest = text.partition("\n")
+    _, _, owner = rest.partition("\n")
+    return {"firmware": firmware.strip(), "owner": owner.strip()} if firmware.strip() else None
+
+
+class CliSession:
+    """Remote CLI commands to a logged-in repeater. The repeater drops a command whose
+    timestamp isn't newer than the last one it saw from us (including the login, which
+    the companion stamps with its own clock), and replays its cached reply when the same
+    timestamp is resent, so each command gets a fresh, increasing timestamp and retries
+    reuse it."""
+
+    def __init__(self, mc: MeshCore, contact: dict, timeout: float):
+        self.mc, self.contact, self.timeout = mc, contact, timeout
+        self.last_ts = 0
+
+    async def start(self) -> None:
+        dev = 0
+        try:
+            ev = await self.mc.commands.get_time()
+            if ev is not None and ev.type != EventType.ERROR:
+                dev = int(ev.payload.get("time", 0))
+        except Exception as e:  # noqa: BLE001
+            log.debug("companion clock read failed: %s", e)
+        self.last_ts = max(int(time.time()), dev)
+
+    def next_ts(self) -> int:
+        self.last_ts = max(int(time.time()), self.last_ts + 1)
+        return self.last_ts
+
+    async def send(self, cmd: str, ts: int) -> Optional[str]:
+        res = await self.mc.commands.send_cmd(self.contact, cmd, timestamp=ts)
+        if res is None or res.type == EventType.ERROR:
+            return None
+        deadline = time.monotonic() + (self.timeout or res.payload["suggested_timeout"] / 800)
+        prefix = self.contact["public_key"][:12]
+        # The reply is queued on the companion like any message; fetch until it turns up.
+        while time.monotonic() < deadline:
+            while True:
+                ev = await self.mc.commands.get_msg()
+                if ev is None or ev.type in (EventType.NO_MORE_MSGS, EventType.ERROR):
+                    break
+                p = ev.payload
+                if ev.type == EventType.CONTACT_MSG_RECV and p.get("pubkey_prefix") == prefix and p.get("txt_type") == 1:
+                    return p.get("text", "")
+                log.info("discarded a %s message from %s while waiting for a CLI reply",
+                         ev.type.value, p.get("pubkey_prefix") or p.get("channel_idx", "?"))
+            await asyncio.sleep(1)
+        return None
+
+
+# On-device telemetry history (keymind/Cascade repeater firmware): `get telemetry.temp N` and
+# `get telemetry.volt N` return one day (48 half-hour samples) per page as Base64. Page 1 is
+# the newest; there are 7. The history lives in RAM, so a reboot clears it.
+HISTORY_TEMPERATURE, HISTORY_VOLTAGE = 0x11, 0x12
+HISTORY_PAGES = 7
+HISTORY_COMMANDS = {"temperature_c": "get telemetry.temp", "battery_v": "get telemetry.volt"}
+
+
+def decode_history_page(reply: str) -> tuple[str, list[tuple[int, float]]]:
+    """Decode one history page into (field, [(epoch, value), ...]).
+    Missing and out-of-range samples are dropped. Raises ValueError if it isn't a page."""
+    text = reply.strip()
+    if not text.startswith(">"):
+        raise ValueError(text[:80] or "empty reply")
+    raw = base64.b64decode(text[1:].strip(), validate=True)
+    if len(raw) < 7:
+        raise ValueError("page too short")
+    kind, start, step, count = raw[0], int.from_bytes(raw[1:5], "little"), raw[5] * 60, raw[6]
+    body = raw[7:]
+    out: list[tuple[int, float]] = []
+    if kind == HISTORY_VOLTAGE:
+        if len(body) < count:
+            raise ValueError("voltage page truncated")
+        # 0 = none, 1 = below 1.88 V, 2..254 = 1.88..4.40 V in 10 mV steps, 255 = above 4.40 V
+        for i, code in enumerate(body[:count]):
+            if 2 <= code <= 254:
+                out.append((start + i * step, round((1880 + (code - 2) * 10) / 1000, 2)))
+        return "battery_v", out
+    if kind == HISTORY_TEMPERATURE:
+        # 2-bit status per sample (1 = value), then 7-bit values (0 = -50 C), both MSB first.
+        status_len, data_len = (count * 2 + 7) // 8, (count * 7 + 7) // 8
+        if len(body) < status_len + data_len:
+            raise ValueError("temperature page truncated")
+        status = int.from_bytes(body[:status_len], "big")
+        values = int.from_bytes(body[status_len:status_len + data_len], "big")
+        for i in range(count):
+            if (status >> (status_len * 8 - 2 * (i + 1))) & 0x3 == 1:
+                out.append((start + i * step, float(((values >> (data_len * 8 - 7 * (i + 1))) & 0x7F) - 50)))
+        return "temperature_c", out
+    raise ValueError(f"unknown page type 0x{kind:02x}")
+
+
+def history_pages_needed(state: "RepeaterState", interval: int, now: float) -> int:
+    """How many days of history cover the gap since the last data we wrote (0 = no gap)."""
+    if not state.history_through:
+        return 1
+    gap = now - state.history_through
+    if gap < max(3600, 1.5 * interval):   # samples are half-hourly; smaller gaps aren't worth the airtime
+        return 0
+    return min(HISTORY_PAGES, math.ceil(gap / 86400))
+
+
+async def fetch_history(cli: CliSession, rpt: NodeCfg, key: str, pages: int, cfg: Config,
+                        now: float) -> Optional[list[Point]]:
+    """Fetch and decode `pages` days of battery and temperature history. None on failure."""
+    pts: list[Point] = []
+    for fld, cmd in HISTORY_COMMANDS.items():
+        for page in range(1, pages + 1):
+            ts = cli.next_ts()
+            reply = await retry(f"{rpt.name} {cmd} {page}", cfg.retries, lambda: cli.send(f"{cmd} {page}", ts))
+            if reply is None:
+                return None
+            if "history is empty" in reply:
+                break
+            try:
+                got, samples = decode_history_page(reply)
+            except ValueError as e:
+                log.warning("%s: %s %d: unexpected reply: %s", rpt.name, cmd, page, e)
+                return None
+            if got != fld:
+                log.warning("%s: %s %d: got %s page", rpt.name, cmd, page, got)
+                return None
+            for t, v in samples:
+                if SANE_EPOCH <= t <= now + 1800:
+                    pts.append(Point("meshcore_repeater_history").tag("repeater", rpt.name)
+                               .tag("pubkey", key[:12]).field(fld, v).time(t, WritePrecision.S))
+    return pts
 
 
 # --------------------------------------------------------------------------
@@ -464,7 +620,10 @@ async def poll_repeater(mc: MeshCore, rpt: NodeCfg, cfg: Config, state: Repeater
                 .field("error", "contact not found").time(ts, WritePrecision.S)]
     key = contact["public_key"]
 
-    logged_in = await login(mc, contact, rpt, cfg)
+    session = await login(mc, contact, rpt, cfg)
+    logged_in = session is not None
+    rebooted = False
+    history: Optional[str] = None      # backfill outcome for the UI: None = not attempted
     if logged_in:
         # Status first: it carries the battery reading.
         if wanted["status"]:
@@ -474,6 +633,9 @@ async def poll_repeater(mc: MeshCore, rpt: NodeCfg, cfg: Config, state: Repeater
                 pts.append(p)
                 ok["status"] = True
                 battery_mv = st.get("bat")
+                if (up := st.get("uptime")) is not None:
+                    rebooted = state.uptime_s is not None and up < state.uptime_s
+                    state.uptime_s = int(up)
 
         if wanted["telemetry"]:
             lpp = await retry(f"{rpt.name} telemetry", cfg.retries,
@@ -491,6 +653,44 @@ async def poll_repeater(mc: MeshCore, rpt: NodeCfg, cfg: Config, state: Repeater
                 pts += neighbour_points(rpt, key, nb, mc, ts)
                 ok["neighbours"] = True
 
+        # Firmware version: daily, and after a reboot (which is how an upgrade shows up).
+        if not state.firmware or rebooted or time.time() - state.firmware_checked > 86400:
+            info = await retry(f"{rpt.name} owner info", cfg.retries,
+                               lambda: req_owner_info(mc, contact, cfg.timeout))
+            state.firmware_checked = time.time()   # also on failure: old firmware may never answer
+            if info:
+                changed = bool(state.firmware) and info["firmware"] != state.firmware
+                if changed:
+                    log.warning("%s: firmware changed %s -> %s", rpt.name, state.firmware, info["firmware"])
+                state.firmware = info["firmware"]
+                pts.append(Point("meshcore_repeater_info")
+                           .tag("repeater", rpt.name).tag("pubkey", key[:12])
+                           .field("firmware", info["firmware"]).field("owner", info["owner"])
+                           .field("changed", int(changed))
+                           .time(ts, WritePrecision.S))
+
+        # Fill the gap since the last good poll from the repeater's own half-hourly history.
+        live = ok["status"] or ok["telemetry"]
+        if live and rpt.history and (pages := history_pages_needed(state, state.interval(rpt), ts)):
+            clock = session.get("server_timestamp")
+            if not session.get("is_admin"):
+                history = "needs the admin password"
+            elif clock and abs(clock - ts) > 3600:
+                history = f"repeater clock is off by {int(clock - ts)}s"
+            else:
+                cli = CliSession(mc, contact, cfg.timeout)
+                await cli.start()
+                got = await fetch_history(cli, rpt, key, pages, cfg, ts)
+                if got is None:
+                    history = "failed (firmware without telemetry history?)"
+                else:
+                    pts += got
+                    history = f"backfilled {len(got)} samples from {pages} day(s)"
+                    state.history_through = ts
+            log.info("%s: history %s", rpt.name, history)
+        if live and history is None:   # no gap to fill (or backfill is off)
+            state.history_through = ts
+
         try:
             await mc.commands.send_logout(contact)
         except Exception:  # noqa: BLE001 - best effort
@@ -505,7 +705,7 @@ async def poll_repeater(mc: MeshCore, rpt: NodeCfg, cfg: Config, state: Repeater
     state.last_result = {
         "ts": ts, "success": success, "logged_in": logged_in, "ok": ok, "wanted": wanted,
         "battery_mv": battery_mv, "duration_s": duration, "path_len": contact.get("out_path_len", -1),
-        "pubkey": key[:12],
+        "pubkey": key[:12], "firmware": state.firmware, "history": history,
         "error": "" if success else ("login failed (wrong password or no response)" if not logged_in
                                      else "no response for: " + ", ".join(missing)),
     }
@@ -522,6 +722,8 @@ async def poll_repeater(mc: MeshCore, rpt: NodeCfg, cfg: Config, state: Repeater
          .field("duration_s", float(duration))
          .field("low_power_mode", int(bool(state.low_power)))
          .field("interval_s", int(state.interval(rpt))))
+    if history is not None:
+        p = p.field("history_ok", int(history.startswith("backfilled")))
     if rpt.battery.enabled:
         p = (p.field("low_battery_v", rpt.battery.low_mv / 1000.0)
               .field("recover_battery_v", rpt.battery.recover_mv / 1000.0))

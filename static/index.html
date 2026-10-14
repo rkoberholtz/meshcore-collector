@@ -329,6 +329,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
           <label class="cb"><input type="checkbox" name="status" checked> Status</label>
           <label class="cb"><input type="checkbox" name="telemetry" checked> Telemetry</label>
           <label class="cb"><input type="checkbox" name="neighbours" checked> Neighbours</label>
+          <label class="cb"><input type="checkbox" name="history"> Backfill gaps from on-device history <span class="muted">— admin password, keymind/Cascade firmware</span></label>
         </span>
         <label class="cb" data-only="companion"><input type="checkbox" name="location"> Include location (GPS) <span class="muted">— only with the owner's agreement</span></label>
       </div>
@@ -465,9 +466,11 @@ function renderRepeaters() {
     const [cls, label] = repStatus(r);
     const v = r.battery_mv ? (r.battery_mv / 1000).toFixed(2) + " V" : "—";
     const err = r.enabled && r.result && !r.result.success && r.result.error ? `<div class="err">${esc(r.result.error)}</div>` : "";
+    const fw = r.result?.firmware ? `<div class="muted small">${esc(r.result.firmware)}</div>` : "";
+    const hist = r.result?.history ? `<div class="muted small">History: ${esc(r.result.history)}</div>` : "";
     const next = !r.enabled ? "—" : r.polling ? "now" : (status.companion.connected ? ago(r.next_due, now) : "waiting for radio");
     return `<tr>
-      <td data-l="Name"><div class="c"><b>${esc(r.name)}</b>${err}</div></td>
+      <td data-l="Name"><div class="c"><b>${esc(r.name)}</b>${fw}${hist}${err}</div></td>
       <td data-l="Type"><div class="c"><span class="muted">${r.type === "companion" ? "Companion" : "Repeater"}</span></div></td>
       <td data-l="Status"><div class="c"><span class="pill ${cls}">${label}</span></div></td>
       <td data-l="Battery" class="num"><div class="c">${v} ${r.low_power ? '<span class="pill warn">low power</span>' : ""}</div></td>
@@ -635,6 +638,7 @@ async function openRepeater(name, fromContact) {
   setSecret(rf.password, r.password);
   for (const k of ["enabled", ...KINDS]) rf[k].checked = r[k] ?? true;
   rf.location.checked = !!r.location;
+  rf.history.checked = !!r.history;
   const d = config.poll;
   const dflt = {interval_seconds: d.interval_seconds ?? 900, low_battery_mv: d.low_battery_mv ?? 0,
                 recover_battery_mv: d.recover_battery_mv ?? d.low_battery_mv ?? 0, low_battery_interval_seconds: d.low_battery_interval_seconds ?? 3600};
@@ -661,6 +665,7 @@ rf.addEventListener("submit", async e => {
   if (dlgType === "repeater") {
     body.password = secretVal(rf.password);
     for (const k of KINDS) body[k] = rf[k].checked;
+    body.history = rf.history.checked;
     body.low_battery_skip = rf.skip_override.checked ? KINDS.filter(k => rf["skip_" + k].checked) : null;
   } else {
     body.location = rf.location.checked;

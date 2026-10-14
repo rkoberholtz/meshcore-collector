@@ -35,7 +35,7 @@ POLL_KEYS = {"interval_seconds": int, "retries": int, "timeout_seconds": float,
              "low_battery_interval_seconds": int, "low_battery_skip": list,
              "local_stats_interval_seconds": int, "location_interval_seconds": int}
 REPEATER_KEYS = {"name": str, "password": str, "pubkey_prefix": str, "enabled": bool,
-                 "status": bool, "telemetry": bool, "neighbours": bool,
+                 "status": bool, "telemetry": bool, "neighbours": bool, "history": bool,
                  "interval_seconds": int, "low_battery_mv": int, "recover_battery_mv": int,
                  "low_battery_interval_seconds": int, "low_battery_skip": list}
 COMPANION_KEYS = {"name": str, "pubkey_prefix": str, "enabled": bool, "location": bool,

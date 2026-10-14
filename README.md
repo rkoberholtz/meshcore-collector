@@ -144,7 +144,9 @@ agreement, because it records their GPS position.
 | `meshcore_repeater_telemetry` | `REQ_TYPE_GET_TELEMETRY_DATA` (CayenneLPP) | one point per sensor, tagged `channel` + `sensor` (voltage, temperature, humidity, gps…). Usually at least battery voltage and MCU temperature |
 | `meshcore_repeater_neighbours` | `REQ_TYPE_GET_NEIGHBOURS` | `count` |
 | `meshcore_repeater_neighbour` | same | per zero-hop neighbouring repeater: `snr_db`, `secs_ago`, `last_heard` |
-| `meshcore_poll` | this script | repeater polls: per-request success flags, path length, poll duration, `low_power_mode`, `interval_s`, configured battery thresholds |
+| `meshcore_repeater_info` | `REQ_TYPE_GET_OWNER_INFO` | `firmware` (version string), `owner`, `changed` (1 when the version differs from the last one seen). Checked daily and after a reboot |
+| `meshcore_repeater_history` | repeater CLI `get telemetry.temp` / `get telemetry.volt` (keymind/Cascade firmware) | `battery_v`, `temperature_c` (MCU), half-hourly, backfilled after missed polls. Only with `history = true` |
+| `meshcore_poll` | this script | repeater polls: per-request success flags, path length, poll duration, `low_power_mode`, `interval_s`, configured battery thresholds, `history_ok` (when a backfill was attempted) |
 | `meshcore_companion_telemetry` | remote companion, telemetry request | one point per sensor, tagged `companion`, `channel`, `sensor` |
 | `meshcore_companion_poll` | this script | remote companion polls: `success`, path length, duration, `low_power_mode`, `interval_s` |
 | `meshcore_local_stats` | local companion, `CMD_GET_STATS` | battery, uptime, TX queue, noise floor, last RSSI/SNR, TX/RX airtime, packet counters, contact counts (`contacts`, `contacts_repeater`, `contacts_chat`, …, `heard_1h`) |
@@ -159,9 +161,9 @@ tagged `companion`. Both also carry `pubkey` (12 hex characters).
 recent companion firmware. On older firmware the Companion radio tab lists what isn't
 supported, and the rest is still collected.
 
-## Does the repeater store telemetry history? No.
+## Does the repeater store telemetry history? Upstream: no. keymind/Cascade: a little.
 
-I checked this against the firmware source (`examples/simple_repeater`, v1.17.x):
+I checked upstream MeshCore against the firmware source (`examples/simple_repeater`, v1.17.x):
 
 - **Nothing is buffered for later.** Every reply is built from live values when the
   request arrives. The min/max/avg history request (`REQ_TYPE_GET_AVG_MIN_MAX`, backed by
@@ -176,6 +178,27 @@ I checked this against the firmware source (`examples/simple_repeater`, v1.17.x)
   gets overwritten.
 - **The on-flash packet log** (`log start`) can only be dumped over the local serial
   console (`sender_timestamp == 0`), not over the mesh.
+
+### On-device history (keymind/Cascade firmware)
+
+The keymind/Cascade fork (mikecarper/MeshCore, `v1.17.1.x-halo-keymind-cascade`) keeps
+**battery voltage and MCU temperature every 30 minutes for 7 days** in RAM, and an admin
+can read it back one day at a time with `get telemetry.volt N` and `get telemetry.temp N`.
+STM32 builds leave it out.
+
+Set `history = true` on a repeater (or tick *Backfill gaps* in the editor) to use it.
+After a successful poll, if the last data written is more than an hour and 1.5 intervals
+old, the collector fetches enough days to cover the gap (at most 7). It writes them
+to `meshcore_repeater_history`. The first poll with it enabled fetches one day. Notes:
+
+- It needs the **admin** password; guests get "not permitted". The node list shows why
+  a backfill was skipped or failed.
+- Each day is two CLI round-trips, so a long gap costs some airtime once.
+- A reboot clears the history, so gaps across a reboot stay gaps.
+- It's skipped when the repeater's clock (reported at login) is more than an hour off,
+  because the sample times come from that clock.
+- CLI replies arrive as messages on the companion. While it waits for one, the collector
+  discards (and logs) any other queued messages.
 
 ### So how often should you poll?
 
@@ -240,12 +263,14 @@ dropdowns at the top. Sections:
   uptime, noise floor, temperature, neighbour count.
 - **Power:** battery voltage with the low/recover thresholds drawn as dashed lines.
   The thresholds are read from the data, so they always match your config. There's also
-  a polling-mode / reachability timeline, temperature, and poll interval.
+  a polling-mode / reachability timeline, temperature, and poll interval. Backfilled
+  on-device history is drawn dotted on the battery and temperature graphs.
 - **Radio:** noise floor and RSSI, SNR, TX/RX duty cycle %, packets per hour,
   flood vs direct, duplicates and receive errors, TX queue and error flags.
 - **Neighbours:** SNR history and latest SNR for each neighbouring repeater.
 - **Collector & link health:** poll duration, hop count, uptime (reboots show as
-  drops), and any extra telemetry sensors.
+  drops), firmware version, and any extra telemetry sensors. Firmware changes are
+  also marked as annotations across all graphs.
 - **This server's companion:** noise floor, RSSI, duty cycle, packets per hour,
   contacts heard, battery and SNR.
 - **Remote companions** (filtered by the *Companion* selector): battery, latest

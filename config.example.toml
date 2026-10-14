@@ -58,6 +58,8 @@ enabled = true
 status = true
 telemetry = true
 neighbours = true
+# history = true               # keymind/Cascade firmware + admin password: backfill missed
+                               # polls from the repeater's 7-day half-hourly battery/temp history
 
 # [[repeater]]
 # name = "Hilltop"
