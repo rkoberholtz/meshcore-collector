@@ -163,6 +163,9 @@ class Updates:
     def _headers(self) -> dict:
         return {"Authorization": f"token {self.cfg.token}"} if self.cfg.token else {}
 
+    def _download_url(self, tag: str, file: str) -> str:
+        return f"{self.cfg.gitea_url}/{self.cfg.repo}/releases/download/{tag}/{file}"
+
     async def refresh(self, force: bool = False) -> None:
         if not self.cfg.enabled or not (force or self.due()):
             return
@@ -203,10 +206,11 @@ class Updates:
                 tag = rel["tag_name"]
                 manifest = self._manifests.get(tag)
                 if manifest is None:
-                    asset = next((a for a in rel.get("assets", []) if a["name"] == "manifest.json"), None)
-                    if asset is None:
+                    if not any(a["name"] == "manifest.json" for a in rel.get("assets", [])):
                         continue
-                    async with http.get(asset["browser_download_url"]) as resp:
+                    # Not browser_download_url: that uses Gitea's public ROOT_URL, which may
+                    # not be reachable from here when gitea_url is an internal address.
+                    async with http.get(self._download_url(tag, "manifest.json")) as resp:
                         resp.raise_for_status()
                         manifest = json.loads(await resp.read())
                     self._manifests[tag] = manifest
@@ -231,10 +235,9 @@ class Updates:
         path = os.path.join(self.cfg.cache_dir, "images", img.tag, img.file)
         if not os.path.exists(path):
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            url = f"{self.cfg.gitea_url}/{self.cfg.repo}/releases/download/{img.tag}/{img.file}"
             async with aiohttp.ClientSession(headers=self._headers(),
                                              timeout=aiohttp.ClientTimeout(total=300)) as http:
-                async with http.get(url) as resp:
+                async with http.get(self._download_url(img.tag, img.file)) as resp:
                     resp.raise_for_status()
                     data = await resp.read()
             tmp = path + ".tmp"
