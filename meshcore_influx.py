@@ -44,6 +44,8 @@ from meshcore.packets import BinaryReqType
 from influxdb_client import Point, WritePrecision
 from influxdb_client.client.influxdb_client_async import InfluxDBClientAsync
 
+import updates as upd
+
 log = logging.getLogger("meshcore_influx")
 
 # Status response key (meshcore lib) -> InfluxDB field name.
@@ -188,6 +190,7 @@ class Config:
     advert_hours: int = 0          # automatic self-advert interval; 0 = off
     advert_flood: bool = True      # automatic adverts: flood (whole mesh) or zero-hop
     nodes: list[NodeCfg] = field(default_factory=list)
+    updates: upd.UpdatesCfg = field(default_factory=upd.UpdatesCfg)
 
     @property
     def companion_configured(self) -> bool:
@@ -221,18 +224,20 @@ class Config:
         if advert_hours and not 3 <= advert_hours <= 168:
             # Same range the repeater firmware enforces for its own flood adverts.
             raise ValueError("advert interval_hours: must be 0 (off) or 3-168")
+        state_file = poll.get("state_file", "state.json")
         return cls(
             connection=conn,
             influx=dict(raw.get("influxdb", {})),
             web=dict(raw.get("web", {})),
             retries=_int(poll.get("retries", 3), "retries", 1),
             timeout=float(poll.get("timeout_seconds", 0) or 0),
-            state_file=poll.get("state_file", "state.json"),
+            state_file=state_file,
             local_interval=local_interval,
             location_interval=location_interval,
             advert_hours=advert_hours,
             advert_flood=bool(adv.get("flood", True)),
             nodes=nodes,
+            updates=upd.UpdatesCfg.from_raw(raw.get("updates", {}), os.path.dirname(state_file) or "."),
         )
 
 
@@ -243,7 +248,7 @@ def read_raw(path: str) -> dict:
 
 def write_raw(path: str, raw: dict) -> None:
     """Atomically rewrite the config (comments are not preserved), keeping it private."""
-    order = ["connection", "influxdb", "poll", "advert", "web"]
+    order = ["connection", "influxdb", "poll", "advert", "updates", "web"]
     rest = {k: raw[k] for k in order if k in raw}
     rest.update({k: v for k, v in raw.items() if k not in order and k not in NODE_SECTIONS})
     text = "# Managed by the meshcore-influx web UI; hand edits are picked up automatically.\n\n"
@@ -274,6 +279,9 @@ class RepeaterState:
     firmware_checked: float = 0.0      # epoch of the last owner-info request
     uptime_s: Optional[int] = None     # last reported uptime, to spot reboots (and possible upgrades)
     history_through: float = 0.0       # epoch up to which battery/temperature are written (live or backfilled)
+    ota: dict = field(default_factory=dict)      # running image from `ota self/status/config` (admin)
+    ota_checked: float = 0.0           # epoch of the last OTA query
+    update: dict = field(default_factory=dict)   # result of the last update check (updates.py)
 
     def interval(self, rpt: NodeCfg) -> int:
         return rpt.battery.interval if self.low_power else rpt.interval
@@ -654,6 +662,7 @@ async def poll_repeater(mc: MeshCore, rpt: NodeCfg, cfg: Config, state: Repeater
                 ok["neighbours"] = True
 
         # Firmware version: daily, and after a reboot (which is how an upgrade shows up).
+        fw_changed = False
         if not state.firmware or rebooted or time.time() - state.firmware_checked > 86400:
             info = await retry(f"{rpt.name} owner info", cfg.retries,
                                lambda: req_owner_info(mc, contact, cfg.timeout))
@@ -662,12 +671,41 @@ async def poll_repeater(mc: MeshCore, rpt: NodeCfg, cfg: Config, state: Repeater
                 changed = bool(state.firmware) and info["firmware"] != state.firmware
                 if changed:
                     log.warning("%s: firmware changed %s -> %s", rpt.name, state.firmware, info["firmware"])
+                fw_changed = changed
                 state.firmware = info["firmware"]
                 pts.append(Point("meshcore_repeater_info")
                            .tag("repeater", rpt.name).tag("pubkey", key[:12])
                            .field("firmware", info["firmware"]).field("owner", info["owner"])
                            .field("changed", int(changed))
                            .time(ts, WritePrecision.S))
+
+        # Running image for update checks (LoRa OTA firmware, admin only): daily, and after a
+        # reboot or firmware change. `ota config` first: newer builds only probe their OTA
+        # storage on an OTA command other than status/self, and `ota self` reports it.
+        if (cfg.updates.enabled and session.get("is_admin")
+                and (not state.ota or rebooted or fw_changed or time.time() - state.ota_checked > 86400)):
+            cli = CliSession(mc, contact, cfg.timeout)
+            await cli.start()
+            ota: dict = {}
+            for cmd, parse in (("ota config", upd.parse_ota_config), ("ota self", upd.parse_ota_self),
+                               ("ota status", upd.parse_ota_status)):
+                ts_cmd = cli.next_ts()
+                reply = await retry(f"{rpt.name} {cmd}", cfg.retries, lambda: cli.send(cmd, ts_cmd))
+                if reply is not None:
+                    ota.update(parse(reply))
+            if ota.get("base_hash"):
+                ota["checked"] = time.time()
+                if state.ota.get("base_hash") not in (None, ota["base_hash"]):
+                    log.warning("%s: running image changed %s -> %s", rpt.name,
+                                state.ota["base_hash"], ota["base_hash"])
+                state.ota = ota
+                state.ota_checked = time.time()
+                log.info("%s: OTA image %s (%s B), %s, bootloader: %s, hops=%s", rpt.name,
+                         ota["base_hash"], ota.get("body"), ota.get("store") or ota.get("storage_unsafe"),
+                         ota.get("bootloader"), ota.get("hops"))
+            else:
+                log.warning("%s: no usable `ota self` reply (firmware without LoRa OTA?)", rpt.name)
+                state.ota_checked = time.time()   # don't retry every poll
 
         # Fill the gap since the last good poll from the repeater's own half-hourly history.
         live = ok["status"] or ok["telemetry"]
@@ -1020,6 +1058,8 @@ class Collector:
         self.advert: dict = {"ts": None, "flood": None, "ok": None, "error": None, "auto": False, "pending": None}
         self._advert_file = os.path.join(os.path.dirname(self.cfg.state_file) or ".", "advert.json")
         self._advert_last_auto = self._load_advert_time()
+        self.updates = upd.Updates(self.cfg.updates)
+        self._update_check_requested = False
         self.polling: Optional[str] = None
         self.force: set[str] = set()
         self.wake = asyncio.Event()
@@ -1073,6 +1113,9 @@ class Collector:
         if cfg.connection != old.connection:
             self._reconnect = True
             self._next_connect = 0.0
+        if cfg.updates != old.updates:
+            self.updates = upd.Updates(cfg.updates)
+            self._update_check_requested = cfg.updates.enabled
         self._save_state()
         log.info("configuration updated")
         self.wake.set()
@@ -1080,6 +1123,47 @@ class Collector:
     def request_poll(self, name: str) -> None:
         self.force.add(name)
         self.wake.set()
+
+    def request_update_check(self) -> None:
+        self._update_check_requested = True
+        self.wake.set()
+
+    # ---- firmware updates (no airtime: release index + local delta builds) ----
+    async def check_updates(self) -> None:
+        """Refresh the release index when due, then re-evaluate every node whose running
+        image or newest release changed. Only `ota` info gathered by admin polls is used."""
+        if not self.cfg.updates.enabled:
+            return
+        force, self._update_check_requested = self._update_check_requested, False
+        await self.updates.refresh(force=force)
+        ts, pts = int(time.time()), []
+        for r in self.cfg.nodes:
+            st = self.states.get(r.name)
+            if st is None or not st.ota.get("base_hash"):
+                continue
+            result = await self.updates.check(st.ota, None if force else st.update)
+            if result is None or result is st.update:
+                continue
+            if result.get("status") != st.update.get("status") or result.get("latest_tag") != st.update.get("latest_tag"):
+                log.log(logging.WARNING if result["status"] in ("needs_dfu", "error", "unknown_base") else logging.INFO,
+                        "%s: update %s%s%s", r.name, result["status"],
+                        f" {result['latest_version']} ({result['latest_tag']})" if result.get("latest_tag") else "",
+                        f": {result['message']}" if result.get("message") else
+                        (f", delta {result['delta_bytes']} B" if result.get("delta_bytes") else ""))
+            st.update = result
+            p = (Point("meshcore_repeater_update").tag("repeater", r.name)
+                 .field("status", result["status"]).field("base_hash", result["base_hash"])
+                 .field("ready", int(result["status"] == "ready"))
+                 .field("needs_dfu", int(result["status"] == "needs_dfu"))
+                 .field("up_to_date", int(result["status"] == "up_to_date")))
+            if result.get("latest_tag"):
+                p = p.field("latest_tag", result["latest_tag"]).field("latest_version", result["latest_version"])
+            if result.get("delta_bytes"):
+                p = p.field("delta_bytes", int(result["delta_bytes"]))
+            pts.append(p.time(ts, WritePrecision.S))
+        if pts:
+            await self._write(pts)
+            self._save_state()
 
     def stop(self) -> None:
         self.stopping = True
@@ -1314,12 +1398,14 @@ class Collector:
             await self._ensure_companion()
             await self.maybe_advert()
             await self.poll_due()
+            await self.check_updates()
             if self.stopping:
                 break
             now = time.time()
             enabled = [r for r in self.cfg.nodes if r.enabled]
             wake_at = min((self.states[r.name].next_due(r) for r in enabled), default=now + 3600)
-            for nd in (self.local_next_due(), self.location_next_due(), self.advert_next_due()):
+            for nd in (self.local_next_due(), self.location_next_due(), self.advert_next_due(),
+                       self.updates.next_due()):
                 if nd is not None:
                     wake_at = min(wake_at, nd)
             if self.mc is None and self.cfg.companion_configured:
@@ -1371,6 +1457,7 @@ async def main() -> int:
         if not col.due(time.time(), args.force):
             log.info("nothing due yet (use --force to poll anyway)")
         ok = await col.poll_due(force_all=args.force)
+        await col.check_updates()
         if ok and col.cfg.advert_hours and await col._ensure_companion():
             await col.maybe_advert()
         await col._disconnect()

@@ -175,6 +175,8 @@ class Api:
                 "polling": col.polling == r.name,
                 "queued": r.name in col.force,
                 "result": st.last_result,
+                "ota": st.ota,
+                "update": {k: v for k, v in st.update.items() if k not in ("key", "mota")},
             })
         return web.json_response({
             "now": now,
@@ -186,6 +188,8 @@ class Api:
                       "pubkey": (col.mc.self_info or {}).get("public_key", "")[:12] if col.mc else ""},
             "advert": {**col.advert, "interval_hours": col.cfg.advert_hours, "flood_default": col.cfg.advert_flood,
                        "next_auto": col.advert_next_due()},
+            "updates": {**col.updates.status, "enabled": col.cfg.updates.enabled,
+                        "repo": col.cfg.updates.repo, "next_check": col.updates.next_due()},
             "dry_run": col.dry_run,
         })
 
@@ -293,6 +297,12 @@ class Api:
         self.col.request_poll(name)
         return web.json_response({"ok": True})
 
+    async def check_updates(self, request: web.Request) -> web.Response:
+        if not self.col.cfg.updates.enabled:
+            raise web.HTTPConflict(text="update checks are not enabled ([updates] in the config)")
+        self.col.request_update_check()
+        return web.json_response({"ok": True, "queued": True})
+
     async def poll_local(self, request: web.Request) -> web.Response:
         self.col._local_last = 0.0
         self.col.wake.set()
@@ -372,6 +382,7 @@ def build_app(col: "mi.Collector", logbuf: "mi.LogBuffer") -> web.Application:
     app.router.add_put("/api/nodes/{name}", api.update_node)
     app.router.add_delete("/api/nodes/{name}", api.delete_node)
     app.router.add_post("/api/nodes/{name}/poll", api.poll_now)
+    app.router.add_post("/api/updates/check", api.check_updates)
     return app
 
 

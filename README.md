@@ -146,6 +146,7 @@ agreement, because it records their GPS position.
 | `meshcore_repeater_neighbour` | same | per zero-hop neighbouring repeater: `snr_db`, `secs_ago`, `last_heard` |
 | `meshcore_repeater_info` | `REQ_TYPE_GET_OWNER_INFO` | `firmware` (version string), `owner`, `changed` (1 when the version differs from the last one seen). Checked daily and after a reboot |
 | `meshcore_repeater_history` | repeater CLI `get telemetry.temp` / `get telemetry.volt` (keymind/Cascade firmware) | `battery_v`, `temperature_c` (MCU), half-hourly, backfilled after missed polls. Only with `history = true` |
+| `meshcore_repeater_update` | this script, `[updates]` (see below) | `status` (`up_to_date`, `ready`, `needs_dfu`, `unknown_base`, `no_release`, `no_delta_support`, `error`), `ready`/`needs_dfu`/`up_to_date` as 0/1, `base_hash`, `latest_tag`, `latest_version`, `delta_bytes`. Written when a node's result changes |
 | `meshcore_poll` | this script | repeater polls: per-request success flags, path length, poll duration, `low_power_mode`, `interval_s`, configured battery thresholds, `history_ok` (when a backfill was attempted) |
 | `meshcore_companion_telemetry` | remote companion, telemetry request | one point per sensor, tagged `companion`, `channel`, `sensor` |
 | `meshcore_companion_poll` | this script | remote companion polls: `success`, path length, duration, `low_power_mode`, `interval_s` |
@@ -220,6 +221,42 @@ shared with everyone else on the mesh.
 1 hop away and you want finer traffic graphs. Go to 1800–3600 s if it's several hops
 out or the mesh is busy. You can also turn `neighbours = false` to cut the largest
 reply.
+
+## Firmware update monitoring (LoRa OTA repeaters)
+
+For repeaters running keymind/Cascade firmware with LoRa OTA, the collector can tell
+you whether a newer build is available and whether it can go over the air as a delta.
+Turn it on with an `[updates]` block (see `config.example.toml`); it needs:
+
+- the **admin** password for each repeater,
+- a firmware build repo whose Gitea releases carry a `manifest.json` (the
+  `meshcore-hazelwood-firmware` CI builds do),
+- `motatool` on this machine.
+
+Once a day, and after a reboot or firmware change, an admin poll also sends `ota config`,
+`ota self` and `ota status` (three short CLI exchanges) to record the image the
+repeater runs: its `base_hash`, size, OTA storage and whether its bootloader can apply
+deltas. `ota config` comes first because newer firmware only probes its OTA storage
+on an OTA command other than `status`/`self`.
+
+Every `interval_hours` the collector reads the releases and indexes every image's
+`base_hash`, plus any `.hex` images in `archive_dirs` (for builds that predate the
+releases). For each repeater it finds its running image, picks the newest release
+image of the same target and variant (full/reduced), downloads both and runs
+`motatool build --patch-type in-place`. The node table then shows one of:
+
+| Status | Meaning |
+|---|---|
+| Up to date | runs the newest release |
+| Update ready | the delta fits; its size is shown. The `.mota` is kept in `cache_dir` |
+| Needs Bluetooth DFU | the delta doesn't fit the node's in-place staging space |
+| Unknown image | the running `base_hash` isn't in any release or archive folder |
+| No delta support | the bootloader can't apply deltas (or OTA storage wasn't probed) |
+| No release / check failed | nothing to compare with, or a download/motatool error |
+
+Nothing is sent to the nodes beyond those queries: installing an update is still done
+by hand (serve the `.mota` from a companion and `ota pull` on the node). "Check now"
+next to the newest release re-reads the releases and rechecks every node.
 
 ## Low-battery back-off (solar nodes)
 

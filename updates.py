@@ -1,0 +1,303 @@
+"""
+Firmware update monitoring for LoRa OTA repeaters.
+
+Firmware builds are published as Gitea releases (see meshcore-hazelwood-firmware):
+each release carries a manifest.json listing every image with its OTA target id
+and, for nRF52 images, the .hex delta base and its base_hash. A node reports the
+base_hash of the image it runs (`ota self`). This module matches that hash to a
+release (or to a .hex in a local archive folder), finds the newest release image
+for the same target and variant, and checks with motatool whether an in-place
+delta between them fits the node's flash. It does not send anything to nodes.
+
+    node base_hash --> base image (release or archive) --+
+                                                          +--> motatool build --> ready / needs DFU
+    latest release manifest --> newest image, same variant +
+"""
+
+import asyncio
+import hashlib
+import json
+import logging
+import os
+import re
+import time
+from dataclasses import dataclass
+from typing import Optional
+
+import aiohttp
+
+log = logging.getLogger("meshcore_influx.updates")
+
+# <env>-<full|reduced>-ota-<version>-<commit8>.hex, as build.sh names nRF52 images.
+HEX_NAME = re.compile(r"^(?P<env>.+?)-(?P<variant>full-ota|reduced-ota)-(?P<version>.+)-(?P<commit>[0-9a-f]{8})\.hex$")
+TOO_BIG = "exceeds the authenticated staging span"
+
+
+@dataclass
+class Image:
+    """One .hex delta base, from a release or a local archive folder."""
+    base_hash: str
+    env: str
+    variant: str          # "full-ota" or "reduced-ota"
+    version: str
+    file: str             # file name
+    tag: str = ""         # release tag ("" = local archive)
+    path: str = ""        # local path once known/downloaded
+    published: str = ""   # release creation time (ISO 8601), for ordering
+
+
+@dataclass
+class UpdatesCfg:
+    enabled: bool = False
+    gitea_url: str = ""
+    repo: str = ""                    # owner/name
+    token: str = ""                   # only needed for private repos
+    interval_hours: int = 6           # release check interval
+    motatool: str = "motatool"
+    cache_dir: str = "updates"
+    archive_dirs: tuple = ()          # folders with .hex images not published as releases
+
+    @classmethod
+    def from_raw(cls, raw: dict, state_dir: str) -> "UpdatesCfg":
+        unknown = set(raw) - {"enabled", "gitea_url", "repo", "token", "interval_hours", "motatool",
+                              "cache_dir", "archive_dirs"}
+        if unknown:
+            raise ValueError(f"[updates]: unknown setting(s) {', '.join(sorted(unknown))}")
+        cfg = cls(
+            enabled=bool(raw.get("enabled", False)),
+            gitea_url=str(raw.get("gitea_url", "")).rstrip("/"),
+            repo=str(raw.get("repo", "")).strip("/"),
+            token=str(raw.get("token", "")),
+            interval_hours=int(raw.get("interval_hours", 6)),
+            motatool=str(raw.get("motatool", "motatool")),
+            cache_dir=str(raw.get("cache_dir", "") or os.path.join(state_dir, "updates")),
+            archive_dirs=tuple(str(d) for d in raw.get("archive_dirs", [])),
+        )
+        if cfg.enabled and not (cfg.gitea_url and cfg.repo.count("/") == 1):
+            raise ValueError("[updates]: gitea_url and repo (owner/name) are required when enabled")
+        if cfg.interval_hours < 1:
+            raise ValueError("[updates]: interval_hours must be >= 1")
+        return cfg
+
+
+def hex_base_hash(path: str) -> tuple[int, str]:
+    """(body_len, base_hash) of an Intel HEX image: sha256 of everything before the
+    last EndF trailer, first 8 bytes in upper-case hex, as `ota self` reports it."""
+    chunks: dict[int, bytes] = {}
+    upper = 0
+    with open(path) as f:
+        for line in f:
+            line = line.strip()
+            if not line.startswith(":"):
+                continue
+            rec = bytes.fromhex(line[1:])
+            n, addr, kind, data = rec[0], int.from_bytes(rec[1:3], "big"), rec[3], rec[4:4 + rec[0]]
+            if kind == 0x00:
+                chunks[upper + addr] = data
+            elif kind == 0x02:
+                upper = int.from_bytes(data, "big") << 4
+            elif kind == 0x04:
+                upper = int.from_bytes(data, "big") << 16
+            elif kind == 0x01:
+                break
+    if not chunks:
+        raise ValueError(f"{path}: no data records")
+    start = min(chunks)
+    image = bytearray(b"\xff" * (max(a + len(d) for a, d in chunks.items()) - start))
+    for a, d in chunks.items():
+        image[a - start:a - start + len(d)] = d
+    endf = image.rfind(b"EndF")
+    if endf < 0:
+        raise ValueError(f"{path}: no EndF trailer")
+    return endf, hashlib.sha256(image[:endf]).hexdigest()[:16].upper()
+
+
+def parse_ota_self(reply: str) -> dict:
+    """`self body=561888 image=561944 base_hash=DCD5DBA71C240589 | ... | internal store:308K |
+    bootloader: delta apply OK` (or `| storage unsafe: <reason>`)."""
+    out: dict = {}
+    if m := re.search(r"base_hash=([0-9A-Fa-f]{16})", reply):
+        out["base_hash"] = m.group(1).upper()
+    if m := re.search(r"\bbody=(\d+)", reply):
+        out["body"] = int(m.group(1))
+    if m := re.search(r"(internal|QSPI|SD) store:(?:ERR )?(\d+)K", reply):
+        out["store"] = f"{m.group(1)} {m.group(2)}K"
+    if m := re.search(r"bootloader: ([^|]+)", reply):
+        out["bootloader"] = m.group(1).strip()
+    if m := re.search(r"storage unsafe: ([^|]+)", reply):
+        out["storage_unsafe"] = m.group(1).strip()
+    return out
+
+
+def parse_ota_status(reply: str) -> dict:
+    out: dict = {}
+    if m := re.search(r"target:([0-9A-Fa-f]{8})", reply):
+        out["target"] = "0x" + m.group(1).upper()
+    return out
+
+
+def parse_ota_config(reply: str) -> dict:
+    m = re.search(r"\bhops=(\d+)", reply)
+    return {"hops": int(m.group(1))} if m else {}
+
+
+class Updates:
+    """Release index + per-node delta checks. All results are plain dicts for the state file."""
+
+    def __init__(self, cfg: UpdatesCfg):
+        self.cfg = cfg
+        self.by_hash: dict[str, Image] = {}
+        self.latest: dict[tuple[str, str], Image] = {}      # (env, variant) -> newest release image
+        self.status: dict = {"checked": None, "error": None, "latest_tag": None, "releases": 0}
+        self._last_check = 0.0
+        self._manifests: dict[str, dict] = {}                # tag -> manifest (cached)
+        self._lock = asyncio.Lock()
+
+    def due(self) -> bool:
+        return self.cfg.enabled and time.time() - self._last_check >= self.cfg.interval_hours * 3600
+
+    def next_due(self) -> Optional[float]:
+        return self._last_check + self.cfg.interval_hours * 3600 if self.cfg.enabled else None
+
+    # ---- index ----
+    def _headers(self) -> dict:
+        return {"Authorization": f"token {self.cfg.token}"} if self.cfg.token else {}
+
+    async def refresh(self, force: bool = False) -> None:
+        if not self.cfg.enabled or not (force or self.due()):
+            return
+        self._last_check = time.time()
+        async with self._lock:
+            try:
+                await self._refresh()
+                self.status.update(checked=time.time(), error=None)
+            except Exception as e:  # noqa: BLE001 - keep the previous index
+                self.status.update(checked=time.time(), error=str(e) or type(e).__name__)
+                log.error("release check failed: %s", self.status["error"])
+
+    async def _refresh(self) -> None:
+        by_hash: dict[str, Image] = {}
+        for d in self.cfg.archive_dirs:
+            for root, _, files in os.walk(os.path.expanduser(d)):
+                for name in files:
+                    if not (m := HEX_NAME.match(name)):
+                        continue
+                    path = os.path.join(root, name)
+                    try:
+                        _, h = await asyncio.to_thread(hex_base_hash, path)
+                    except (OSError, ValueError) as e:
+                        log.warning("skipping archive image %s: %s", path, e)
+                        continue
+                    by_hash.setdefault(h, Image(h, m["env"], m["variant"], m["version"], name, path=path))
+
+        api = f"{self.cfg.gitea_url}/api/v1/repos/{self.cfg.repo}/releases?limit=50"
+        latest: dict[tuple[str, str], Image] = {}
+        timeout = aiohttp.ClientTimeout(total=60)
+        async with aiohttp.ClientSession(headers=self._headers(), timeout=timeout) as http:
+            async with http.get(api) as resp:
+                resp.raise_for_status()
+                releases = await resp.json()
+            releases = [r for r in releases if not r.get("draft")]
+            releases.sort(key=lambda r: r.get("created_at", ""))           # oldest first
+            for rel in releases:
+                tag = rel["tag_name"]
+                manifest = self._manifests.get(tag)
+                if manifest is None:
+                    asset = next((a for a in rel.get("assets", []) if a["name"] == "manifest.json"), None)
+                    if asset is None:
+                        continue
+                    async with http.get(asset["browser_download_url"]) as resp:
+                        resp.raise_for_status()
+                        manifest = json.loads(await resp.read())
+                    self._manifests[tag] = manifest
+                for env, info in manifest.get("targets", {}).items():
+                    for a in info.get("artifacts", []):
+                        if not a.get("base_hash") or not a.get("variant"):
+                            continue
+                        img = Image(a["base_hash"], env, a["variant"], manifest.get("firmware_version", ""),
+                                    a["file"], tag=tag, published=rel.get("created_at", ""))
+                        by_hash[img.base_hash] = img     # a release beats an archive copy of the same image
+                        latest[(env, img.variant)] = img
+        self.by_hash, self.latest = by_hash, latest
+        newest = releases[-1]["tag_name"] if releases else None
+        if newest != self.status["latest_tag"]:
+            log.info("firmware releases: %d, newest %s; %d known images", len(releases), newest, len(by_hash))
+        self.status.update(latest_tag=newest, releases=len(releases))
+
+    async def _local(self, img: Image) -> str:
+        """Path to the image's .hex, downloading a release asset into the cache if needed."""
+        if img.path and os.path.exists(img.path):
+            return img.path
+        path = os.path.join(self.cfg.cache_dir, "images", img.tag, img.file)
+        if not os.path.exists(path):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            url = f"{self.cfg.gitea_url}/{self.cfg.repo}/releases/download/{img.tag}/{img.file}"
+            async with aiohttp.ClientSession(headers=self._headers(),
+                                             timeout=aiohttp.ClientTimeout(total=300)) as http:
+                async with http.get(url) as resp:
+                    resp.raise_for_status()
+                    data = await resp.read()
+            tmp = path + ".tmp"
+            with open(tmp, "wb") as f:
+                f.write(data)
+            _, h = hex_base_hash(tmp)
+            if h != img.base_hash:
+                os.remove(tmp)
+                raise ValueError(f"{img.file}: downloaded image hash {h} != manifest {img.base_hash}")
+            os.replace(tmp, path)
+        img.path = path
+        return path
+
+    # ---- per-node check ----
+    async def check(self, ota: dict, previous: Optional[dict] = None) -> Optional[dict]:
+        """Evaluate one node from its recorded `ota` info. Returns the update dict, or the
+        previous one unchanged when neither the node's image nor the release index changed."""
+        if not self.cfg.enabled or not ota.get("base_hash"):
+            return None
+        if not self.by_hash:      # index not loaded (e.g. Gitea unreachable): keep what we had
+            return previous
+        base_hash = ota["base_hash"]
+        key = f"{base_hash}:{self.status['latest_tag']}"
+        if previous and previous.get("key") == key and previous.get("status") != "error":
+            return previous
+        res: dict = {"key": key, "checked": time.time(), "base_hash": base_hash}
+
+        base = self.by_hash.get(base_hash)
+        if base is None:
+            return {**res, "status": "unknown_base",
+                    "message": "running image not found in any release or archive folder"}
+        res.update(current_version=base.version, current_tag=base.tag or "archive",
+                   env=base.env, variant=base.variant)
+        target = self.latest.get((base.env, base.variant))
+        if target is None:
+            return {**res, "status": "no_release", "message": f"no release has {base.env} {base.variant}"}
+        res.update(latest_version=target.version, latest_tag=target.tag)
+        if target.base_hash == base_hash:
+            return {**res, "status": "up_to_date", "message": ""}
+        if "delta apply OK" not in ota.get("bootloader", ""):
+            return {**res, "status": "no_delta_support",
+                    "message": f"bootloader: {ota.get('bootloader') or ota.get('storage_unsafe') or 'unknown'}"}
+
+        try:
+            base_path, target_path = await self._local(base), await self._local(target)
+        except Exception as e:  # noqa: BLE001
+            return {**res, "status": "error", "message": f"download failed: {e}"}
+        out_dir = os.path.join(self.cfg.cache_dir, "motas", target.tag)
+        os.makedirs(out_dir, exist_ok=True)
+        out = os.path.join(out_dir, f"{base_hash}_to_{target.base_hash}.mota")
+        if not os.path.exists(out):
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    self.cfg.motatool, "build", "--base", base_path, "--fw", target_path,
+                    "--patch-type", "in-place", "--out", out + ".tmp",
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+                text = (await asyncio.wait_for(proc.communicate(), timeout=600))[0].decode(errors="replace")
+            except (OSError, asyncio.TimeoutError) as e:
+                return {**res, "status": "error", "message": f"motatool: {e or type(e).__name__}"}
+            if proc.returncode != 0:
+                msg = text.strip().splitlines()[-1] if text.strip() else f"exit {proc.returncode}"
+                if TOO_BIG in text:
+                    return {**res, "status": "needs_dfu", "message": "delta too big for in-place OTA: " + msg}
+                return {**res, "status": "error", "message": "motatool: " + msg}
+            os.replace(out + ".tmp", out)
+        return {**res, "status": "ready", "delta_bytes": os.path.getsize(out), "mota": out, "message": ""}

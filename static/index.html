@@ -450,6 +450,22 @@ function repStatus(r) {
   return r.result.success ? ["ok", "OK"] : ["bad", "Failed"];
 }
 
+// Firmware update state for one node (updates.py): [pill class, label, detail].
+const UPDATE_LABELS = {
+  up_to_date: ["ok", "Up to date"], ready: ["info", "Update ready"], needs_dfu: ["warn", "Needs Bluetooth DFU"],
+  unknown_base: ["warn", "Unknown image"], no_release: ["off", "No release"],
+  no_delta_support: ["warn", "No delta support"], error: ["bad", "Update check failed"],
+};
+function updateLine(r) {
+  const u = r.update || {};
+  if (!status.updates?.enabled || !u.status) return "";
+  const [cls, label] = UPDATE_LABELS[u.status] || ["off", u.status];
+  const kb = u.delta_bytes ? ` · delta ${(u.delta_bytes / 1024).toFixed(0)} KB` : "";
+  const to = u.status !== "up_to_date" && u.latest_version ? ` → ${esc(u.latest_version)} <span class="muted">(${esc(u.latest_tag)})</span>` : "";
+  const msg = u.message ? `<div class="muted small">${esc(u.message)}</div>` : "";
+  return `<div class="small"><span class="pill ${cls}">${label}</span>${to}${kb}</div>${msg}`;
+}
+
 function renderRepeaters() {
   const reps = status.nodes, now = status.now;
   const okN = reps.filter(r => r.enabled && r.result?.success).length;
@@ -460,6 +476,10 @@ function renderRepeaters() {
     ["Healthy", `${okN} / ${reps.filter(r => r.enabled).length}`],
     ["Low-power mode", lowN],
     ["Companion", c.connected ? esc(c.name || "connected") : c.configured ? "disconnected" : "not set up"],
+    ...(status.updates?.enabled ? [["Firmware", status.updates.error
+      ? `<span class="err" title="${esc(status.updates.error)}">release check failed</span>`
+      : `${esc(status.updates.latest_tag || "no releases")}<div class="muted small">checked ${ago(status.updates.checked, now)}
+         · <a href="#" id="checkUpdates">check now</a></div>`]] : []),
   ].map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
 
   const rows = reps.map(r => {
@@ -470,7 +490,7 @@ function renderRepeaters() {
     const hist = r.result?.history ? `<div class="muted small">History: ${esc(r.result.history)}</div>` : "";
     const next = !r.enabled ? "—" : r.polling ? "now" : (status.companion.connected ? ago(r.next_due, now) : "waiting for radio");
     return `<tr>
-      <td data-l="Name"><div class="c"><b>${esc(r.name)}</b>${fw}${hist}${err}</div></td>
+      <td data-l="Name"><div class="c"><b>${esc(r.name)}</b>${fw}${updateLine(r)}${hist}${err}</div></td>
       <td data-l="Type"><div class="c"><span class="muted">${r.type === "companion" ? "Companion" : "Repeater"}</span></div></td>
       <td data-l="Status"><div class="c"><span class="pill ${cls}">${label}</span></div></td>
       <td data-l="Battery" class="num"><div class="c">${v} ${r.low_power ? '<span class="pill warn">low power</span>' : ""}</div></td>
@@ -483,6 +503,12 @@ function renderRepeaters() {
   }).join("");
   $("#repRows").innerHTML = rows || `<tr><td colspan="7" class="empty">No nodes yet. Add one, or pick one from the Companion radio tab.</td></tr>`;
 }
+$("#summary").addEventListener("click", async e => {
+  if (e.target.id !== "checkUpdates") return;
+  e.preventDefault();
+  await api("/api/updates/check", {method: "POST", body: {}});
+  refresh();
+});
 $("#repRows").addEventListener("click", async e => {
   const b = e.target.closest("button[data-act]"); if (!b) return;
   if (b.dataset.act === "edit") openRepeater(b.dataset.name);
