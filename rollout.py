@@ -241,6 +241,7 @@ class Rollout:
         if not self.running or self._proc is None or self._proc.returncode is not None:
             raise RuntimeError("no rollout is running")
         self.state["status"] = "cancelling"
+        self.state["stopped_in"] = self.state["phase"]       # for the progress milestones
         self.state["phase"] = "Cancelling: restoring radios"
         self._add("[collector] cancel requested; the runner restores the radios before it exits")
         if wait := self.state.get("waiting_until"):
@@ -278,9 +279,11 @@ class Rollout:
             elif self.state["status"] == "cancelling":
                 self.state.update(status="cancelled", phase="Cancelled")
             else:
+                self.state.setdefault("stopped_in", self.state["phase"])
                 self.state.update(status="failed", phase="Failed",
                                   error=self.state.get("error") or f"runner exited with code {code}")
         except Exception as e:  # noqa: BLE001 - report it in the UI
+            self.state.setdefault("stopped_in", self.state["phase"])
             self.state.update(status="failed", phase="Failed", error=f"could not run the updater: {e}")
             self._add(f"[collector] {self.state['error']}")
         finally:

@@ -96,6 +96,18 @@ ol.steps { margin: 8px 0 0; padding-left: 20px; } ol.steps li { margin: 3px 0; }
 .bar-track { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
 .bar-fill { height: 100%; background: var(--info); border-radius: 999px; transition: width .4s; }
 .bar-fill.ok { background: var(--ok); } .bar-fill.bad { background: var(--bad); } .bar-fill.warn { background: var(--warn); }
+.steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.step .seg { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.step .seg i { display: block; height: 100%; width: 0; background: var(--info); border-radius: 999px; transition: width .4s; }
+.step.done .seg i { width: 100%; background: var(--ok); }
+.step.bad .seg i { width: 100%; background: var(--bad); }
+.step.stop .seg i { width: 100%; background: var(--warn); }
+.step.indet .seg i { width: 30%; animation: indet 1.6s ease-in-out infinite; }
+@keyframes indet { 0% { transform: translateX(-100%); } 100% { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .step.indet .seg i { animation: none; width: 100%; opacity: .5; } }
+.step .lbl { font-size: 11.5px; color: var(--muted); margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.step.cur .lbl { color: var(--text); font-weight: 600; } .step.done .lbl::before { content: "✓ "; color: var(--ok); }
+.step.bad .lbl { color: var(--bad); font-weight: 600; } .step.stop .lbl { color: var(--warn); font-weight: 600; }
 .kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; font-size: 13px; }
 .kv dt { color: var(--muted); } .kv dd { margin: 0; overflow-wrap: anywhere; }
 #rolloutLog { max-height: 320px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-top: 12px; }
@@ -157,7 +169,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <button class="btn sm hidden" id="roHide">Hide</button>
       </div>
       <div class="row small" style="margin-bottom:6px"><b id="roPhase"></b><span class="spacer"></span><span class="muted" id="roBlocks"></span></div>
-      <div class="bar-track"><div class="bar-fill" id="roBar" style="width:0"></div></div>
+      <div class="steps" id="roSteps" role="list" aria-label="Update milestones"></div>
       <div class="muted small hidden" id="roWait" style="margin-top:6px"></div>
       <div class="err" id="roError"></div>
       <dl class="kv" id="roInfo" style="margin:12px 0 0"></dl>
@@ -659,11 +671,8 @@ function renderRollout() {
   $("#roPill").className = "pill " + cls; $("#roPill").textContent = label;
   roWaitLine(ro);
   const p = ro.progress;
-  const pct = ro.status === "succeeded" ? 100 : p && p.total ? Math.round(100 * p.seen / p.total) : 0;
   $("#roBlocks").textContent = p && p.total ? `${p.seen} / ${p.total} blocks` : "";
-  const bar = $("#roBar");
-  bar.style.width = (busy && !p ? 3 : pct) + "%";
-  bar.className = "bar-fill " + ({succeeded: "ok", failed: "bad", cancelled: "warn"}[ro.status] || "");
+  renderSteps(ro);
   $("#roError").textContent = ro.status === "failed" || ro.status === "cancelled" ? (ro.error || "") : "";
   const end = ro.finished || status.now;
   $("#roElapsed").textContent = ro.started ? (busy ? "running " : "took ") + dur(Math.max(60, end - ro.started)) : "";
@@ -716,6 +725,38 @@ async function pollRollout() {
   } catch (err) { console.warn(err); }
   finally { roFetching = false; }
 }
+// Milestones over the runner's phases (rollout.py PHASE_ORDER). Transfer fills with the
+// blocks the node has fetched; the others show activity while they run.
+const RO_STEPS = [
+  ["Prepare", ["Starting", "Checking package", "Preparing OTA radio", "Logging in to node", "Planning"]],
+  ["Rehearsal", ["Rehearsal on the OTA channel"]],
+  ["Transfer", ["Starting seeder", "Transferring", "Transferred"]],
+  ["Install", ["Installing"]],
+  ["Verify", ["Installed; waiting for the node to reboot and verify"]],
+];
+function roStepIndex(phase) {
+  const i = RO_STEPS.findIndex(([, phases]) => phases.includes(phase));
+  return i < 0 ? null : i;
+}
+function renderSteps(ro) {
+  const p = ro.progress, ended = ["failed", "cancelled"].includes(ro.status);
+  // Runs from before stopped_in was recorded get no failure marker (-1).
+  const cur = ro.status === "succeeded" ? RO_STEPS.length
+    : roStepIndex(ended || ro.status === "cancelling" ? ro.stopped_in : ro.phase) ?? (ended ? -1 : 0);
+  $("#roSteps").innerHTML = RO_STEPS.map(([label], i) => {
+    let cls = i < cur ? "done" : "", fill = "";
+    if (i === cur) {
+      cls = ended ? (ro.status === "failed" ? "bad" : "stop") : "cur";
+      if (cls === "cur") {
+        if (label === "Transfer" && p && p.total) fill = ` style="width:${Math.max(2, Math.round(100 * p.seen / p.total))}%"`;
+        else cls += " indet";
+      }
+    }
+    const state = cls.startsWith("done") ? "done" : cls === "bad" ? "failed here" : cls === "stop" ? "stopped here"
+      : cls.startsWith("cur") ? "in progress" : "not started";
+    return `<div class="step ${cls}" role="listitem" aria-label="${label}: ${state}"><div class="seg"><i${fill}></i></div><div class="lbl">${label}</div></div>`;
+  }).join("");
+}
 // Phase, plus why the runner has gone quiet: after a radio restore the node never
 // answered, it waits about 2 hours (and holds a cancel) so a late copy can't hit the next run.
 function roWaitLine(ro) {
@@ -740,7 +781,7 @@ function renderRolloutQuick() {
   const ro = status.rollout, p = ro.progress;
   roWaitLine(ro);
   $("#roBlocks").textContent = p && p.total ? `${p.seen} / ${p.total} blocks` : "";
-  $("#roBar").style.width = (p && p.total ? Math.round(100 * p.seen / p.total) : 3) + "%";
+  renderSteps(ro);
 }
 $("#roCancel").onclick = async () => {
   if (!confirm("Cancel the update? The updater returns the node and the OTA radio to their normal channel first; a partial download stays resumable.")) return;
