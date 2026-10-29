@@ -274,13 +274,18 @@ whole run. You need:
   `MESHCORE_ADMIN_PASSWORD`, never on the command line).
 
 The dialog shows what will be installed and lets you change the temporary channel
-(`frequency,bw,sf,cr`; a higher SF is slower but reaches weaker links). The updater
+(`frequency,bw,sf,cr`; a higher SF is slower but reaches weaker links) and the window
+(20–720 minutes; it must cover the whole transfer). The defaults, the OTA radio host and
+the release checks are on the **OTA updates** tab; the program and folder paths are shown
+there but can only be changed in the config file, so the web password alone can't change
+what the collector runs. The updater
 always rehearses on that channel for three minutes first and backs out cleanly if the
 link doesn't hold. While it runs, a card above the node table shows the phase, the
 blocks the node has fetched and the updater's output (also written to
 `<work_dir>/<time>-<node>.log`, with the final state in `.json`). **Cancel** sends it
 Ctrl-C, which returns every radio to its normal channel first; a partial download stays
-resumable. The node isn't polled during the run; afterwards it is polled at once, and
+resumable. If the node didn't answer a radio restore, the updater first waits about two
+hours so a late copy of it can't disrupt the next update; the card says so, with the time. The node isn't polled during the run; afterwards it is polled at once, and
 `ota self` confirms the new image.
 
 The updater compares only the `vX.Y.Z.W` part of versions, which Hazelwood builds share
