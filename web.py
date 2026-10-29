@@ -47,7 +47,8 @@ ADVERT_KEYS = {"interval_hours": int, "flood": bool}
 # OTA settings the UI may change. Paths to programs and folders stay file-only: a web
 # password must not be enough to make the collector run something else.
 UPDATES_KEYS = {"enabled": bool, "gitea_url": str, "repo": str, "token": str, "interval_hours": int}
-ROLLOUT_KEYS = {"enabled": bool, "ota_radio": str, "temp_radio": str, "temp_radio_minutes": int}
+ROLLOUT_KEYS = {"enabled": bool, "ota_radio": str, "connection": str, "usb_port": str,
+                "temp_radio": str, "temp_radio_minutes": int}
 SECRET_KEYS = {"token", "password", "pin"}
 
 

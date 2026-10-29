@@ -268,7 +268,10 @@ whole run. You need:
 
 - the updater checkout and a Python 3.10+ venv with `meshcore-cli` >= 1.6
   (`runner`, `python`, `meshcli`), and `motatool`,
-- the OTA radio on the LAN with both repeaters in its contacts,
+- the OTA radio on the LAN with both repeaters in its contacts. Its control link can be WiFi
+  (port 5000) or USB (`connection = "usb"`, `usb_port`); the update and its CLI always go
+  over WiFi (5001/5002), so it needs WiFi either way. On an ESP32 with auto-reset wiring,
+  opening the USB port may reset it,
 - a `work_dir` the service user can write (the installed unit allows `/var/lib/meshcore-ota`),
 - the repeater's **admin** password in its node settings (passed to the updater in
   `MESHCORE_ADMIN_PASSWORD`, never on the command line).

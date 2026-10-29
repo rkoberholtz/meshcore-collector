@@ -106,11 +106,13 @@ class RolloutCfg:
     motatool: str = ""                  # default: [updates] motatool
     work_dir: str = "/var/lib/meshcore-ota/runs"
     ota_radio: str = ""                 # host of the Full Companion: 5000 control, 5001 seeder, 5002 CLI
+    connection: str = "tcp"             # control link: "tcp" (port 5000) or "usb" (usb_port)
+    usb_port: str = ""                  # the OTA radio's serial device when connection = "usb"
     temp_radio: str = "909.5,500,5,5"   # frequency,bw,sf,cr of the temporary OTA channel
     temp_radio_minutes: int = 150
 
     KEYS = ("enabled", "runner", "python", "meshcli", "motatool", "work_dir", "ota_radio",
-            "temp_radio", "temp_radio_minutes")
+            "connection", "usb_port", "temp_radio", "temp_radio_minutes")
 
     @classmethod
     def from_raw(cls, raw: dict, motatool: str) -> "RolloutCfg":
@@ -122,6 +124,10 @@ class RolloutCfg:
         cfg.temp_radio_minutes = int(cfg.temp_radio_minutes)
         if cfg.enabled and not cfg.ota_radio:
             raise ValueError("[rollout]: ota_radio (the OTA Full Companion's host) is required when enabled")
+        if cfg.connection not in ("tcp", "usb"):
+            raise ValueError('[rollout]: connection must be "tcp" or "usb"')
+        if cfg.connection == "usb" and not cfg.usb_port.startswith("/dev/"):
+            raise ValueError("[rollout]: usb_port must be the OTA radio's /dev/... serial device")
         if not TEMP_RADIO.match(cfg.temp_radio):
             raise ValueError("[rollout]: temp_radio must be frequency,bw,sf,cr (e.g. 909.5,500,5,5)")
         if not WINDOW_MINUTES[0] <= cfg.temp_radio_minutes <= WINDOW_MINUTES[1]:
@@ -189,9 +195,12 @@ class Rollout:
         stamp = time.strftime("%Y%m%d-%H%M%S")
         work = os.path.join(self.cfg.work_dir, f"{stamp}-{re.sub(r'[^A-Za-z0-9]+', '-', node).strip('-')}")
         host = self.cfg.ota_radio
+        # Over USB only the Binary control link moves; the firmware seeds (5001) and serves
+        # its terminal (5002) on WiFi only. --source-shares-controller covers both layouts.
+        control = (["--controller-serial", self.cfg.usb_port] if self.cfg.connection == "usb"
+                   else ["--controller-tcp", f"{host}:5000"])
         args = [
-            self.cfg.python, self.cfg.runner,
-            "--controller-tcp", f"{host}:5000", "--source-tcp", f"{host}:5001",
+            self.cfg.python, self.cfg.runner, *control, "--source-tcp", f"{host}:5001",
             "--source-cli-tcp", f"{host}:5002", "--source-shares-controller",
             "--meshcli", self.cfg.meshcli, "--motatool", self.cfg.motatool,
             "--work-dir", work,
@@ -209,6 +218,7 @@ class Rollout:
             "to_tag": update.get("latest_tag"), "delta_bytes": update.get("delta_bytes"),
             "temp_radio": f"{temp_radio},{minutes}", "work_dir": work,
             "upgrade": upgrade, "last_output": None, "waiting_until": None,
+            "ota_link": f"USB {self.cfg.usb_port} + WiFi {host}" if self.cfg.connection == "usb" else f"WiFi {host}",
         }
         log.warning("rollout: %s %s -> %s (%s) on %s", node, update.get("base_hash"), target_hash,
                     update.get("latest_tag"), temp_radio)

@@ -228,6 +228,10 @@ class Config:
             raise ValueError("advert interval_hours: must be 0 (off) or 3-168")
         state_file = poll.get("state_file", "state.json")
         updates = upd.UpdatesCfg.from_raw(raw.get("updates", {}), os.path.dirname(state_file) or ".")
+        rollout = ro.RolloutCfg.from_raw(raw.get("rollout", {}), updates.motatool)
+        if (rollout.connection == "usb" and conn.get("type", "serial") == "serial"
+                and os.path.realpath(rollout.usb_port) == os.path.realpath(str(conn.get("port", "")))):
+            raise ValueError("[rollout]: usb_port is the collector's own companion port")
         return cls(
             connection=conn,
             influx=dict(raw.get("influxdb", {})),
@@ -241,7 +245,7 @@ class Config:
             advert_flood=bool(adv.get("flood", True)),
             nodes=nodes,
             updates=updates,
-            rollout=ro.RolloutCfg.from_raw(raw.get("rollout", {}), updates.motatool),
+            rollout=rollout,
         )
 
 
