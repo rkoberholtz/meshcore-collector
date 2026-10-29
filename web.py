@@ -196,7 +196,9 @@ class Api:
             "advert": {**col.advert, "interval_hours": col.cfg.advert_hours, "flood_default": col.cfg.advert_flood,
                        "next_auto": col.advert_next_due()},
             "updates": {**col.updates.status, "enabled": col.cfg.updates.enabled,
-                        "repo": col.cfg.updates.repo, "next_check": col.updates.next_due()},
+                        "repo": col.cfg.updates.repo, "next_check": col.updates.next_due(),
+                        "check": "running" if col.update_checking else
+                                 "queued" if col._update_check_requested else None},
             "rollout": {**col.rollout.state, "enabled": col.cfg.rollout.enabled,
                         "default_temp_radio": col.cfg.rollout.temp_radio,
                         "temp_radio_minutes": col.cfg.rollout.temp_radio_minutes},

@@ -1064,6 +1064,7 @@ class Collector:
         self._advert_last_auto = self._load_advert_time()
         self.updates = upd.Updates(self.cfg.updates)
         self._update_check_requested = False
+        self.update_checking = False         # a release check is running (for the web UI)
         self.rollout = ro.Rollout(self.cfg.rollout, self._rollout_done)
         self.polling: Optional[str] = None
         self.force: set[str] = set()
@@ -1164,6 +1165,13 @@ class Collector:
         if not self.cfg.updates.enabled:
             return
         force, self._update_check_requested = self._update_check_requested, False
+        self.update_checking = force or self.updates.due()
+        try:
+            await self._check_updates(force)
+        finally:
+            self.update_checking = False
+
+    async def _check_updates(self, force: bool) -> None:
         await self.updates.refresh(force=force)
         ts, pts = int(time.time()), []
         for r in self.cfg.nodes:

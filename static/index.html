@@ -48,6 +48,11 @@ button.primary:hover { filter: brightness(1.08); border-color: var(--accent); }
 button.danger { color: var(--bad); }
 button.sm { padding: 4px 9px; font-size: 12.5px; }
 button:disabled { opacity: .55; cursor: default; }
+button.busy:disabled { opacity: .8; }
+.spin { display: inline-block; width: .85em; height: .85em; margin-right: 6px; vertical-align: -1px; border: 2px solid currentColor;
+        border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } }
 table { width: 100%; border-collapse: collapse; }
 th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -567,10 +572,10 @@ function renderRepeaters() {
     ["Healthy", `${okN} / ${reps.filter(r => r.enabled).length}`],
     ["Low-power mode", lowN],
     ["Companion", c.connected ? esc(c.name || "connected") : c.configured ? "disconnected" : "not set up"],
-    ...(status.updates?.enabled ? [["Firmware", status.updates.error
+    ...(status.updates?.enabled ? [["Firmware", (status.updates.error
       ? `<span class="err" title="${esc(status.updates.error)}">release check failed</span>`
-      : `${esc(status.updates.latest_tag || "no releases")}<div class="muted small">checked ${ago(status.updates.checked, now)}
-         · <a href="#" id="checkUpdates">check now</a></div>`]] : []),
+      : `${esc(status.updates.latest_tag || "no releases")}<div class="muted small">checked ${ago(status.updates.checked, now)}</div>`)
+      + checkButton()]] : []),
   ].map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
 
   const rows = reps.map(r => {
@@ -594,10 +599,24 @@ function renderRepeaters() {
   }).join("");
   $("#repRows").innerHTML = rows || `<tr><td colspan="7" class="empty">No nodes yet. Add one, or pick one from the Companion radio tab.</td></tr>`;
 }
+// Release check: the request only queues it (it waits for a node poll in progress), so
+// follow status.updates.check until it is done, refreshing faster than the 5 s loop.
+let checkRequested = false, checkTimer = null;
+function checkButton() {
+  const st = status.updates.check, busy = checkRequested || !!st;
+  if (busy && !checkTimer) checkTimer = setInterval(refresh, 1000);
+  if (!busy && checkTimer) { clearInterval(checkTimer); checkTimer = null; }
+  const label = st === "queued" ? "Waiting…" : busy ? "Checking…" : "Check now";
+  const title = st === "queued" ? "Starts after the node poll in progress" : "Look for new firmware releases";
+  return `<div style="margin-top:6px"><button class="btn sm${busy ? " busy" : ""}" id="checkUpdates" title="${title}"
+    ${busy ? "disabled" : ""}>${busy ? '<span class="spin" aria-hidden="true"></span>' : ""}${label}</button></div>`;
+}
 $("#summary").addEventListener("click", async e => {
-  if (e.target.id !== "checkUpdates") return;
-  e.preventDefault();
-  await api("/api/updates/check", {method: "POST", body: {}});
+  if (!e.target.closest("#checkUpdates")) return;
+  checkRequested = true; renderRepeaters();
+  try { await api("/api/updates/check", {method: "POST", body: {}}); }
+  catch (err) { alert(err.message); }
+  finally { checkRequested = false; }
   refresh();
 });
 $("#repRows").addEventListener("click", async e => {
