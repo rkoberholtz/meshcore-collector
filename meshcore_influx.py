@@ -1141,7 +1141,7 @@ class Collector:
 
     # ---- LoRa OTA rollouts (rollout.py; through the OTA radio, not our companion) ----
     def start_rollout(self, name: str, temp_radio: str = "", allow_non_upgrade: bool = False,
-                      temp_minutes: Optional[int] = None) -> None:
+                      temp_minutes: Optional[int] = None, relay_name: str = "") -> None:
         """Raises ValueError/RuntimeError with a user-readable message."""
         rpt = next((r for r in self.cfg.nodes if r.name == name), None)
         if rpt is None or rpt.kind != "repeater":
@@ -1149,9 +1149,20 @@ class Collector:
         if self.polling == name:
             raise RuntimeError(f"{name} is being polled; try again in a moment")
         contact = find_contact(self.mc, rpt) if self.mc else None
+        relay = None
+        if relay_name:
+            via = next((r for r in self.cfg.nodes if r.name == relay_name), None)
+            if via is None or via.kind != "repeater" or via.name == name:
+                raise ValueError(f"no other repeater named {relay_name!r} to relay through")
+            if via.password != rpt.password:
+                raise ValueError(f"{relay_name} has a different admin password than {name}; "
+                                 "the updater can only relay through a repeater that shares it")
+            if self.polling == relay_name:
+                raise RuntimeError(f"{relay_name} is being polled; try again in a moment")
+            relay = (relay_name, ((find_contact(self.mc, via) if self.mc else None) or {}).get("public_key", ""))
         st = self.states[name]
         self.rollout.start(name, (contact or {}).get("public_key", ""), rpt.password, st.update,
-                           st.firmware, temp_radio, allow_non_upgrade, temp_minutes)
+                           st.firmware, temp_radio, allow_non_upgrade, temp_minutes, relay)
         self.wake.set()
 
     def _rollout_done(self, name: str, ok: bool) -> None:
@@ -1388,7 +1399,7 @@ class Collector:
     def due(self, now: float, force_all: bool = False) -> list[NodeCfg]:
         # The node being updated is on the temporary OTA channel: polling it only fails.
         return [r for r in self.cfg.nodes
-                if r.enabled and r.name != self.rollout.node and (force_all or r.name in self.force
+                if r.enabled and r.name not in self.rollout.busy_nodes and (force_all or r.name in self.force
                                   or self.states[r.name].next_due(r) <= now)]
 
     async def poll_due(self, force_all: bool = False) -> bool:

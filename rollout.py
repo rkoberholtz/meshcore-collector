@@ -158,6 +158,11 @@ class Rollout:
     def node(self) -> Optional[str]:
         return self.state.get("node") if self.running else None
 
+    @property
+    def busy_nodes(self) -> set:
+        """Nodes on the OTA channel while a rollout runs: the target and its relay."""
+        return {n for n in (self.state.get("node"), self.state.get("relay")) if n} if self.running else set()
+
     def lines_since(self, seq: int) -> list:
         return [ln for ln in self.lines if ln[0] > seq]
 
@@ -167,7 +172,10 @@ class Rollout:
 
     def start(self, node: str, pubkey: str, password: str, update: dict, running_fw: str,
               temp_radio: str = "", allow_non_upgrade: bool = False,
-              temp_minutes: Optional[int] = None) -> None:
+              temp_minutes: Optional[int] = None, relay: Optional[tuple] = None) -> None:
+        """relay: (name, full public key) of a repeater that forwards the transfer. It
+        must share the target's admin password, which the runner takes from the
+        environment; a different one would have to go on its command line."""
         if not self.cfg.enabled:
             raise ValueError("rollouts are not enabled ([rollout] in the config)")
         if self.running:
@@ -190,6 +198,8 @@ class Rollout:
         if upgrade is None and not allow_non_upgrade:
             raise ValueError("can't tell from the version identifiers whether this is an upgrade; "
                              "confirm to install anyway")
+        if relay and not re.fullmatch(r"[0-9a-f]{64}", relay[1] or ""):
+            raise ValueError(f"the relay {relay[0]}'s full public key is not known yet (poll it first)")
         mota = os.path.abspath(update["mota"])
         target_hash = mota.rsplit("_to_", 1)[-1].removesuffix(".mota")
         stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -204,6 +214,7 @@ class Rollout:
             "--source-cli-tcp", f"{host}:5002", "--source-shares-controller",
             "--meshcli", self.cfg.meshcli, "--motatool", self.cfg.motatool,
             "--work-dir", work,
+            *(["--relay", relay[1]] if relay else []),
             "--temp-radio", f"{temp_radio},{minutes}",
             "--expected-installed-body-hash", target_hash,
             "--allow-non-upgrade", "--yes",
@@ -218,6 +229,7 @@ class Rollout:
             "to_tag": update.get("latest_tag"), "delta_bytes": update.get("delta_bytes"),
             "temp_radio": f"{temp_radio},{minutes}", "work_dir": work,
             "upgrade": upgrade, "last_output": None, "waiting_until": None,
+            "relay": relay[0] if relay else None,
             "ota_link": f"USB {self.cfg.usb_port} + WiFi {host}" if self.cfg.connection == "usb" else f"WiFi {host}",
         }
         log.warning("rollout: %s %s -> %s (%s) on %s", node, update.get("base_hash"), target_hash,

@@ -443,6 +443,8 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
           <span class="hint">frequency,bw,sf,cr. A higher SF (7–10) is slower but reaches weaker links.</span></label>
         <label class="f">Window (minutes) <input type="number" name="temp_radio_minutes" min="20" max="720" required>
           <span class="hint">20–720. Longer for slow channels or weak links.</span></label>
+        <label class="f">Relay <select name="relay"></select>
+          <span class="hint">A repeater that hears both well forwards the transfer; it also leaves the normal mesh for the window. Same admin password required.</span></label>
       </div>
       <p class="small muted" style="margin:14px 0 0">The node, and the OTA radio, move to this channel for up to
         the window above. A 3-minute rehearsal runs first; if the link doesn't hold, the updater
@@ -641,7 +643,7 @@ const RO_PILLS = {starting: ["info", "Starting"], running: ["info", "Running"], 
 let roSeq = 0, roStarted = null, roTimer = null;
 const roHiddenKey = "rolloutHidden";
 function roHidden() { try { return localStorage.getItem(roHiddenKey); } catch { return null; } }
-function isUpdating(name) { const ro = status?.rollout || {}; return RO_BUSY.includes(ro.status) && ro.node === name; }
+function isUpdating(name) { const ro = status?.rollout || {}; return RO_BUSY.includes(ro.status) && (ro.node === name || ro.relay === name); }
 
 function renderRollout() {
   const ro = status.rollout || {}, card = $("#rolloutCard");
@@ -670,6 +672,7 @@ function renderRollout() {
     ["To", `${esc(ro.to_version || "?")} <span class="muted">(${esc(ro.to_tag || "")}) ${esc(ro.to_hash || "")}</span>${kb}`],
     ["OTA channel", esc(ro.temp_radio || "")],
     ...(ro.ota_link ? [["OTA radio", esc(ro.ota_link)]] : []),
+    ...(ro.relay ? [["Relay", `${esc(ro.relay)} <span class="muted">(also on the OTA channel)</span>`]] : []),
     ["Run folder", `<code>${esc(ro.work_dir || "")}</code>`],
   ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
   if (busy && !roTimer) roTimer = setInterval(pollRollout, 2000);
@@ -752,6 +755,9 @@ function openInstall(name) {
   ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
   instForm.temp_radio.value = ro.default_temp_radio || "";
   instForm.temp_radio_minutes.value = ro.temp_radio_minutes || "";
+  instForm.relay.innerHTML = `<option value="">None (direct from the OTA radio)</option>` +
+    status.nodes.filter(n => n.type === "repeater" && n.enabled && n.name !== name)
+      .map(n => `<option value="${esc(n.name)}">${esc(n.name)}</option>`).join("");
   $("#instAllowWrap").classList.toggle("hidden", r.upgrade !== null);
   instForm.allow_non_upgrade.checked = false;
   $("#instMsg").textContent = "";
@@ -764,6 +770,7 @@ instForm.addEventListener("submit", async e => {
   try {
     await api(`/api/nodes/${encodeURIComponent(installing)}/install`, {method: "POST",
       body: {temp_radio: instForm.temp_radio.value, temp_radio_minutes: num(instForm.temp_radio_minutes.value),
+             relay: instForm.relay.value,
              allow_non_upgrade: instForm.allow_non_upgrade.checked}});
     instDlg.close();
     try { localStorage.removeItem(roHiddenKey); } catch {}

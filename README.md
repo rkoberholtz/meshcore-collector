@@ -278,7 +278,12 @@ whole run. You need:
 
 The dialog shows what will be installed and lets you change the temporary channel
 (`frequency,bw,sf,cr`; a higher SF is slower but reaches weaker links) and the window
-(20–720 minutes; it must cover the whole transfer). The defaults, the OTA radio host and
+(20–720 minutes; it must cover the whole transfer). For a node the OTA radio only just
+reaches, pick a **Relay**: another repeater that hears both well. The updater moves it to
+the OTA channel too and forwards through it (`--relay`), so it is also off the normal mesh
+and not polled for the run. It must share the target's admin password, which reaches the
+updater through the environment rather than its command line. The OTA radio's saved
+route to the target must go through the relay (meshcli `change_path <target> <relay hash>`). The defaults, the OTA radio host and
 the release checks are on the **OTA updates** tab; the program and folder paths are shown
 there but can only be changed in the config file, so the web password alone can't change
 what the collector runs. The updater

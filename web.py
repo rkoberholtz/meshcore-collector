@@ -328,7 +328,8 @@ class Api:
             minutes = body.get("temp_radio_minutes")
             self.col.start_rollout(request.match_info["name"], str(body.get("temp_radio", "")),
                                    bool(body.get("allow_non_upgrade", False)),
-                                   None if minutes in (None, "") else int(minutes))
+                                   None if minutes in (None, "") else int(minutes),
+                                   str(body.get("relay", "") or ""))
         except ValueError as e:
             raise web.HTTPBadRequest(text=str(e)) from None
         except RuntimeError as e:
