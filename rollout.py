@@ -160,7 +160,8 @@ class Rollout:
         if upgrade is None and not allow_non_upgrade:
             raise ValueError("can't tell from the version identifiers whether this is an upgrade; "
                              "confirm to install anyway")
-        target_hash = update["mota"].rsplit("_to_", 1)[-1].removesuffix(".mota")
+        mota = os.path.abspath(update["mota"])
+        target_hash = mota.rsplit("_to_", 1)[-1].removesuffix(".mota")
         stamp = time.strftime("%Y%m%d-%H%M%S")
         work = os.path.join(self.cfg.work_dir, f"{stamp}-{re.sub(r'[^A-Za-z0-9]+', '-', node).strip('-')}")
         host = self.cfg.ota_radio
@@ -173,7 +174,7 @@ class Rollout:
             "--temp-radio", f"{temp_radio},{self.cfg.temp_radio_minutes}",
             "--expected-installed-body-hash", target_hash,
             "--allow-non-upgrade", "--yes",
-            update["mota"], pubkey,
+            mota, pubkey,
         ]
         self.lines.clear()
         self.state = {
