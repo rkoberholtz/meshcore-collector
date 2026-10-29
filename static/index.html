@@ -133,6 +133,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
     <button data-tab="companion">Companion radio</button>
     <button data-tab="influx">InfluxDB</button>
     <button data-tab="poll">Polling defaults</button>
+    <button data-tab="ota">OTA updates</button>
     <button data-tab="logs">Logs</button>
     <button data-tab="account">Account</button>
   </nav>
@@ -305,6 +306,45 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
     </div>
   </section>
 
+  <!-- OTA updates -->
+  <section data-panel="ota" class="hidden">
+    <div class="card">
+      <h2>Release checks</h2>
+      <p class="muted small" style="margin-top:-6px">Firmware releases from Gitea (CI builds). The collector builds a delta
+        for each node from its running image. No airtime.</p>
+      <form id="updForm">
+        <label class="cb"><input type="checkbox" name="enabled"> Check for new releases</label>
+        <div class="grid" style="margin-top:12px">
+          <label class="f">Gitea URL <input type="url" name="gitea_url" placeholder="https://gitea.example.com"></label>
+          <label class="f">Repository <input type="text" name="repo" placeholder="owner/name" pattern="[^\/\s]+\/[^\/\s]+"></label>
+          <label class="f">Token <input type="password" name="token" autocomplete="off"><span class="hint">Only for a private repository</span></label>
+          <label class="f">Check every (hours) <input type="number" name="interval_hours" min="1" placeholder="6"></label>
+        </div>
+        <div class="formfoot"><button class="btn primary" type="submit">Save</button><span class="msg" id="updMsg"></span></div>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Installing</h2>
+      <p class="muted small" style="margin-top:-6px">Defaults for the Install button. The node and the OTA radio move to
+        the temporary channel for the window; each install can override both.</p>
+      <form id="rollForm">
+        <label class="cb"><input type="checkbox" name="enabled"> Allow installs from the web UI</label>
+        <div class="grid" style="margin-top:12px">
+          <label class="f">OTA radio host <input type="text" name="ota_radio" placeholder="10.3.0.152"><span class="hint">Full Companion on WiFi: ports 5000 control, 5001 seeder, 5002 CLI. Not the collector's own companion.</span></label>
+          <label class="f">Temporary OTA channel <input type="text" name="temp_radio" placeholder="909.5,500,5,5" pattern="\d+(\.\d+)?,\d+(\.\d+)?,\d+,\d+"><span class="hint">frequency,bw,sf,cr. Higher SF is slower but reaches weaker links.</span></label>
+          <label class="f">Window (minutes) <input type="number" name="temp_radio_minutes" min="20" max="720" placeholder="150"><span class="hint">20–720. Must cover the whole transfer; the node is off the normal mesh meanwhile.</span></label>
+        </div>
+        <div class="formfoot"><button class="btn primary" type="submit">Save</button><span class="msg" id="rollMsg"></span></div>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Programs and folders</h2>
+      <p class="muted small" style="margin-top:-6px">Set in the config file only (<code>[rollout]</code> and <code>[updates]</code>),
+        so the web password alone can't change what the collector runs.</p>
+      <dl class="kv" id="otaPaths"></dl>
+    </div>
+  </section>
+
   <!-- Logs -->
   <section data-panel="logs" class="hidden">
     <div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Recent log</h2><span class="spacer"></span><span class="muted small">newest at the bottom · refreshes every 5 s</span></div>
@@ -388,9 +428,11 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <div class="grid" style="margin-top:16px">
         <label class="f">Temporary OTA channel <input type="text" name="temp_radio" pattern="\d+(\.\d+)?,\d+(\.\d+)?,\d+,\d+" required>
           <span class="hint">frequency,bw,sf,cr. A higher SF (7–10) is slower but reaches weaker links.</span></label>
+        <label class="f">Window (minutes) <input type="number" name="temp_radio_minutes" min="20" max="720" required>
+          <span class="hint">20–720. Longer for slow channels or weak links.</span></label>
       </div>
       <p class="small muted" style="margin:14px 0 0">The node, and the OTA radio, move to this channel for up to
-        <span id="instMinutes"></span> minutes. A 3-minute rehearsal runs first; if the link doesn't hold, the updater
+        the window above. A 3-minute rehearsal runs first; if the link doesn't hold, the updater
         puts everything back and stops before transferring. The node isn't polled while this runs.</p>
       <label class="cb hidden" id="instAllowWrap" style="margin-top:12px"><input type="checkbox" name="allow_non_upgrade">
         Install anyway: the version identifiers can't show this is newer (both builds predate the -hz.U.L scheme)</label>
@@ -681,7 +723,7 @@ function openInstall(name) {
     ["Hops", r.ota?.hops ?? "?"],
   ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
   instForm.temp_radio.value = ro.default_temp_radio || "";
-  $("#instMinutes").textContent = ro.temp_radio_minutes || "";
+  instForm.temp_radio_minutes.value = ro.temp_radio_minutes || "";
   $("#instAllowWrap").classList.toggle("hidden", r.upgrade !== null);
   instForm.allow_non_upgrade.checked = false;
   $("#instMsg").textContent = "";
@@ -693,7 +735,8 @@ instForm.addEventListener("submit", async e => {
   btn.disabled = true;
   try {
     await api(`/api/nodes/${encodeURIComponent(installing)}/install`, {method: "POST",
-      body: {temp_radio: instForm.temp_radio.value, allow_non_upgrade: instForm.allow_non_upgrade.checked}});
+      body: {temp_radio: instForm.temp_radio.value, temp_radio_minutes: num(instForm.temp_radio_minutes.value),
+             allow_non_upgrade: instForm.allow_non_upgrade.checked}});
     instDlg.close();
     try { localStorage.removeItem(roHiddenKey); } catch {}
     $("#roLogWrap").open = true;
@@ -756,6 +799,16 @@ function fillForms() {
   ["interval_seconds", "retries", "timeout_seconds", "low_battery_mv", "recover_battery_mv", "low_battery_interval_seconds", "local_stats_interval_seconds", "location_interval_seconds"].forEach(k => pf[k].value = p[k] ?? "");
   const skip = p.low_battery_skip ?? ["neighbours"];
   KINDS.forEach(k => pf["skip_" + k].checked = skip.includes(k));
+  // OTA updates
+  const up = config.updates || {}, uf = $("#updForm");
+  uf.enabled.checked = !!up.enabled; ["gitea_url", "repo", "interval_hours"].forEach(k => uf[k].value = up[k] ?? "");
+  setSecret(uf.token, up.token);
+  const rl = config.rollout || {}, rf = $("#rollForm");
+  rf.enabled.checked = !!rl.enabled; ["ota_radio", "temp_radio", "temp_radio_minutes"].forEach(k => rf[k].value = rl[k] ?? "");
+  const op = config.ota_paths || {};
+  $("#otaPaths").innerHTML = [["Runner", op.runner], ["Python", op.python], ["meshcli", op.meshcli], ["motatool", op.motatool],
+    ["Run folder", op.work_dir], ["Release cache", op.cache_dir], ["Archive folders", (op.archive_dirs || []).join(", ") || "none"]]
+    .map(([k, v]) => `<dt>${k}</dt><dd><code>${esc(v || "")}</code></dd>`).join("");
 }
 function setSecret(input, v) { input.value = ""; input.dataset.secret = v === SECRET ? "1" : ""; input.placeholder = v === SECRET ? "•••••• (unchanged)" : ""; }
 const secretVal = input => input.value === "" && input.dataset.secret ? SECRET : input.value;
@@ -801,6 +854,21 @@ $("#influxTestBtn").onclick = async () => {
   catch (err) { setMsg(m, err.message, false); }
 };
 
+$("#updForm").addEventListener("submit", async e => {
+  e.preventDefault(); const f = e.target;
+  const body = {enabled: f.enabled.checked, gitea_url: f.gitea_url.value, repo: f.repo.value,
+                token: secretVal(f.token), interval_hours: num(f.interval_hours.value)};
+  try { await api("/api/config/updates", {method: "PUT", body}); await loadConfig(); setMsg($("#updMsg"), "Saved", true); refresh(); }
+  catch (err) { setMsg($("#updMsg"), err.message, false); }
+});
+$("#rollForm").addEventListener("submit", async e => {
+  e.preventDefault(); const f = e.target;
+  const body = {enabled: f.enabled.checked, ota_radio: f.ota_radio.value, temp_radio: f.temp_radio.value,
+                temp_radio_minutes: num(f.temp_radio_minutes.value)};
+  try { await api("/api/config/rollout", {method: "PUT", body}); await loadConfig();
+        setMsg($("#rollMsg"), RO_BUSY.includes(status?.rollout?.status) ? "Saved; the running update keeps its settings" : "Saved", true); refresh(); }
+  catch (err) { setMsg($("#rollMsg"), err.message, false); }
+});
 $("#pollForm").addEventListener("submit", async e => {
   e.preventDefault(); const f = e.target;
   const body = {};

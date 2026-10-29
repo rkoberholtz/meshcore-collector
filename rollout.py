@@ -39,6 +39,8 @@ INSTALLED = "Installed; waiting for the node to reboot and verify"
 # A radio restore the node never answered: the runner sleeps until any queued copy of it
 # can no longer be sent (remote_cli_mutation_drain_seconds in lora_ota.py), and holds a
 # cancel until then, so a late restore can't knock the next update off its channel.
+# The runner's own minimum; the cap keeps the node's RX watchdog suppression (< 12 h) in force.
+WINDOW_MINUTES = (20, 720)
 RESTORE_UNANSWERED = re.compile(r"^\[preflight\] \S+ recovery reply unavailable")
 # Runner tag -> phase shown in the UI. Phases only move forward: preflight-style tags
 # (source, controller, rxps) also appear while restoring, after the transfer.
@@ -122,8 +124,8 @@ class RolloutCfg:
             raise ValueError("[rollout]: ota_radio (the OTA Full Companion's host) is required when enabled")
         if not TEMP_RADIO.match(cfg.temp_radio):
             raise ValueError("[rollout]: temp_radio must be frequency,bw,sf,cr (e.g. 909.5,500,5,5)")
-        if cfg.temp_radio_minutes < 20:
-            raise ValueError("[rollout]: temp_radio_minutes must be >= 20")
+        if not WINDOW_MINUTES[0] <= cfg.temp_radio_minutes <= WINDOW_MINUTES[1]:
+            raise ValueError("[rollout]: temp_radio_minutes must be %d-%d" % WINDOW_MINUTES)
         return cfg
 
 
@@ -158,7 +160,8 @@ class Rollout:
         self.lines.append((self._seq, time.time(), text))
 
     def start(self, node: str, pubkey: str, password: str, update: dict, running_fw: str,
-              temp_radio: str = "", allow_non_upgrade: bool = False) -> None:
+              temp_radio: str = "", allow_non_upgrade: bool = False,
+              temp_minutes: Optional[int] = None) -> None:
         if not self.cfg.enabled:
             raise ValueError("rollouts are not enabled ([rollout] in the config)")
         if self.running:
@@ -172,6 +175,9 @@ class Rollout:
         temp_radio = temp_radio.strip() or self.cfg.temp_radio
         if not TEMP_RADIO.match(temp_radio):
             raise ValueError("temp radio must be frequency,bw,sf,cr (e.g. 909.5,500,5,5)")
+        minutes = self.cfg.temp_radio_minutes if temp_minutes is None else temp_minutes
+        if not WINDOW_MINUTES[0] <= minutes <= WINDOW_MINUTES[1]:
+            raise ValueError("the OTA window must be %d-%d minutes" % WINDOW_MINUTES)
         upgrade = is_upgrade(running_fw, update.get("latest_version", ""))
         if upgrade is False:
             raise ValueError(f"{update.get('latest_version')} is not newer than {running_fw}")
@@ -189,7 +195,7 @@ class Rollout:
             "--source-cli-tcp", f"{host}:5002", "--source-shares-controller",
             "--meshcli", self.cfg.meshcli, "--motatool", self.cfg.motatool,
             "--work-dir", work,
-            "--temp-radio", f"{temp_radio},{self.cfg.temp_radio_minutes}",
+            "--temp-radio", f"{temp_radio},{minutes}",
             "--expected-installed-body-hash", target_hash,
             "--allow-non-upgrade", "--yes",
             mota, pubkey,
@@ -201,7 +207,7 @@ class Rollout:
             "from_hash": update.get("base_hash"), "to_hash": target_hash,
             "from_version": running_fw, "to_version": update.get("latest_version"),
             "to_tag": update.get("latest_tag"), "delta_bytes": update.get("delta_bytes"),
-            "temp_radio": f"{temp_radio},{self.cfg.temp_radio_minutes}", "work_dir": work,
+            "temp_radio": f"{temp_radio},{minutes}", "work_dir": work,
             "upgrade": upgrade, "last_output": None, "waiting_until": None,
         }
         log.warning("rollout: %s %s -> %s (%s) on %s", node, update.get("base_hash"), target_hash,

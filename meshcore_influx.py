@@ -1135,7 +1135,8 @@ class Collector:
         self.wake.set()
 
     # ---- LoRa OTA rollouts (rollout.py; through the OTA radio, not our companion) ----
-    def start_rollout(self, name: str, temp_radio: str = "", allow_non_upgrade: bool = False) -> None:
+    def start_rollout(self, name: str, temp_radio: str = "", allow_non_upgrade: bool = False,
+                      temp_minutes: Optional[int] = None) -> None:
         """Raises ValueError/RuntimeError with a user-readable message."""
         rpt = next((r for r in self.cfg.nodes if r.name == name), None)
         if rpt is None or rpt.kind != "repeater":
@@ -1145,7 +1146,7 @@ class Collector:
         contact = find_contact(self.mc, rpt) if self.mc else None
         st = self.states[name]
         self.rollout.start(name, (contact or {}).get("public_key", ""), rpt.password, st.update,
-                           st.firmware, temp_radio, allow_non_upgrade)
+                           st.firmware, temp_radio, allow_non_upgrade, temp_minutes)
         self.wake.set()
 
     def _rollout_done(self, name: str, ok: bool) -> None:

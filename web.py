@@ -44,6 +44,10 @@ COMPANION_KEYS = {"name": str, "pubkey_prefix": str, "enabled": bool, "location"
                   "low_battery_interval_seconds": int}
 NODE_SCHEMAS = {"repeater": REPEATER_KEYS, "companion": COMPANION_KEYS}
 ADVERT_KEYS = {"interval_hours": int, "flood": bool}
+# OTA settings the UI may change. Paths to programs and folders stay file-only: a web
+# password must not be enough to make the collector run something else.
+UPDATES_KEYS = {"enabled": bool, "gitea_url": str, "repo": str, "token": str, "interval_hours": int}
+ROLLOUT_KEYS = {"enabled": bool, "ota_radio": str, "temp_radio": str, "temp_radio_minutes": int}
 SECRET_KEYS = {"token", "password", "pin"}
 
 
@@ -200,7 +204,7 @@ class Api:
         })
 
     async def get_config(self, request: web.Request) -> web.Response:
-        raw = self.col.raw
+        raw, c = self.col.raw, self.col.cfg
         poll = {k: v for k, v in raw.get("poll", {}).items() if k in POLL_KEYS}
         return web.json_response({
             "connection": self._mask(raw.get("connection", {})),
@@ -208,6 +212,12 @@ class Api:
             "poll": poll,
             "nodes": [{**self._mask(r), "type": kind} for kind in NODE_SCHEMAS for r in raw.get(kind, [])],
             "advert": raw.get("advert", {}),
+            "updates": self._mask(raw.get("updates", {})),
+            "rollout": raw.get("rollout", {}),
+            # what the file-only settings resolve to, for display
+            "ota_paths": {"runner": c.rollout.runner, "python": c.rollout.python, "meshcli": c.rollout.meshcli,
+                          "motatool": c.rollout.motatool, "work_dir": c.rollout.work_dir,
+                          "cache_dir": c.updates.cache_dir, "archive_dirs": list(c.updates.archive_dirs)},
             "web": {k: v for k, v in raw.get("web", {}).items() if k != "password_hash"},
         })
 
@@ -242,7 +252,7 @@ class Api:
     async def put_section(self, request: web.Request) -> web.Response:
         section = request.match_info["section"]
         schema = {"connection": CONNECTION_KEYS, "influxdb": INFLUX_KEYS, "poll": POLL_KEYS,
-                  "advert": ADVERT_KEYS}.get(section)
+                  "advert": ADVERT_KEYS, "updates": UPDATES_KEYS, "rollout": ROLLOUT_KEYS}.get(section)
         if schema is None:
             raise web.HTTPNotFound()
         body = await self._json(request)
@@ -312,8 +322,10 @@ class Api:
     async def install(self, request: web.Request) -> web.Response:
         body = await self._json(request)
         try:
+            minutes = body.get("temp_radio_minutes")
             self.col.start_rollout(request.match_info["name"], str(body.get("temp_radio", "")),
-                                   bool(body.get("allow_non_upgrade", False)))
+                                   bool(body.get("allow_non_upgrade", False)),
+                                   None if minutes in (None, "") else int(minutes))
         except ValueError as e:
             raise web.HTTPBadRequest(text=str(e)) from None
         except RuntimeError as e:
