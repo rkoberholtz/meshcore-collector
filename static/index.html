@@ -88,6 +88,13 @@ dialog .body { padding: 16px 18px; overflow: auto; }
 .uri { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; max-height: 5.6em; overflow: auto; }
 ol.steps { margin: 8px 0 0; padding-left: 20px; } ol.steps li { margin: 3px 0; }
 @media (max-width: 760px) { .share { grid-template-columns: 1fr; } .share .qr { max-width: 240px; } }
+.bar-track { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.bar-fill { height: 100%; background: var(--info); border-radius: 999px; transition: width .4s; }
+.bar-fill.ok { background: var(--ok); } .bar-fill.bad { background: var(--bad); } .bar-fill.warn { background: var(--warn); }
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; font-size: 13px; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; overflow-wrap: anywhere; }
+#rolloutLog { max-height: 320px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-top: 12px; }
+#rolloutLog .e { color: var(--bad); } #rolloutLog .c { color: var(--info); }
 code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius: 4px; }
 @media (max-width: 760px) {
   .rtable thead { display: none; }
@@ -135,6 +142,21 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
   <!-- Repeaters -->
   <section data-panel="repeaters">
     <div class="stats" id="summary"></div>
+    <div class="card hidden" id="rolloutCard">
+      <div class="row" style="margin-bottom:10px">
+        <h2 style="margin:0" id="roTitle">Firmware update</h2><span id="roPill" class="pill off"></span>
+        <span class="spacer"></span>
+        <span class="muted small" id="roElapsed"></span>
+        <button class="btn sm danger hidden" id="roCancel">Cancel</button>
+        <button class="btn sm hidden" id="roHide">Hide</button>
+      </div>
+      <div class="row small" style="margin-bottom:6px"><b id="roPhase"></b><span class="spacer"></span><span class="muted" id="roBlocks"></span></div>
+      <div class="bar-track"><div class="bar-fill" id="roBar" style="width:0"></div></div>
+      <div class="err" id="roError"></div>
+      <dl class="kv" id="roInfo" style="margin:12px 0 0"></dl>
+      <details id="roLogWrap" style="margin-top:10px"><summary class="small muted">Updater output</summary>
+        <div class="logs" id="rolloutLog"></div></details>
+    </div>
     <div class="card">
       <div class="row" style="margin-bottom:8px">
         <h2 style="margin:0">Nodes</h2><span class="spacer"></span>
@@ -357,6 +379,28 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
   </div>
 </dialog>
 
+<dialog id="instDlg">
+  <div class="head"><span id="instTitle">Install update</span><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
+  <div class="body">
+    <form id="instForm">
+      <dl class="kv" id="instInfo"></dl>
+      <div class="grid" style="margin-top:16px">
+        <label class="f">Temporary OTA channel <input type="text" name="temp_radio" pattern="\d+(\.\d+)?,\d+(\.\d+)?,\d+,\d+" required>
+          <span class="hint">frequency,bw,sf,cr. A higher SF (7–10) is slower but reaches weaker links.</span></label>
+      </div>
+      <p class="small muted" style="margin:14px 0 0">The node, and the OTA radio, move to this channel for up to
+        <span id="instMinutes"></span> minutes. A 3-minute rehearsal runs first; if the link doesn't hold, the updater
+        puts everything back and stops before transferring. The node isn't polled while this runs.</p>
+      <label class="cb hidden" id="instAllowWrap" style="margin-top:12px"><input type="checkbox" name="allow_non_upgrade">
+        Install anyway: the version identifiers can't show this is newer (both builds predate the -hz.U.L scheme)</label>
+      <div class="formfoot">
+        <button class="btn primary" type="submit">Start update</button>
+        <span class="msg bad" id="instMsg"></span>
+      </div>
+    </form>
+  </div>
+</dialog>
+
 <script>
 "use strict";
 const $ = (s, el = document) => el.querySelector(s);
@@ -423,7 +467,7 @@ async function refresh() {
   if ($("#app").classList.contains("hidden")) return;
   try {
     status = await api("/api/status");
-    renderHeader(); renderRepeaters(); renderInfluxStats(); renderLocal(); renderAdvert();
+    renderHeader(); renderRepeaters(); renderRollout(); renderInfluxStats(); renderLocal(); renderAdvert();
     const t = activeTab();
     if (t === "companion") await loadContacts();
     if (t === "logs") await loadLogs();
@@ -463,7 +507,11 @@ function updateLine(r) {
   const kb = u.delta_bytes ? ` · delta ${(u.delta_bytes / 1024).toFixed(0)} KB` : "";
   const to = u.status !== "up_to_date" && u.latest_version ? ` → ${esc(u.latest_version)} <span class="muted">(${esc(u.latest_tag)})</span>` : "";
   const msg = u.message ? `<div class="muted small">${esc(u.message)}</div>` : "";
-  return `<div class="small"><span class="pill ${cls}">${label}</span>${to}${kb}</div>${msg}`;
+  const ro = status.rollout || {};
+  const busy = ["starting", "running", "cancelling"].includes(ro.status);
+  const inst = u.status === "ready" && ro.enabled && r.type === "repeater" && r.upgrade !== false
+    ? ` <button class="btn sm primary" data-act="install" data-name="${esc(r.name)}" ${busy ? "disabled" : ""}>Install</button>` : "";
+  return `<div class="small"><span class="pill ${cls}">${label}</span>${to}${kb}${inst}</div>${msg}`;
 }
 
 function renderRepeaters() {
@@ -497,7 +545,7 @@ function renderRepeaters() {
       <td data-l="Last success" class="num"><div class="c">${ago(r.last_success, now)}</div></td>
       <td data-l="Next poll" class="num"><div class="c">${next}<div class="muted small">every ${dur(r.interval)}</div></div></td>
       <td class="act"><div class="actions">
-        <button class="btn sm" data-act="poll" data-name="${esc(r.name)}" ${!r.enabled || r.polling || r.queued ? "disabled" : ""}>Poll now</button>
+        <button class="btn sm" data-act="poll" data-name="${esc(r.name)}" ${!r.enabled || r.polling || r.queued || isUpdating(r.name) ? "disabled" : ""}>Poll now</button>
         <button class="btn sm" data-act="edit" data-name="${esc(r.name)}">Edit</button>
       </div></td></tr>`;
   }).join("");
@@ -512,7 +560,126 @@ $("#summary").addEventListener("click", async e => {
 $("#repRows").addEventListener("click", async e => {
   const b = e.target.closest("button[data-act]"); if (!b) return;
   if (b.dataset.act === "edit") openRepeater(b.dataset.name);
+  if (b.dataset.act === "install") openInstall(b.dataset.name);
   if (b.dataset.act === "poll") { b.disabled = true; await api(`/api/nodes/${encodeURIComponent(b.dataset.name)}/poll`, {method: "POST", body: {}}); refresh(); }
+});
+
+// ------------------------------------------------------------- firmware rollout
+const RO_BUSY = ["starting", "running", "cancelling"];
+const RO_PILLS = {starting: ["info", "Starting"], running: ["info", "Running"], cancelling: ["warn", "Cancelling"],
+                  succeeded: ["ok", "Installed"], failed: ["bad", "Failed"], cancelled: ["warn", "Cancelled"]};
+let roSeq = 0, roStarted = null, roTimer = null;
+const roHiddenKey = "rolloutHidden";
+function roHidden() { try { return localStorage.getItem(roHiddenKey); } catch { return null; } }
+function isUpdating(name) { const ro = status?.rollout || {}; return RO_BUSY.includes(ro.status) && ro.node === name; }
+
+function renderRollout() {
+  const ro = status.rollout || {}, card = $("#rolloutCard");
+  const busy = RO_BUSY.includes(ro.status);
+  if (!ro.enabled && !busy || !ro.node || (!busy && roHidden() === String(ro.started))) { card.classList.add("hidden"); return; }
+  card.classList.remove("hidden");
+  if (ro.started !== roStarted) { roStarted = ro.started; roSeq = 0; $("#rolloutLog").innerHTML = ""; }
+  const [cls, label] = RO_PILLS[ro.status] || ["off", ro.status];
+  $("#roTitle").textContent = `Firmware update: ${ro.node}`;
+  $("#roPill").className = "pill " + cls; $("#roPill").textContent = label;
+  $("#roPhase").textContent = ro.phase || "";
+  const p = ro.progress;
+  const pct = ro.status === "succeeded" ? 100 : p && p.total ? Math.round(100 * p.seen / p.total) : 0;
+  $("#roBlocks").textContent = p && p.total ? `${p.seen} / ${p.total} blocks` : "";
+  const bar = $("#roBar");
+  bar.style.width = (busy && !p ? 3 : pct) + "%";
+  bar.className = "bar-fill " + ({succeeded: "ok", failed: "bad", cancelled: "warn"}[ro.status] || "");
+  $("#roError").textContent = ro.status === "failed" || ro.status === "cancelled" ? (ro.error || "") : "";
+  const end = ro.finished || status.now;
+  $("#roElapsed").textContent = ro.started ? (busy ? "running " : "took ") + dur(Math.max(60, end - ro.started)) : "";
+  $("#roCancel").classList.toggle("hidden", !busy); $("#roCancel").disabled = ro.status === "cancelling";
+  $("#roHide").classList.toggle("hidden", busy);
+  const kb = ro.delta_bytes ? ` · ${(ro.delta_bytes / 1024).toFixed(0)} KB delta` : "";
+  $("#roInfo").innerHTML = [
+    ["From", `${esc(ro.from_version || "?")} <span class="muted">${esc(ro.from_hash || "")}</span>`],
+    ["To", `${esc(ro.to_version || "?")} <span class="muted">(${esc(ro.to_tag || "")}) ${esc(ro.to_hash || "")}</span>${kb}`],
+    ["OTA channel", esc(ro.temp_radio || "")],
+    ["Run folder", `<code>${esc(ro.work_dir || "")}</code>`],
+  ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+  if (busy && !roTimer) roTimer = setInterval(pollRollout, 2000);
+  if (!busy && roTimer) { clearInterval(roTimer); roTimer = null; }
+  pollRollout();
+}
+
+let roFetching = false;
+async function pollRollout() {
+  if (roFetching) return;
+  roFetching = true;
+  try {
+    const d = await api(`/api/rollout?since=${roSeq}`);
+    const box = $("#rolloutLog");
+    const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
+    for (const ln of d.lines) {
+      const div = document.createElement("div");
+      div.textContent = ln.text;
+      if (/^ERROR|failed|Interrupted/.test(ln.text)) div.className = "e";
+      else if (ln.text.startsWith("[collector]")) div.className = "c";
+      box.appendChild(div);
+      roSeq = ln.seq;
+    }
+    if (atEnd) box.scrollTop = box.scrollHeight;
+    if (status && d.state.started === status.rollout?.started && RO_BUSY.includes(d.state.status)) {
+      Object.assign(status.rollout, d.state);
+      renderRolloutQuick();
+    } else if (status && d.state.status !== status.rollout?.status) {
+      refresh();
+    }
+  } catch (err) { console.warn(err); }
+  finally { roFetching = false; }
+}
+// Between full refreshes: phase and progress only, without re-fetching the log.
+function renderRolloutQuick() {
+  const ro = status.rollout, p = ro.progress;
+  $("#roPhase").textContent = ro.phase || "";
+  $("#roBlocks").textContent = p && p.total ? `${p.seen} / ${p.total} blocks` : "";
+  $("#roBar").style.width = (p && p.total ? Math.round(100 * p.seen / p.total) : 3) + "%";
+}
+$("#roCancel").onclick = async () => {
+  if (!confirm("Cancel the update? The updater returns the node and the OTA radio to their normal channel first; a partial download stays resumable.")) return;
+  try { await api("/api/rollout/cancel", {method: "POST", body: {}}); } catch (err) { alert(err.message); }
+  refresh();
+};
+$("#roHide").onclick = () => { try { localStorage.setItem(roHiddenKey, String(status.rollout.started)); } catch {} renderRollout(); };
+
+const instDlg = $("#instDlg"), instForm = $("#instForm");
+let installing = null;
+instDlg.addEventListener("click", e => { if (e.target.closest("[data-close]")) instDlg.close(); });
+function openInstall(name) {
+  const r = status.nodes.find(n => n.name === name); if (!r) return;
+  const u = r.update || {}, ro = status.rollout || {};
+  installing = name;
+  $("#instTitle").textContent = `Install update on ${name}`;
+  $("#instInfo").innerHTML = [
+    ["Running", `${esc(r.result?.firmware || "?")} <span class="muted">${esc(u.base_hash || "")}</span>`],
+    ["Install", `${esc(u.latest_version || "?")} <span class="muted">(${esc(u.latest_tag || "")})</span>`],
+    ["Delta", u.delta_bytes ? `${(u.delta_bytes / 1024).toFixed(0)} KB, in place` : "?"],
+    ["Hops", r.ota?.hops ?? "?"],
+  ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+  instForm.temp_radio.value = ro.default_temp_radio || "";
+  $("#instMinutes").textContent = ro.temp_radio_minutes || "";
+  $("#instAllowWrap").classList.toggle("hidden", r.upgrade !== null);
+  instForm.allow_non_upgrade.checked = false;
+  $("#instMsg").textContent = "";
+  instDlg.showModal();
+}
+instForm.addEventListener("submit", async e => {
+  e.preventDefault();
+  const btn = instForm.querySelector("button[type=submit]");
+  btn.disabled = true;
+  try {
+    await api(`/api/nodes/${encodeURIComponent(installing)}/install`, {method: "POST",
+      body: {temp_radio: instForm.temp_radio.value, allow_non_upgrade: instForm.allow_non_upgrade.checked}});
+    instDlg.close();
+    try { localStorage.removeItem(roHiddenKey); } catch {}
+    $("#roLogWrap").open = true;
+    await refresh();
+  } catch (err) { $("#instMsg").textContent = err.message; }
+  finally { btn.disabled = false; }
 });
 
 function renderInfluxStats() {

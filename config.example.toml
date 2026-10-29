@@ -59,6 +59,20 @@ motatool = "motatool"           # path to the motatool binary
 # cache_dir = "updates"         # downloaded images and built deltas; default: next to state_file
 # archive_dirs = ["/home/me/MeshCore-firmware"]   # .hex images flashed before CI releases existed
 
+[rollout]
+# Install button for "Update ready" nodes: runs MeshCore's tools/lora_ota/lora_ota.py through a
+# separate OTA radio (ESP32 companion_radio_full on WiFi, ports 5000/5001/5002), never through
+# the [connection] companion. Needs the repeater's admin password. See the README.
+enabled = false
+ota_radio = "192.168.1.50"      # the OTA Full Companion's host
+# runner = "/opt/meshcore-ota/MeshCore/tools/lora_ota/lora_ota.py"
+# python = "/opt/meshcore-ota/.venv/bin/python"     # Python 3.10+ with meshcore-cli >= 1.6
+# meshcli = "/opt/meshcore-ota/.venv/bin/meshcli"
+# motatool = ""                 # default: [updates] motatool
+# work_dir = "/var/lib/meshcore-ota/runs"
+temp_radio = "909.5,500,5,5"    # default temporary OTA channel (frequency,bw,sf,cr); editable per run
+temp_radio_minutes = 150
+
 [web]
 listen = "0.0.0.0"              # "127.0.0.1" to only allow local access (e.g. behind a reverse proxy)
 port = 8080

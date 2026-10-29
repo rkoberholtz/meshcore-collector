@@ -44,6 +44,7 @@ from meshcore.packets import BinaryReqType
 from influxdb_client import Point, WritePrecision
 from influxdb_client.client.influxdb_client_async import InfluxDBClientAsync
 
+import rollout as ro
 import updates as upd
 
 log = logging.getLogger("meshcore_influx")
@@ -191,6 +192,7 @@ class Config:
     advert_flood: bool = True      # automatic adverts: flood (whole mesh) or zero-hop
     nodes: list[NodeCfg] = field(default_factory=list)
     updates: upd.UpdatesCfg = field(default_factory=upd.UpdatesCfg)
+    rollout: ro.RolloutCfg = field(default_factory=ro.RolloutCfg)
 
     @property
     def companion_configured(self) -> bool:
@@ -225,6 +227,7 @@ class Config:
             # Same range the repeater firmware enforces for its own flood adverts.
             raise ValueError("advert interval_hours: must be 0 (off) or 3-168")
         state_file = poll.get("state_file", "state.json")
+        updates = upd.UpdatesCfg.from_raw(raw.get("updates", {}), os.path.dirname(state_file) or ".")
         return cls(
             connection=conn,
             influx=dict(raw.get("influxdb", {})),
@@ -237,7 +240,8 @@ class Config:
             advert_hours=advert_hours,
             advert_flood=bool(adv.get("flood", True)),
             nodes=nodes,
-            updates=upd.UpdatesCfg.from_raw(raw.get("updates", {}), os.path.dirname(state_file) or "."),
+            updates=updates,
+            rollout=ro.RolloutCfg.from_raw(raw.get("rollout", {}), updates.motatool),
         )
 
 
@@ -248,7 +252,7 @@ def read_raw(path: str) -> dict:
 
 def write_raw(path: str, raw: dict) -> None:
     """Atomically rewrite the config (comments are not preserved), keeping it private."""
-    order = ["connection", "influxdb", "poll", "advert", "updates", "web"]
+    order = ["connection", "influxdb", "poll", "advert", "updates", "rollout", "web"]
     rest = {k: raw[k] for k in order if k in raw}
     rest.update({k: v for k, v in raw.items() if k not in order and k not in NODE_SECTIONS})
     text = "# Managed by the meshcore-influx web UI; hand edits are picked up automatically.\n\n"
@@ -1060,6 +1064,7 @@ class Collector:
         self._advert_last_auto = self._load_advert_time()
         self.updates = upd.Updates(self.cfg.updates)
         self._update_check_requested = False
+        self.rollout = ro.Rollout(self.cfg.rollout, self._rollout_done)
         self.polling: Optional[str] = None
         self.force: set[str] = set()
         self.wake = asyncio.Event()
@@ -1116,6 +1121,7 @@ class Collector:
         if cfg.updates != old.updates:
             self.updates = upd.Updates(cfg.updates)
             self._update_check_requested = cfg.updates.enabled
+        self.rollout.cfg = cfg.rollout      # a running rollout keeps the arguments it started with
         self._save_state()
         log.info("configuration updated")
         self.wake.set()
@@ -1127,6 +1133,28 @@ class Collector:
     def request_update_check(self) -> None:
         self._update_check_requested = True
         self.wake.set()
+
+    # ---- LoRa OTA rollouts (rollout.py; through the OTA radio, not our companion) ----
+    def start_rollout(self, name: str, temp_radio: str = "", allow_non_upgrade: bool = False) -> None:
+        """Raises ValueError/RuntimeError with a user-readable message."""
+        rpt = next((r for r in self.cfg.nodes if r.name == name), None)
+        if rpt is None or rpt.kind != "repeater":
+            raise ValueError(f"no repeater named {name!r}")
+        if self.polling == name:
+            raise RuntimeError(f"{name} is being polled; try again in a moment")
+        contact = find_contact(self.mc, rpt) if self.mc else None
+        st = self.states[name]
+        self.rollout.start(name, (contact or {}).get("public_key", ""), rpt.password, st.update,
+                           st.firmware, temp_radio, allow_non_upgrade)
+        self.wake.set()
+
+    def _rollout_done(self, name: str, ok: bool) -> None:
+        """Re-poll right away either way: on success `ota self` confirms the new image,
+        on failure it shows what the node is running now."""
+        if st := self.states.get(name):
+            st.firmware_checked = 0.0
+            st.ota_checked = 0.0
+        self.request_poll(name)
 
     # ---- firmware updates (no airtime: release index + local delta builds) ----
     async def check_updates(self) -> None:
@@ -1345,8 +1373,9 @@ class Collector:
         await self._write(pts)
 
     def due(self, now: float, force_all: bool = False) -> list[NodeCfg]:
+        # The node being updated is on the temporary OTA channel: polling it only fails.
         return [r for r in self.cfg.nodes
-                if r.enabled and (force_all or r.name in self.force
+                if r.enabled and r.name != self.rollout.node and (force_all or r.name in self.force
                                   or self.states[r.name].next_due(r) <= now)]
 
     async def poll_due(self, force_all: bool = False) -> bool:

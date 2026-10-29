@@ -20,6 +20,7 @@ from pathlib import Path
 from aiohttp import web
 
 import meshcore_influx as mi
+import rollout as ro
 
 log = logging.getLogger("meshcore_influx.web")
 
@@ -177,6 +178,8 @@ class Api:
                 "result": st.last_result,
                 "ota": st.ota,
                 "update": {k: v for k, v in st.update.items() if k not in ("key", "mota")},
+                "upgrade": (ro.is_upgrade(st.firmware, st.update.get("latest_version", ""))
+                            if st.update.get("status") == "ready" else None),
             })
         return web.json_response({
             "now": now,
@@ -190,6 +193,9 @@ class Api:
                        "next_auto": col.advert_next_due()},
             "updates": {**col.updates.status, "enabled": col.cfg.updates.enabled,
                         "repo": col.cfg.updates.repo, "next_check": col.updates.next_due()},
+            "rollout": {**col.rollout.state, "enabled": col.cfg.rollout.enabled,
+                        "default_temp_radio": col.cfg.rollout.temp_radio,
+                        "temp_radio_minutes": col.cfg.rollout.temp_radio_minutes},
             "dry_run": col.dry_run,
         })
 
@@ -303,6 +309,34 @@ class Api:
         self.col.request_update_check()
         return web.json_response({"ok": True, "queued": True})
 
+    async def install(self, request: web.Request) -> web.Response:
+        body = await self._json(request)
+        try:
+            self.col.start_rollout(request.match_info["name"], str(body.get("temp_radio", "")),
+                                   bool(body.get("allow_non_upgrade", False)))
+        except ValueError as e:
+            raise web.HTTPBadRequest(text=str(e)) from None
+        except RuntimeError as e:
+            raise web.HTTPConflict(text=str(e)) from None
+        return web.json_response({"ok": True})
+
+    async def rollout_status(self, request: web.Request) -> web.Response:
+        try:
+            since = int(request.query.get("since", 0))
+        except ValueError:
+            raise web.HTTPBadRequest(text="since must be a number") from None
+        r = self.col.rollout
+        return web.json_response({"state": r.state,
+                                  "lines": [{"seq": n, "ts": ts, "text": t} for n, ts, t in r.lines_since(since)]})
+
+    async def rollout_cancel(self, request: web.Request) -> web.Response:
+        await self._json(request)
+        try:
+            self.col.rollout.cancel()
+        except RuntimeError as e:
+            raise web.HTTPConflict(text=str(e)) from None
+        return web.json_response({"ok": True})
+
     async def poll_local(self, request: web.Request) -> web.Response:
         self.col._local_last = 0.0
         self.col.wake.set()
@@ -383,6 +417,9 @@ def build_app(col: "mi.Collector", logbuf: "mi.LogBuffer") -> web.Application:
     app.router.add_delete("/api/nodes/{name}", api.delete_node)
     app.router.add_post("/api/nodes/{name}/poll", api.poll_now)
     app.router.add_post("/api/updates/check", api.check_updates)
+    app.router.add_post("/api/nodes/{name}/install", api.install)
+    app.router.add_get("/api/rollout", api.rollout_status)
+    app.router.add_post("/api/rollout/cancel", api.rollout_cancel)
     return app
 
 

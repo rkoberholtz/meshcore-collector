@@ -1,0 +1,261 @@
+"""
+LoRa OTA rollouts from the web UI.
+
+Runs upstream MeshCore's tools/lora_ota/lora_ota.py for one node at a time, with the
+delta that updates.py built, through a separate OTA radio (a Full Companion on WiFi
+that is both controller and seeder). The collector's own companion is not involved:
+the runner retunes its controller to the temporary OTA channel for the whole run.
+
+    web UI "Install" --> Rollout.start --> lora_ota.py --yes (stdout -> run.log + UI)
+                                              |
+                          exit 0 --> re-poll the node (ota self confirms the new image)
+
+The runner compares only vX.Y.Z.W, and Hazelwood builds share the upstream tag, so
+`--allow-non-upgrade` is passed when the -hz.U.L identifier says the release is newer
+(or the user confirms). The delta only applies to the exact running image and
+`--expected-installed-body-hash` checks the result, so it cannot install anything else.
+"""
+
+import asyncio
+import collections
+import json
+import logging
+import os
+import re
+import signal
+import time
+from dataclasses import dataclass
+from typing import Callable, Optional
+
+log = logging.getLogger("meshcore_influx.rollout")
+
+TEMP_RADIO = re.compile(r"^\d+(\.\d+)?,\d+(\.\d+)?,([5-9]|1[0-2]),[5-8]$")
+PROGRESS = re.compile(r"\[download\] passive source progress (\d+)/(\d+)")
+PHASE_TAG = re.compile(r"^\[([a-z-]+)\]")
+# hazelwood_repeater v1.18.0.2-hz.105.1 (core v1.18.0) / v1.18.0.2-hz.105.1 hazelwood (core ...)
+VERSION = re.compile(r"v(\d+)\.(\d+)\.(\d+)\.(\d+)(?:-hz\.(\d+)(?:\.(\d+))?)?")
+INSTALLED = "Installed; waiting for the node to reboot and verify"
+# Runner tag -> phase shown in the UI. Phases only move forward: preflight-style tags
+# (source, controller, rxps) also appear while restoring, after the transfer.
+PHASE_ORDER = ["Starting", "Checking package", "Preparing OTA radio", "Logging in to node", "Planning",
+               "Rehearsal on the OTA channel", "Starting seeder", "Transferring", "Transferred", "Installing",
+               INSTALLED]
+PHASES = {
+    "work": "Starting", "host": "Starting", "package": "Checking package", "run": "Checking package",
+    "source": "Preparing OTA radio", "controller": "Preparing OTA radio", "clock": "Preparing OTA radio",
+    "contact": "Preparing OTA radio", "auth": "Logging in to node", "rxps": "Planning",
+    "preflight": "Rehearsal on the OTA channel", "hops": "Rehearsal on the OTA channel",
+    "seeder": "Starting seeder", "download": "Transferring", "staged": "Transferred", "install": "Installing",
+}
+
+
+def version_key(text: str) -> Optional[tuple]:
+    """Sortable key for a Hazelwood version, or None if there is none in the text.
+    -hz.U.L counts upstream (U) and local (L) commits past the tag; builds from before
+    that scheme say -hz.N, which sorts below every -hz.U.L of the same tag."""
+    m = VERSION.search(text or "")
+    if not m:
+        return None
+    tag = tuple(int(x) for x in m.group(1, 2, 3, 4))
+    if m.group(5) is None:
+        return tag + (0, 0, 0)
+    if m.group(6) is None:
+        return tag + (-1, 0, int(m.group(5)))     # legacy -hz.N: order unknown within the tag
+    return tag + (0, int(m.group(5)), int(m.group(6)))
+
+
+def is_upgrade(running: str, release: str) -> Optional[bool]:
+    """True/False when the identifiers decide it; None when they can't (both legacy -hz.N
+    of the same tag, or a version is missing)."""
+    a, b = version_key(running), version_key(release)
+    if a is None or b is None:
+        return None
+    if a[:4] != b[:4]:
+        return b[:4] > a[:4]
+    if a[4] == b[4] == -1:
+        return None
+    return b > a
+
+
+@dataclass
+class RolloutCfg:
+    enabled: bool = False
+    runner: str = "/opt/meshcore-ota/MeshCore/tools/lora_ota/lora_ota.py"
+    python: str = "/opt/meshcore-ota/.venv/bin/python"
+    meshcli: str = "/opt/meshcore-ota/.venv/bin/meshcli"
+    motatool: str = ""                  # default: [updates] motatool
+    work_dir: str = "/var/lib/meshcore-ota/runs"
+    ota_radio: str = ""                 # host of the Full Companion: 5000 control, 5001 seeder, 5002 CLI
+    temp_radio: str = "909.5,500,5,5"   # frequency,bw,sf,cr of the temporary OTA channel
+    temp_radio_minutes: int = 150
+
+    KEYS = ("enabled", "runner", "python", "meshcli", "motatool", "work_dir", "ota_radio",
+            "temp_radio", "temp_radio_minutes")
+
+    @classmethod
+    def from_raw(cls, raw: dict, motatool: str) -> "RolloutCfg":
+        if unknown := set(raw) - set(cls.KEYS):
+            raise ValueError(f"[rollout]: unknown setting(s) {', '.join(sorted(unknown))}")
+        cfg = cls(**{k: raw[k] for k in cls.KEYS if k in raw})
+        cfg.enabled = bool(cfg.enabled)
+        cfg.motatool = str(cfg.motatool or motatool)
+        cfg.temp_radio_minutes = int(cfg.temp_radio_minutes)
+        if cfg.enabled and not cfg.ota_radio:
+            raise ValueError("[rollout]: ota_radio (the OTA Full Companion's host) is required when enabled")
+        if not TEMP_RADIO.match(cfg.temp_radio):
+            raise ValueError("[rollout]: temp_radio must be frequency,bw,sf,cr (e.g. 909.5,500,5,5)")
+        if cfg.temp_radio_minutes < 20:
+            raise ValueError("[rollout]: temp_radio_minutes must be >= 20")
+        return cfg
+
+
+class Rollout:
+    """One rollout at a time. `state` is a plain dict for the web UI; `lines` is the runner
+    output, numbered so the UI can fetch only what it hasn't seen."""
+
+    MAX_LINES = 2000
+
+    def __init__(self, cfg: RolloutCfg, on_done: Callable[[str, bool], None]):
+        self.cfg = cfg
+        self.on_done = on_done
+        self.state: dict = {"status": "idle"}
+        self.lines: collections.deque = collections.deque(maxlen=self.MAX_LINES)
+        self._seq = 0
+        self._proc: Optional[asyncio.subprocess.Process] = None
+        self._task: Optional[asyncio.Task] = None
+
+    @property
+    def running(self) -> bool:
+        return self.state.get("status") in ("starting", "running", "cancelling")
+
+    @property
+    def node(self) -> Optional[str]:
+        return self.state.get("node") if self.running else None
+
+    def lines_since(self, seq: int) -> list:
+        return [ln for ln in self.lines if ln[0] > seq]
+
+    def _add(self, text: str) -> None:
+        self._seq += 1
+        self.lines.append((self._seq, time.time(), text))
+
+    def start(self, node: str, pubkey: str, password: str, update: dict, running_fw: str,
+              temp_radio: str = "", allow_non_upgrade: bool = False) -> None:
+        if not self.cfg.enabled:
+            raise ValueError("rollouts are not enabled ([rollout] in the config)")
+        if self.running:
+            raise RuntimeError(f"a rollout to {self.state['node']} is already running")
+        if update.get("status") != "ready" or not update.get("mota") or not os.path.exists(update["mota"]):
+            raise ValueError("no update package is ready for this node")
+        if not re.fullmatch(r"[0-9a-f]{64}", pubkey or ""):
+            raise ValueError("the node's full public key is not known yet (poll it first)")
+        if not password:
+            raise ValueError("the node has no admin password configured")
+        temp_radio = temp_radio.strip() or self.cfg.temp_radio
+        if not TEMP_RADIO.match(temp_radio):
+            raise ValueError("temp radio must be frequency,bw,sf,cr (e.g. 909.5,500,5,5)")
+        upgrade = is_upgrade(running_fw, update.get("latest_version", ""))
+        if upgrade is False:
+            raise ValueError(f"{update.get('latest_version')} is not newer than {running_fw}")
+        if upgrade is None and not allow_non_upgrade:
+            raise ValueError("can't tell from the version identifiers whether this is an upgrade; "
+                             "confirm to install anyway")
+        target_hash = update["mota"].rsplit("_to_", 1)[-1].removesuffix(".mota")
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        work = os.path.join(self.cfg.work_dir, f"{stamp}-{re.sub(r'[^A-Za-z0-9]+', '-', node).strip('-')}")
+        host = self.cfg.ota_radio
+        args = [
+            self.cfg.python, self.cfg.runner,
+            "--controller-tcp", f"{host}:5000", "--source-tcp", f"{host}:5001",
+            "--source-cli-tcp", f"{host}:5002", "--source-shares-controller",
+            "--meshcli", self.cfg.meshcli, "--motatool", self.cfg.motatool,
+            "--work-dir", work,
+            "--temp-radio", f"{temp_radio},{self.cfg.temp_radio_minutes}",
+            "--expected-installed-body-hash", target_hash,
+            "--allow-non-upgrade", "--yes",
+            update["mota"], pubkey,
+        ]
+        self.lines.clear()
+        self.state = {
+            "status": "starting", "node": node, "started": time.time(), "finished": None,
+            "phase": "Starting", "progress": None, "error": None, "exit_code": None,
+            "from_hash": update.get("base_hash"), "to_hash": target_hash,
+            "from_version": running_fw, "to_version": update.get("latest_version"),
+            "to_tag": update.get("latest_tag"), "delta_bytes": update.get("delta_bytes"),
+            "temp_radio": f"{temp_radio},{self.cfg.temp_radio_minutes}", "work_dir": work,
+            "upgrade": upgrade,
+        }
+        log.warning("rollout: %s %s -> %s (%s) on %s", node, update.get("base_hash"), target_hash,
+                    update.get("latest_tag"), temp_radio)
+        self._task = asyncio.create_task(self._run(args, password, work))
+
+    def cancel(self) -> None:
+        """SIGINT, like Ctrl-C: the runner returns every radio to normal before it exits."""
+        if not self.running or self._proc is None or self._proc.returncode is not None:
+            raise RuntimeError("no rollout is running")
+        self.state["status"] = "cancelling"
+        self.state["phase"] = "Cancelling: restoring radios"
+        self._add("[collector] cancel requested; the runner restores the radios before it exits")
+        self._proc.send_signal(signal.SIGINT)
+
+    async def _run(self, args: list, password: str, work: str) -> None:
+        env = {**os.environ, "MESHCORE_ADMIN_PASSWORD": password, "PYTHONUNBUFFERED": "1"}
+        os.makedirs(self.cfg.work_dir, exist_ok=True)
+        log_path = work + ".log"     # next to the work dir: the runner creates the dir itself
+        ok = False
+        try:
+            self._proc = await asyncio.create_subprocess_exec(
+                *args, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT, env=env, start_new_session=True)
+            if self.state["status"] == "starting":
+                self.state["status"] = "running"
+            with open(log_path, "w") as logf:
+                logf.write("$ " + " ".join(args) + "\n")
+                assert self._proc.stdout is not None
+                async for raw in self._proc.stdout:
+                    line = raw.decode(errors="replace").rstrip()
+                    if not line:
+                        continue
+                    logf.write(line + "\n")
+                    logf.flush()
+                    self._add(line)
+                    self._parse(line)
+            code = await self._proc.wait()
+            ok = code == 0
+            self.state.update(exit_code=code)
+            if ok:
+                self.state.update(status="succeeded", phase="Installed and verified")
+            elif self.state["status"] == "cancelling":
+                self.state.update(status="cancelled", phase="Cancelled")
+            else:
+                self.state.update(status="failed", phase="Failed",
+                                  error=self.state.get("error") or f"runner exited with code {code}")
+        except Exception as e:  # noqa: BLE001 - report it in the UI
+            self.state.update(status="failed", phase="Failed", error=f"could not run the updater: {e}")
+            self._add(f"[collector] {self.state['error']}")
+        finally:
+            self.state["finished"] = time.time()
+            self._proc = None
+            try:
+                with open(work + ".json", "w") as f:
+                    json.dump(self.state, f, indent=2)
+            except OSError:
+                pass
+            level = logging.WARNING if ok else logging.ERROR
+            log.log(level, "rollout: %s %s%s", self.state["node"], self.state["status"],
+                    f": {self.state['error']}" if self.state.get("error") else "")
+            self.on_done(self.state["node"], ok)
+
+    def _parse(self, line: str) -> None:
+        if m := PROGRESS.search(line):
+            self.state["progress"] = {"seen": int(m.group(1)), "total": int(m.group(2))}
+        if line.startswith("ERROR: "):
+            self.state["error"] = line[7:]
+        if self.state["status"] == "cancelling":
+            return
+        if (m := PHASE_TAG.match(line)) and (phase := PHASES.get(m.group(1))):
+            current = self.state["phase"]
+            if current not in PHASE_ORDER or PHASE_ORDER.index(phase) > PHASE_ORDER.index(current):
+                self.state["phase"] = phase
+        if line.startswith("[install]") and "accepted the image" in line:
+            self.state["phase"] = INSTALLED

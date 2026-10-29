@@ -254,9 +254,43 @@ image of the same target and variant (full/reduced), downloads both and runs
 | No delta support | the bootloader can't apply deltas (or OTA storage wasn't probed) |
 | No release / check failed | nothing to compare with, or a download/motatool error |
 
-Nothing is sent to the nodes beyond those queries: installing an update is still done
-by hand (serve the `.mota` from a companion and `ota pull` on the node). "Check now"
-next to the newest release re-reads the releases and rechecks every node.
+Nothing is sent to the nodes beyond those queries unless you install an update (below).
+"Check now" next to the newest release re-reads the releases and rechecks every node.
+
+### Installing updates from the web UI
+
+With a `[rollout]` block (see `config.example.toml`), an **Install** button appears next
+to "Update ready". It runs upstream MeshCore's `tools/lora_ota/lora_ota.py` with that
+node's delta, through a separate **OTA radio**: an ESP32 `companion_radio_full` on WiFi
+that is both controller and seeder (ports 5000/5001/5002). The collector's own companion
+isn't used, because the updater moves its controller to a temporary OTA channel for the
+whole run. You need:
+
+- the updater checkout and a Python 3.10+ venv with `meshcore-cli` >= 1.6
+  (`runner`, `python`, `meshcli`), and `motatool`,
+- the OTA radio on the LAN with both repeaters in its contacts,
+- a `work_dir` the service user can write (the installed unit allows `/var/lib/meshcore-ota`),
+- the repeater's **admin** password in its node settings (passed to the updater in
+  `MESHCORE_ADMIN_PASSWORD`, never on the command line).
+
+The dialog shows what will be installed and lets you change the temporary channel
+(`frequency,bw,sf,cr`; a higher SF is slower but reaches weaker links). The updater
+always rehearses on that channel for three minutes first and backs out cleanly if the
+link doesn't hold. While it runs, a card above the node table shows the phase, the
+blocks the node has fetched and the updater's output (also written to
+`<work_dir>/<time>-<node>.log`, with the final state in `.json`). **Cancel** sends it
+Ctrl-C, which returns every radio to its normal channel first; a partial download stays
+resumable. The node isn't polled during the run; afterwards it is polled at once, and
+`ota self` confirms the new image.
+
+The updater compares only the `vX.Y.Z.W` part of versions, which Hazelwood builds share
+with upstream, so the collector decides "newer" from the `-hz.U.L` identifier
+(U upstream and L local commits past the tag) and passes `--allow-non-upgrade` itself.
+For two builds from before that scheme (`-hz.N`) it can't tell, and the dialog asks you
+to confirm. The delta only applies to the exact running image, and the updater checks
+the installed image hash, so nothing else can be installed. One rollout runs at a time;
+restarting the collector stops a running one (the node returns to its normal channel
+when the TempRadio window ends).
 
 ## Low-battery back-off (solar nodes)
 

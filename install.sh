@@ -92,7 +92,7 @@ done
 # ---------------------------------------------------------------- code + venv
 say "Installing code to $APP_DIR"
 install -d -m 755 "$APP_DIR" "$APP_DIR/static"
-install -m 644 "$SRC_DIR/meshcore_influx.py" "$SRC_DIR/web.py" "$SRC_DIR/updates.py" "$SRC_DIR/requirements.txt" \
+install -m 644 "$SRC_DIR/meshcore_influx.py" "$SRC_DIR/web.py" "$SRC_DIR/updates.py" "$SRC_DIR/rollout.py" "$SRC_DIR/requirements.txt" \
                "$SRC_DIR/config.example.toml" "$SRC_DIR/README.md" "$APP_DIR/"
 install -m 644 "$SRC_DIR"/static/* "$APP_DIR/static/"
 if [[ -d $SRC_DIR/grafana ]]; then
@@ -202,7 +202,8 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-ReadWritePaths=$STATE_DIR $CONF_DIR
+# LoRa OTA rollout run folders ([rollout] work_dir); "-" = fine if it does not exist.
+ReadWritePaths=$STATE_DIR $CONF_DIR -/var/lib/meshcore-ota
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
