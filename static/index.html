@@ -335,9 +335,11 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <form id="rollForm">
         <label class="cb"><input type="checkbox" name="enabled"> Allow installs from the web UI</label>
         <div class="grid" style="margin-top:12px">
-          <label class="f">OTA radio host <input type="text" name="ota_radio" placeholder="10.3.0.152"><span class="hint">Full Companion on WiFi: ports 5000 control, 5001 seeder, 5002 CLI. Not the collector's own companion.</span></label>
-          <label class="f">Control link <select name="connection"><option value="tcp">WiFi (port 5000)</option><option value="usb">USB</option></select>
-            <span class="hint">USB moves only the control link; the update and CLI still go over WiFi.</span></label>
+          <label class="f">Control link <select name="connection"><option value="tcp">WiFi</option><option value="usb">USB</option></select>
+            <span class="hint">How the updater controls the OTA radio (a Full Companion, not the collector's own companion).</span></label>
+          <label class="f">OTA radio WiFi address <input type="text" name="ota_radio" placeholder="10.3.0.152">
+            <span class="hint" data-hint="tcp">Ports 5000 control, 5001 update, 5002 CLI.</span>
+            <span class="hint" data-hint="usb">Still needed with USB: the radio sends the update (5001) and serves its CLI (5002) over WiFi only.</span></label>
           <label class="f" data-usb>USB device
             <select name="usbSelect"></select>
             <input type="text" name="usb_port" placeholder="/dev/serial/by-id/…">
@@ -891,6 +893,7 @@ $("#updForm").addEventListener("submit", async e => {
 function showUsbField() {
   const f = $("#rollForm"), usb = f.connection.value === "usb";
   f.querySelector("[data-usb]").classList.toggle("hidden", !usb);
+  f.querySelectorAll("[data-hint]").forEach(el => el.classList.toggle("hidden", el.dataset.hint !== f.connection.value));
   if (usb) loadUsbPorts();
 }
 async function loadUsbPorts() {
