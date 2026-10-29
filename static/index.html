@@ -152,6 +152,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       </div>
       <div class="row small" style="margin-bottom:6px"><b id="roPhase"></b><span class="spacer"></span><span class="muted" id="roBlocks"></span></div>
       <div class="bar-track"><div class="bar-fill" id="roBar" style="width:0"></div></div>
+      <div class="muted small hidden" id="roWait" style="margin-top:6px"></div>
       <div class="err" id="roError"></div>
       <dl class="kv" id="roInfo" style="margin:12px 0 0"></dl>
       <details id="roLogWrap" style="margin-top:10px"><summary class="small muted">Updater output</summary>
@@ -582,7 +583,7 @@ function renderRollout() {
   const [cls, label] = RO_PILLS[ro.status] || ["off", ro.status];
   $("#roTitle").textContent = `Firmware update: ${ro.node}`;
   $("#roPill").className = "pill " + cls; $("#roPill").textContent = label;
-  $("#roPhase").textContent = ro.phase || "";
+  roWaitLine(ro);
   const p = ro.progress;
   const pct = ro.status === "succeeded" ? 100 : p && p.total ? Math.round(100 * p.seen / p.total) : 0;
   $("#roBlocks").textContent = p && p.total ? `${p.seen} / ${p.total} blocks` : "";
@@ -632,10 +633,29 @@ async function pollRollout() {
   } catch (err) { console.warn(err); }
   finally { roFetching = false; }
 }
+// Phase, plus why the runner has gone quiet: after a radio restore the node never
+// answered, it waits about 2 hours (and holds a cancel) so a late copy can't hit the next run.
+function roWaitLine(ro) {
+  const now = Date.now() / 1000, el = $("#roWait");
+  const waiting = RO_BUSY.includes(ro.status) && ro.waiting_until > now;
+  const quiet = ro.last_output ? now - ro.last_output : 0;
+  let phase = ro.phase || "", text = "";
+  if (waiting) {
+    const at = new Date(ro.waiting_until * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+    phase = (ro.status === "cancelling" ? "Cancelling: " : "") + "waiting for queued radio commands to clear";
+    text = `The node didn't answer a radio restore, so the updater waits until about ${at} ` +
+           `(${dur(ro.waiting_until - now)} left) before it ${ro.status === "cancelling" ? "exits" : "continues"}, ` +
+           "so a late copy of that command can't disrupt the next update. Nothing needs doing.";
+  } else if (ro.status === "cancelling" && quiet > 120) {
+    text = `No updater output for ${dur(quiet)}; it is still finishing its cleanup before it exits.`;
+  }
+  $("#roPhase").textContent = phase;
+  el.textContent = text; el.classList.toggle("hidden", !text);
+}
 // Between full refreshes: phase and progress only, without re-fetching the log.
 function renderRolloutQuick() {
   const ro = status.rollout, p = ro.progress;
-  $("#roPhase").textContent = ro.phase || "";
+  roWaitLine(ro);
   $("#roBlocks").textContent = p && p.total ? `${p.seen} / ${p.total} blocks` : "";
   $("#roBar").style.width = (p && p.total ? Math.round(100 * p.seen / p.total) : 3) + "%";
 }

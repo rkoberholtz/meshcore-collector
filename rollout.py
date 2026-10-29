@@ -20,6 +20,7 @@ import asyncio
 import collections
 import json
 import logging
+import math
 import os
 import re
 import signal
@@ -35,6 +36,10 @@ PHASE_TAG = re.compile(r"^\[([a-z-]+)\]")
 # hazelwood_repeater v1.18.0.2-hz.105.1 (core v1.18.0) / v1.18.0.2-hz.105.1 hazelwood (core ...)
 VERSION = re.compile(r"v(\d+)\.(\d+)\.(\d+)\.(\d+)(?:-hz\.(\d+)(?:\.(\d+))?)?")
 INSTALLED = "Installed; waiting for the node to reboot and verify"
+# A radio restore the node never answered: the runner sleeps until any queued copy of it
+# can no longer be sent (remote_cli_mutation_drain_seconds in lora_ota.py), and holds a
+# cancel until then, so a late restore can't knock the next update off its channel.
+RESTORE_UNANSWERED = re.compile(r"^\[preflight\] \S+ recovery reply unavailable")
 # Runner tag -> phase shown in the UI. Phases only move forward: preflight-style tags
 # (source, controller, rxps) also appear while restoring, after the transfer.
 PHASE_ORDER = ["Starting", "Checking package", "Preparing OTA radio", "Logging in to node", "Planning",
@@ -47,6 +52,19 @@ PHASES = {
     "preflight": "Rehearsal on the OTA channel", "hops": "Rehearsal on the OTA channel",
     "seeder": "Starting seeder", "download": "Transferring", "staged": "Transferred", "install": "Installing",
 }
+
+
+def drain_seconds(temp_radio: str) -> float:
+    """lora_ota.py's wait after an unanswered radio restore on this OTA channel: 7200 s
+    plus 1500 airtimes of a 184-byte CR8 packet, and its 15 s margin."""
+    try:
+        bw, sf = float(temp_radio.split(",")[1]), int(temp_radio.split(",")[2])
+    except (IndexError, ValueError):
+        return 7215.0
+    symbol = 2 ** sf / (bw * 1000)
+    ldro = 1 if symbol >= 0.016 else 0
+    payload = 8 + max(math.ceil((8 * 184 - 4 * sf + 44) / (4 * (sf - 2 * ldro))) * 8, 0)
+    return 7200 + 1500 * (32 + 4.25 + payload) * symbol + 15
 
 
 def version_key(text: str) -> Optional[tuple]:
@@ -184,7 +202,7 @@ class Rollout:
             "from_version": running_fw, "to_version": update.get("latest_version"),
             "to_tag": update.get("latest_tag"), "delta_bytes": update.get("delta_bytes"),
             "temp_radio": f"{temp_radio},{self.cfg.temp_radio_minutes}", "work_dir": work,
-            "upgrade": upgrade,
+            "upgrade": upgrade, "last_output": None, "waiting_until": None,
         }
         log.warning("rollout: %s %s -> %s (%s) on %s", node, update.get("base_hash"), target_hash,
                     update.get("latest_tag"), temp_radio)
@@ -197,6 +215,9 @@ class Rollout:
         self.state["status"] = "cancelling"
         self.state["phase"] = "Cancelling: restoring radios"
         self._add("[collector] cancel requested; the runner restores the radios before it exits")
+        if wait := self.state.get("waiting_until"):
+            self._add("[collector] the runner is waiting for an unanswered radio restore to clear; it exits at "
+                      "about " + time.strftime("%H:%M", time.localtime(wait)))
         self._proc.send_signal(signal.SIGINT)
 
     async def _run(self, args: list, password: str, work: str) -> None:
@@ -248,6 +269,12 @@ class Rollout:
             self.on_done(self.state["node"], ok)
 
     def _parse(self, line: str) -> None:
+        now, quiet_since = time.time(), self.state["last_output"]
+        self.state["last_output"] = now
+        if RESTORE_UNANSWERED.match(line):
+            self.state["waiting_until"] = now + drain_seconds(self.state["temp_radio"])
+        elif self.state.get("waiting_until") and quiet_since and now - quiet_since > 60:
+            self.state["waiting_until"] = None    # the wait is silent: output after a gap ends it
         if m := PROGRESS.search(line):
             self.state["progress"] = {"seen": int(m.group(1)), "total": int(m.group(2))}
         if line.startswith("ERROR: "):
