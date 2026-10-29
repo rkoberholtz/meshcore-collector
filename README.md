@@ -282,7 +282,13 @@ The dialog shows what will be installed and lets you change the temporary channe
 reaches, pick a **Relay**: another repeater that hears both well. The updater moves it to
 the OTA channel too and forwards through it (`--relay`), so it is also off the normal mesh
 and not polled for the run. It must share the target's admin password, which reaches the
-updater through the environment rather than its command line. The OTA radio's saved
+updater through the environment rather than its command line. A relay must also have
+forwarding on: picking one makes the collector read its `repeat` setting, and if it is
+off the dialog offers to turn it on for this update. The collector then sets `repeat on`
+before the updater starts and `repeat off` again once it exits (whatever the result),
+checking each by reading it back. A restore that doesn't take is retried every 5 minutes
+and shown on the update card; it is kept in `forwarding-restore.json` next to the state
+file, so a restart doesn't lose it. The OTA radio's saved
 route to the target must go through the relay (meshcli `change_path <target> <relay hash>`). The defaults, the OTA radio host and
 the release checks are on the **OTA updates** tab; the program and folder paths are shown
 there but can only be changed in the config file, so the web password alone can't change

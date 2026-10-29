@@ -201,6 +201,9 @@ class Api:
                         "check": "running" if col.update_checking else
                                  "queued" if col._update_check_requested else None},
             "rollout": {**col.rollout.state, "enabled": col.cfg.rollout.enabled,
+                        "forwarding_restore": {n: {"repeat": fr["repeat"], "error": fr.get("error"),
+                                                   "attempts": fr.get("attempts", 0)}
+                                               for n, fr in col.forwarding_restore.items()},
                         "default_temp_radio": col.cfg.rollout.temp_radio,
                         "temp_radio_minutes": col.cfg.rollout.temp_radio_minutes},
             "dry_run": col.dry_run,
@@ -322,18 +325,44 @@ class Api:
         self.col.request_update_check()
         return web.json_response({"ok": True, "queued": True})
 
+    async def forwarding(self, request: web.Request) -> web.Response:
+        """A relay candidate's `repeat` setting, read over the collector's companion."""
+        name = request.match_info["name"]
+        try:
+            return web.json_response({"repeat": await self.col.get_forwarding(name)})
+        except ValueError as e:
+            raise web.HTTPNotFound(text=str(e)) from None
+        except (RuntimeError, asyncio.TimeoutError) as e:
+            raise web.HTTPServiceUnavailable(text=str(e) or "timed out") from None
+
     async def install(self, request: web.Request) -> web.Response:
         body = await self._json(request)
+        relay = str(body.get("relay", "") or "")
+        enabled_fwd = False
         try:
             minutes = body.get("temp_radio_minutes")
+            minutes = None if minutes in (None, "") else int(minutes)
+            if relay:
+                if self.col.rollout.running:
+                    raise RuntimeError(f"a rollout to {self.col.rollout.state['node']} is already running")
+                # A relay with forwarding off would drop every packet for the target.
+                if await self.col.get_forwarding(relay) == "off":
+                    if not body.get("relay_enable_forwarding"):
+                        raise ValueError(f"{relay} has forwarding off (repeat off), so it can't relay; "
+                                         "allow it to be turned on for this update")
+                    enabled_fwd = True
+                    await self.col.enable_forwarding_for_update(relay)
             self.col.start_rollout(request.match_info["name"], str(body.get("temp_radio", "")),
-                                   bool(body.get("allow_non_upgrade", False)),
-                                   None if minutes in (None, "") else int(minutes),
-                                   str(body.get("relay", "") or ""))
-        except ValueError as e:
-            raise web.HTTPBadRequest(text=str(e)) from None
-        except RuntimeError as e:
-            raise web.HTTPConflict(text=str(e)) from None
+                                   bool(body.get("allow_non_upgrade", False)), minutes, relay)
+        except (ValueError, RuntimeError, asyncio.TimeoutError) as e:
+            if enabled_fwd and relay in self.col.forwarding_restore:
+                self.col.forwarding_restore[relay]["next_try"] = 0     # nothing started: put it back now
+                self.col.wake.set()
+            if isinstance(e, ValueError):
+                raise web.HTTPBadRequest(text=str(e)) from None
+            raise web.HTTPConflict(text=str(e) or "timed out talking to the relay") from None
+        if enabled_fwd:
+            self.col.rollout.state["relay_forwarding"] = "turned on for this update; set back to off afterwards"
         return web.json_response({"ok": True})
 
     async def rollout_status(self, request: web.Request) -> web.Response:
@@ -435,6 +464,7 @@ def build_app(col: "mi.Collector", logbuf: "mi.LogBuffer") -> web.Application:
     app.router.add_post("/api/updates/check", api.check_updates)
     app.router.add_post("/api/nodes/{name}/install", api.install)
     app.router.add_get("/api/rollout", api.rollout_status)
+    app.router.add_get("/api/nodes/{name}/forwarding", api.forwarding)
     app.router.add_post("/api/rollout/cancel", api.rollout_cancel)
     return app
 

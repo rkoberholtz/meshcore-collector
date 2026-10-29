@@ -446,6 +446,9 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <label class="f">Relay <select name="relay"></select>
           <span class="hint">A repeater that hears both well forwards the transfer; it also leaves the normal mesh for the window. Same admin password required.</span></label>
       </div>
+      <div class="small hidden" id="instFwd" style="margin-top:12px"></div>
+      <label class="cb hidden" id="instFwdWrap" style="margin-top:8px"><input type="checkbox" name="relay_enable_forwarding">
+        Turn forwarding on for this update; it is set back to off when the update ends</label>
       <p class="small muted" style="margin:14px 0 0">The node, and the OTA radio, move to this channel for up to
         the window above. A 3-minute rehearsal runs first; if the link doesn't hold, the updater
         puts everything back and stops before transferring. The node isn't polled while this runs.</p>
@@ -672,7 +675,14 @@ function renderRollout() {
     ["To", `${esc(ro.to_version || "?")} <span class="muted">(${esc(ro.to_tag || "")}) ${esc(ro.to_hash || "")}</span>${kb}`],
     ["OTA channel", esc(ro.temp_radio || "")],
     ...(ro.ota_link ? [["OTA radio", esc(ro.ota_link)]] : []),
-    ...(ro.relay ? [["Relay", `${esc(ro.relay)} <span class="muted">(also on the OTA channel)</span>`]] : []),
+    ...(ro.relay ? [["Relay", `${esc(ro.relay)} <span class="muted">(also on the OTA channel)</span>` +
+        (ro.forwarding_restore?.[ro.relay]
+          ? `<div class="${ro.forwarding_restore[ro.relay].error ? "err" : "muted"} small">Forwarding ${busy
+              ? "turned on for this update; set back to off when it ends"
+              : ro.forwarding_restore[ro.relay].error
+                ? `not yet set back to off (attempt ${ro.forwarding_restore[ro.relay].attempts}: ${esc(ro.forwarding_restore[ro.relay].error)}); retrying every 5 min`
+                : "being set back to off…"}</div>`
+          : ro.relay_forwarding ? `<div class="muted small">Forwarding ${esc(ro.relay_forwarding)}</div>` : "")]] : []),
     ["Run folder", `<code>${esc(ro.work_dir || "")}</code>`],
   ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
   if (busy && !roTimer) roTimer = setInterval(pollRollout, 2000);
@@ -758,26 +768,63 @@ function openInstall(name) {
   instForm.relay.innerHTML = `<option value="">None (direct from the OTA radio)</option>` +
     status.nodes.filter(n => n.type === "repeater" && n.enabled && n.name !== name)
       .map(n => `<option value="${esc(n.name)}">${esc(n.name)}</option>`).join("");
+  showRelayForwarding();
   $("#instAllowWrap").classList.toggle("hidden", r.upgrade !== null);
   instForm.allow_non_upgrade.checked = false;
   $("#instMsg").textContent = "";
   instDlg.showModal();
 }
+// A relay with forwarding off (repeat off) drops everything for the target: check it when
+// one is picked, and ask before the collector turns it on for the update.
+let fwdCheck = 0, fwdState = null;
+async function showRelayForwarding() {
+  const relay = instForm.relay.value, box = $("#instFwd"), wrap = $("#instFwdWrap"), seq = ++fwdCheck;
+  fwdState = null;
+  wrap.classList.add("hidden"); instForm.relay_enable_forwarding.checked = false;
+  if (!relay) { box.classList.add("hidden"); return; }
+  box.className = "small muted";
+  box.innerHTML = `<span class="spin" aria-hidden="true"></span>Checking forwarding on ${esc(relay)}…`;
+  try {
+    const d = await api(`/api/nodes/${encodeURIComponent(relay)}/forwarding`);
+    if (seq !== fwdCheck) return;
+    fwdState = d.repeat;
+    if (d.repeat === "off") {
+      box.className = "small err";
+      box.textContent = `${relay} has forwarding turned off (repeat off), so it would drop everything sent through it.`;
+      wrap.classList.remove("hidden");
+    } else {
+      box.className = "small muted"; box.textContent = `Forwarding is on for ${relay}.`;
+    }
+  } catch (err) {
+    if (seq !== fwdCheck) return;
+    box.className = "small muted";
+    box.textContent = `Couldn't read ${relay}'s forwarding setting (${err.message}); it is checked again when the update starts.`;
+  }
+}
+instForm.relay.addEventListener("change", showRelayForwarding);
 instForm.addEventListener("submit", async e => {
   e.preventDefault();
   const btn = instForm.querySelector("button[type=submit]");
+  if (fwdState === "off" && !instForm.relay_enable_forwarding.checked) {
+    $("#instMsg").textContent = `${instForm.relay.value} can't relay with forwarding off; tick the box to turn it on for this update, or pick no relay.`;
+    return;
+  }
   btn.disabled = true;
+  const label = btn.textContent;
+  if (instForm.relay.value) btn.innerHTML = `<span class="spin" aria-hidden="true"></span>${
+    instForm.relay_enable_forwarding.checked ? "Turning on forwarding…" : "Checking the relay…"}`;
+  $("#instMsg").textContent = "";
   try {
     await api(`/api/nodes/${encodeURIComponent(installing)}/install`, {method: "POST",
       body: {temp_radio: instForm.temp_radio.value, temp_radio_minutes: num(instForm.temp_radio_minutes.value),
-             relay: instForm.relay.value,
+             relay: instForm.relay.value, relay_enable_forwarding: instForm.relay_enable_forwarding.checked,
              allow_non_upgrade: instForm.allow_non_upgrade.checked}});
     instDlg.close();
     try { localStorage.removeItem(roHiddenKey); } catch {}
     $("#roLogWrap").open = true;
     await refresh();
   } catch (err) { $("#instMsg").textContent = err.message; }
-  finally { btn.disabled = false; }
+  finally { btn.disabled = false; btn.textContent = label; }
 });
 
 function renderInfluxStats() {

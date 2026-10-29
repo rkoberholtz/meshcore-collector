@@ -394,6 +394,29 @@ async def login(mc: MeshCore, contact: dict, rpt: NodeCfg, cfg: Config) -> Optio
     return ev.payload or {}
 
 
+async def repeater_cli(mc: MeshCore, rpt: NodeCfg, cfg: Config, cmds: list[str]) -> list[Optional[str]]:
+    """Log in and run CLI commands on one repeater; each reply, or None if it never came."""
+    await mc.ensure_contacts(follow=True)
+    contact = find_contact(mc, rpt)
+    if contact is None:
+        raise RuntimeError(f"{rpt.name} is not in the companion's contact list")
+    if await login(mc, contact, rpt, cfg) is None:
+        raise RuntimeError(f"could not log in to {rpt.name}")
+    cli = CliSession(mc, contact, cfg.timeout)
+    await cli.start()
+    out: list[Optional[str]] = []
+    for cmd in cmds:
+        ts_cmd = cli.next_ts()
+        out.append(await retry(f"{rpt.name} {cmd}", cfg.retries,
+                               lambda cmd=cmd, ts_cmd=ts_cmd: cli.send(cmd, ts_cmd)))
+    return out
+
+
+def cli_value(reply: Optional[str]) -> Optional[str]:
+    """'> off' -> 'off'."""
+    return reply.strip().lstrip(">").strip() if reply else None
+
+
 REQ_TYPE_GET_OWNER_INFO = 0x07   # repeater firmware; not in meshcore's BinaryReqType yet
 
 
@@ -1070,6 +1093,12 @@ class Collector:
         self._update_check_requested = False
         self.update_checking = False         # a release check is running (for the web UI)
         self.rollout = ro.Rollout(self.cfg.rollout, self._rollout_done)
+        # CLI work for the web UI, run by the main loop between polls: (node, commands, future)
+        self._cli_jobs: list[tuple[str, list[str], asyncio.Future]] = []
+        # Relays whose forwarding was switched on for an update: node -> {"repeat": saved value, ...}.
+        # Kept on disk until the old value is read back, so a restart still restores it.
+        self._fwd_file = os.path.join(os.path.dirname(self.cfg.state_file) or ".", "forwarding-restore.json")
+        self.forwarding_restore: dict = self._load_json(self._fwd_file)
         self.polling: Optional[str] = None
         self.force: set[str] = set()
         self.wake = asyncio.Event()
@@ -1139,6 +1168,109 @@ class Collector:
         self._update_check_requested = True
         self.wake.set()
 
+    # ---- remote CLI for the web UI, and relay forwarding for rollouts ----
+    @staticmethod
+    def _load_json(path: str) -> dict:
+        try:
+            with open(path) as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {}
+
+    def _save_forwarding_restore(self) -> None:
+        if self.dry_run:
+            return
+        try:
+            tmp = self._fwd_file + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(self.forwarding_restore, f, indent=2)
+            os.replace(tmp, self._fwd_file)
+        except OSError as e:
+            log.error("could not save %s: %s", self._fwd_file, e)
+
+    async def node_cli(self, name: str, cmds: list[str], timeout: float = 240) -> list[Optional[str]]:
+        """Queue CLI commands for a repeater and wait for the main loop to run them."""
+        rpt = next((r for r in self.cfg.nodes if r.name == name), None)
+        if rpt is None or rpt.kind != "repeater":
+            raise ValueError(f"no repeater named {name!r}")
+        if name in self.rollout.busy_nodes:
+            raise RuntimeError(f"{name} is part of the running update")
+        fut = asyncio.get_running_loop().create_future()
+        self._cli_jobs.append((name, cmds, fut))
+        self.wake.set()
+        return await asyncio.wait_for(fut, timeout)
+
+    async def service_cli_jobs(self) -> None:
+        while self._cli_jobs and not self.stopping:
+            name, cmds, fut = self._cli_jobs.pop(0)
+            if fut.done():
+                continue
+            rpt = next((r for r in self.cfg.nodes if r.name == name), None)
+            try:
+                if rpt is None or not await self._ensure_companion() or self.mc is None:
+                    raise RuntimeError("the collector's companion radio is not connected")
+                self.polling = name
+                fut.set_result(await repeater_cli(self.mc, rpt, self.cfg, cmds))
+            except Exception as e:  # noqa: BLE001 - reported to the web UI
+                if not fut.done():
+                    fut.set_exception(RuntimeError(str(e)))
+            finally:
+                self.polling = None
+
+    async def get_forwarding(self, name: str) -> str:
+        value = cli_value((await self.node_cli(name, ["get repeat"]))[0])
+        if value not in ("on", "off"):
+            raise RuntimeError(f"{name} did not report its forwarding setting (get repeat)")
+        return value
+
+    async def enable_forwarding_for_update(self, name: str) -> None:
+        """Switch a relay's forwarding on and remember to switch it off again afterwards."""
+        self.forwarding_restore[name] = {"repeat": "off", "since": time.time(), "next_try": time.time() + 600,
+                                         "error": None, "attempts": 0}
+        self._save_forwarding_restore()      # before the change, so a crash still restores it
+        replies = await self.node_cli(name, ["set repeat on", "get repeat"])
+        if cli_value(replies[1]) != "on":
+            self.forwarding_restore[name]["next_try"] = 0
+            self.wake.set()
+            raise RuntimeError(f"could not turn forwarding on for {name} (read back {cli_value(replies[1])!r})")
+        log.warning("%s: forwarding turned on for an update; it is set back to off afterwards", name)
+
+    def forwarding_next_due(self) -> Optional[float]:
+        due = [fr["next_try"] for n, fr in self.forwarding_restore.items() if n not in self.rollout.busy_nodes]
+        return min(due) if due else None
+
+    async def service_forwarding_restore(self) -> None:
+        for name, fr in list(self.forwarding_restore.items()):
+            if self.stopping or name in self.rollout.busy_nodes or fr["next_try"] > time.time():
+                continue
+            rpt = next((r for r in self.cfg.nodes if r.name == name), None)
+            if rpt is None:
+                log.error("%s: no longer configured; set its forwarding back to %s by hand", name, fr["repeat"])
+                del self.forwarding_restore[name]
+                self._save_forwarding_restore()
+                continue
+            fr["attempts"] += 1
+            try:
+                if not await self._ensure_companion() or self.mc is None:
+                    raise RuntimeError("the collector's companion radio is not connected")
+                self.polling = name
+                replies = await repeater_cli(self.mc, rpt, self.cfg, [f"set repeat {fr['repeat']}", "get repeat"])
+                got = cli_value(replies[1])
+                if got != fr["repeat"]:
+                    raise RuntimeError(f"read back {got!r}")
+            except Exception as e:  # noqa: BLE001 - retried; shown in the web UI
+                fr.update(error=str(e), next_try=time.time() + 300)
+                log.error("%s: could not set forwarding back to %s (attempt %d): %s; retrying in 5 min",
+                          name, fr["repeat"], fr["attempts"], e)
+            else:
+                log.warning("%s: forwarding set back to %s", name, fr["repeat"])
+                del self.forwarding_restore[name]
+                if self.rollout.state.get("relay") == name:
+                    self.rollout.state["relay_forwarding"] = f"restored to {fr['repeat']}"
+            finally:
+                self.polling = None
+            self._save_forwarding_restore()
+
     # ---- LoRa OTA rollouts (rollout.py; through the OTA radio, not our companion) ----
     def start_rollout(self, name: str, temp_radio: str = "", allow_non_upgrade: bool = False,
                       temp_minutes: Optional[int] = None, relay_name: str = "") -> None:
@@ -1171,6 +1303,8 @@ class Collector:
         if st := self.states.get(name):
             st.firmware_checked = 0.0
             st.ota_checked = 0.0
+        for fr in self.forwarding_restore.values():
+            fr["next_try"] = 0       # the relay is back on the normal channel: restore now
         self.request_poll(name)
 
     # ---- firmware updates (no airtime: release index + local delta builds) ----
@@ -1450,6 +1584,8 @@ class Collector:
             self.reload_if_changed()
             await self._ensure_companion()
             await self.maybe_advert()
+            await self.service_cli_jobs()
+            await self.service_forwarding_restore()
             await self.poll_due()
             await self.check_updates()
             if self.stopping:
@@ -1458,7 +1594,7 @@ class Collector:
             enabled = [r for r in self.cfg.nodes if r.enabled]
             wake_at = min((self.states[r.name].next_due(r) for r in enabled), default=now + 3600)
             for nd in (self.local_next_due(), self.location_next_due(), self.advert_next_due(),
-                       self.updates.next_due()):
+                       self.updates.next_due(), self.forwarding_next_due()):
                 if nd is not None:
                     wake_at = min(wake_at, nd)
             if self.mc is None and self.cfg.companion_configured:
