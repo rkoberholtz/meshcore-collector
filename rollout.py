@@ -120,7 +120,7 @@ class RolloutCfg:
     connection: str = "tcp"             # control link: "tcp" (port 5000) or "usb" (usb_port)
     usb_port: str = ""                  # the OTA radio's serial device when connection = "usb"
     temp_radio: str = "909.5,500,5,5"   # frequency,bw,sf,cr of the temporary OTA channel
-    temp_radio_minutes: int = 150
+    temp_radio_minutes: int = 155
 
     KEYS = ("enabled", "runner", "python", "meshcli", "motatool", "work_dir", "ota_radio",
             "connection", "usb_port", "temp_radio", "temp_radio_minutes")

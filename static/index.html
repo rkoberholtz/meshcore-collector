@@ -369,7 +369,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
             <input type="text" name="usb_port" placeholder="/dev/serial/by-id/…">
             <span class="hint">Prefer a /dev/serial/by-id path. Opening the port may reset an ESP32 with auto-reset wiring.</span></label>
           <label class="f">Temporary OTA channel <input type="text" name="temp_radio" placeholder="909.5,500,5,5" pattern="\d+(\.\d+)?,\d+(\.\d+)?,\d+,\d+"><span class="hint">frequency,bw,sf,cr. Higher SF is slower but reaches weaker links.</span></label>
-          <label class="f">Window (minutes) <input type="number" name="temp_radio_minutes" min="20" max="720" placeholder="150"><span class="hint">20–720. Must cover the whole transfer; the node is off the normal mesh meanwhile.</span></label>
+          <label class="f">Window (minutes) <input type="number" name="temp_radio_minutes" min="20" max="720" placeholder="155"><span class="hint">20–720. Must cover the whole transfer; the node is off the normal mesh meanwhile.</span></label>
         </div>
         <div class="formfoot"><button class="btn primary" type="submit">Save</button><span class="msg" id="rollMsg"></span></div>
       </form>
