@@ -51,7 +51,9 @@ REBOOT_PROBE = re.compile(r"^\[reboot\] probing `ota self` at (\d+)s \(window (\
 # cancel until then, so a late restore can't knock the next update off its channel.
 # The runner's own minimum; the cap keeps the node's RX watchdog suppression (< 12 h) in force.
 WINDOW_MINUTES = (20, 720)
-RESTORE_UNANSWERED = re.compile(r"^\[preflight\] \S+ recovery reply unavailable")
+RESTORE_UNANSWERED = re.compile(r"^\[preflight\] (\S+) recovery reply unavailable")
+# Nodes that didn't answer on the OTA channel (rehearsal or later), for the wait panel.
+NO_REPLY = re.compile(r"reachability proof on ([0-9a-f]{64}) failed")
 # Runner tag -> phase shown in the UI. Phases only move forward: preflight-style tags
 # (source, controller, rxps) also appear while restoring, after the transfer. Planning
 # starts at "[run] verify" (the package check, after login); see _parse.
@@ -243,6 +245,8 @@ class Rollout:
             "upgrade": upgrade, "last_output": None, "waiting_until": None,
             "relay": relay[0] if relay else None,
             "names": names,
+            # The wait after an unanswered radio restore: since when, and who didn't answer.
+            "waiting_since": None, "waiting_on": [], "no_reply": [], "rehearsal_passed": False,
             # Timed phase in progress: {"phase", "start", "end"} (end None until known).
             "timer": None,
             "ota_link": f"USB {self.cfg.usb_port} + WiFi {host}" if self.cfg.connection == "usb" else f"WiFi {host}",
@@ -317,16 +321,25 @@ class Rollout:
     def _parse(self, line: str) -> None:
         now, quiet_since = time.time(), self.state["last_output"]
         self.state["last_output"] = now
-        if RESTORE_UNANSWERED.match(line):
+        names = self.state.setdefault("names", {})
+        if m := RESTORE_UNANSWERED.match(line):
             self.state["waiting_until"] = now + drain_seconds(self.state["temp_radio"])
+            self.state["waiting_since"] = self.state.get("waiting_since") or now
+            if (who := names.get(m.group(1), m.group(1))) not in self.state.setdefault("waiting_on", []):
+                self.state["waiting_on"].append(who)
         elif self.state.get("waiting_until") and quiet_since and now - quiet_since > 60:
-            self.state["waiting_until"] = None    # the wait is silent: output after a gap ends it
+            # The wait is silent: output after a gap ends it.
+            self.state.update(waiting_until=None, waiting_since=None, waiting_on=[])
+        if (m := NO_REPLY.search(line)) and (who := names.get(m.group(1), m.group(1))) not in self.state.setdefault("no_reply", []):
+            self.state["no_reply"].append(who)
+        if line.startswith("[preflight] PASS"):
+            self.state["rehearsal_passed"] = True
         if m := PROGRESS.search(line):
             self.state["progress"] = {"seen": int(m.group(1)), "total": int(m.group(2))}
         if m := CONTACT.match(line):
-            self.state["names"][m.group(1)] = m.group(2)
+            names[m.group(1)] = m.group(2)
         elif m := SOURCE_ID.match(line):
-            self.state["names"].setdefault(m.group(1), "OTA radio")
+            names.setdefault(m.group(1), "OTA radio")
         self._time_phase(line, now)
         if line.startswith("ERROR: "):
             self.state["error"] = line[7:]

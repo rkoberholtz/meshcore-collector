@@ -96,6 +96,14 @@ ol.steps { margin: 8px 0 0; padding-left: 20px; } ol.steps li { margin: 3px 0; }
 .bar-track { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
 .bar-fill { height: 100%; background: var(--info); border-radius: 999px; transition: width .4s; }
 .bar-fill.ok { background: var(--ok); } .bar-fill.bad { background: var(--bad); } .bar-fill.warn { background: var(--warn); }
+.waitbox { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--warn-bg); border: 1px solid var(--warn); }
+.waitbox .row { gap: 8px; } .waitbox .left { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.waitbox .bar-track { margin: 8px 0 6px; background: color-mix(in srgb, var(--warn) 20%, transparent); }
+.waitbox dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; margin: 8px 0 0; }
+.waitbox dt { font-weight: 600; } .waitbox dd { margin: 0; }
+@media (max-width: 560px) { .waitbox dl { grid-template-columns: 1fr; } .waitbox dd { margin-bottom: 4px; } }
+.step.wait .seg i { width: 100%; background: var(--warn); opacity: .55; }
+.step.wait .lbl { color: var(--warn); font-weight: 600; }
 .steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
 .step .seg { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
 .step .seg i { display: block; height: 100%; width: 0; background: var(--info); border-radius: 999px; transition: width .4s; }
@@ -179,6 +187,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <div class="row small" style="margin-bottom:6px"><b id="roPhase"></b><span class="spacer"></span><span class="muted" id="roDetail" aria-live="polite"></span></div>
       <div class="steps" id="roSteps" role="list" aria-label="Update milestones"></div>
       <div class="muted small hidden" id="roWait" style="margin-top:6px"></div>
+      <div class="waitbox hidden" id="roWaitBox" role="status"></div>
       <div class="err" id="roError"></div>
       <dl class="kv" id="roInfo" style="margin:12px 0 0"></dl>
       <details id="roLogWrap" style="margin-top:10px"><summary class="small muted">Updater output</summary>
@@ -851,7 +860,7 @@ function renderSteps(ro) {
   RO_STEPS.forEach(([label], i) => {
     let cls = i < cur ? "done" : "", width = "";
     if (i === cur) {
-      cls = ended ? (ro.status === "failed" ? "bad" : "stop") : "cur";
+      cls = ended ? (ro.status === "failed" ? "bad" : "stop") : roWaiting(ro) ? "wait" : "cur";
       if (cls === "cur" && ro.status !== "cancelling") {
         const sp = roStepProgress(ro, label);
         detail = `${label}: ${sp.text}`;
@@ -860,7 +869,7 @@ function renderSteps(ro) {
       } else if (cls === "cur") cls += " indet";
     }
     const state = cls.startsWith("done") ? "done" : cls === "bad" ? "failed here" : cls === "stop" ? "stopped here"
-      : cls.startsWith("cur") ? "in progress" : "not started";
+      : cls === "wait" ? "paused, waiting" : cls.startsWith("cur") ? "in progress" : "not started";
     const el = box.children[i], bar = el.querySelector("i"), className = `step ${cls}`.trim();
     if (el.className !== className) el.className = className;
     if (bar.style.width !== width) bar.style.width = width;
@@ -868,22 +877,53 @@ function renderSteps(ro) {
   });
   $("#roDetail").textContent = detail;
 }
-// Phase, plus why the runner has gone quiet: after a radio restore the node never
-// answered, it waits about 2 hours (and holds a cancel) so a late copy can't hit the next run.
+// The phase line, and the wait panel. After a failed rehearsal the runner sends
+// `normalradio` on the OTA channel; a node that doesn't confirm it may still hold a queued
+// copy, so the runner waits about 2 hours (holding a cancel) before anything else can arm
+// a new OTA window that a late copy would cut short.
+const hm = s => {
+  s = Math.max(0, Math.round(s));
+  if (s < 90) return `${s} s`;
+  const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
+  return h ? `${h} h ${m} min` : `${m} min`;
+};
+const clock = t => new Date(t * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+const roWaiting = ro => RO_BUSY.includes(ro.status) && ro.waiting_until > Date.now() / 1000;
+const joinNames = list => list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
 function roWaitLine(ro) {
-  const now = Date.now() / 1000, el = $("#roWait");
-  const waiting = RO_BUSY.includes(ro.status) && ro.waiting_until > now;
-  const quiet = ro.last_output ? now - ro.last_output : 0;
+  const now = Date.now() / 1000, el = $("#roWait"), box = $("#roWaitBox");
+  const quiet = ro.last_output ? now - ro.last_output : 0, cancelling = ro.status === "cancelling";
   let phase = ro.phase || "", text = "";
-  if (waiting) {
-    const at = new Date(ro.waiting_until * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
-    phase = (ro.status === "cancelling" ? "Cancelling: " : "") + "waiting for queued radio commands to clear";
-    text = `The node didn't answer a radio restore, so the updater waits until about ${at} ` +
-           `(${dur(ro.waiting_until - now)} left) before it ${ro.status === "cancelling" ? "exits" : "continues"}, ` +
-           "so a late copy of that command can't disrupt the next update. Nothing needs doing.";
-  } else if (ro.status === "cancelling" && quiet > 120) {
-    text = `No updater output for ${dur(quiet)}; it is still finishing its cleanup before it exits.`;
+  if (roWaiting(ro)) {
+    const since = ro.waiting_since || ro.last_output || now, total = ro.waiting_until - since;
+    const who = joinNames(ro.waiting_on?.length ? ro.waiting_on : [ro.node]);
+    const unreached = (ro.no_reply || []).length ? joinNames(ro.no_reply) : "";
+    const step = RO_STEPS[roStepIndex(cancelling ? ro.stopped_in : ro.phase) ?? -1]?.[0];
+    phase = `${cancelling ? "Cancelling; " : ""}${step ? step + " paused" : "Paused"} until ${clock(ro.waiting_until)}`;
+    const next = cancelling ? "The updater exits (your cancel takes effect then)."
+      : ro.rehearsal_passed ? "The updater checks the nodes on the normal channel again and carries on if they answer."
+      : `The updater checks the nodes on the normal channel again. The rehearsal didn't pass${
+          unreached ? ` (no reply from ${unreached} on the OTA channel)` : ""}, so expect this run to end as failed.`;
+    // Skeleton once, then text and width in place (rebuilding it restarted the bar's transition).
+    if (!box.firstElementChild)
+      box.innerHTML = `<div class="row"><b>Waiting for queued radio commands to clear</b><span class="spacer"></span>
+        <b class="left"></b></div><div class="bar-track"><div class="bar-fill warn"></div></div>
+        <div class="small muted times"></div><dl class="small"></dl>`;
+    box.querySelector(".left").textContent = `${hm(ro.waiting_until - now)} left`;
+    box.querySelector(".bar-fill").style.width = `${(100 * Math.min(1, (now - since) / total)).toFixed(1)}%`;
+    box.querySelector(".times").textContent =
+      `${clock(since)} → ${clock(ro.waiting_until)} · ${hm(total)} in all · ${hm(now - since)} so far`;
+    const dl = `
+        <dt>Waiting on</dt><dd>${esc(who)} didn't confirm the command that returns ${ro.waiting_on?.length > 1 ? "them" : "it"} to the normal channel (<code>normalradio</code>). Most likely ${ro.waiting_on?.length > 1 ? "they had" : "it had"} already returned on ${ro.waiting_on?.length > 1 ? "their" : "its"} own and couldn't hear it.</dd>
+        <dt>Why so long</dt><dd>A copy of that command may still be queued on a node, and it can be sent late. Until it can't be any more, a new OTA window could be cut short by it, so nothing else may use the OTA channel.</dd>
+        <dt>Then</dt><dd>${esc(next)}</dd>
+        <dt>Cancel</dt><dd>${cancelling ? "Requested; it takes effect when the wait ends." : "Takes effect only when the wait ends."} Nothing needs doing.</dd>`;
+    const dlEl = box.querySelector("dl");
+    if (dlEl.dataset.src !== dl) { dlEl.innerHTML = dl; dlEl.dataset.src = dl; }
+  } else if (cancelling && quiet > 120) {
+    text = `No updater output for ${hm(quiet)}; it is still finishing its cleanup before it exits.`;
   }
+  box.classList.toggle("hidden", !roWaiting(ro));
   $("#roPhase").textContent = phase;
   el.textContent = text; el.classList.toggle("hidden", !text);
 }
