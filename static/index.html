@@ -112,6 +112,14 @@ ol.steps { margin: 8px 0 0; padding-left: 20px; } ol.steps li { margin: 3px 0; }
 .kv dt { color: var(--muted); } .kv dd { margin: 0; overflow-wrap: anywhere; }
 #rolloutLog { max-height: 320px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-top: 12px; }
 #rolloutLog .e { color: var(--bad); } #rolloutLog .c { color: var(--info); }
+#rolloutLog .w { color: var(--warn); } #rolloutLog .ok { color: var(--ok); }
+#rolloutLog .ln { padding-left: 14.5ch; text-indent: -14.5ch; }
+#rolloutLog .ln .t { color: var(--muted); margin-right: 1ch; }
+#rolloutLog .ln .tag { display: inline-block; min-width: 4.5ch; margin-right: 1ch; padding: 0 .5ch; border-radius: 4px;
+  background: var(--line); color: var(--muted); font-size: 11px; text-indent: 0; text-align: center; }
+#rolloutLog .detail, #rolloutLog .full, #rolloutLog.all .short { display: none; }
+#rolloutLog.all .detail { display: block; } #rolloutLog.all .full { display: inline; }
+.logbar { display: flex; gap: 12px; align-items: center; margin-top: 8px; }
 code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius: 4px; }
 @media (max-width: 760px) {
   .rtable thead { display: none; }
@@ -168,12 +176,16 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <button class="btn sm danger hidden" id="roCancel">Cancel</button>
         <button class="btn sm hidden" id="roHide">Hide</button>
       </div>
-      <div class="row small" style="margin-bottom:6px"><b id="roPhase"></b><span class="spacer"></span><span class="muted" id="roBlocks"></span></div>
+      <div class="row small" style="margin-bottom:6px"><b id="roPhase"></b><span class="spacer"></span><span class="muted" id="roDetail" aria-live="polite"></span></div>
       <div class="steps" id="roSteps" role="list" aria-label="Update milestones"></div>
       <div class="muted small hidden" id="roWait" style="margin-top:6px"></div>
       <div class="err" id="roError"></div>
       <dl class="kv" id="roInfo" style="margin:12px 0 0"></dl>
       <details id="roLogWrap" style="margin-top:10px"><summary class="small muted">Updater output</summary>
+        <div class="logbar small muted">
+          <label><input type="checkbox" id="roAll"> Show all output</label>
+          <span>Key steps by default; the full log is in the run folder.</span>
+        </div>
         <div class="logs" id="rolloutLog"></div></details>
     </div>
     <div class="card">
@@ -670,8 +682,6 @@ function renderRollout() {
   $("#roTitle").textContent = `Firmware update: ${ro.node}`;
   $("#roPill").className = "pill " + cls; $("#roPill").textContent = label;
   roWaitLine(ro);
-  const p = ro.progress;
-  $("#roBlocks").textContent = p && p.total ? `${p.seen} / ${p.total} blocks` : "";
   renderSteps(ro);
   $("#roError").textContent = ro.status === "failed" || ro.status === "cancelled" ? (ro.error || "") : "";
   const end = ro.finished || status.now;
@@ -699,6 +709,70 @@ function renderRollout() {
   pollRollout();
 }
 
+// Updater output, made readable: names instead of keys, a time and a tag per line, the
+// common retry line reworded, and block progress and reboot probes kept to one updating
+// line. Mechanics (status dumps, clock and RXPS chatter, plan details) are marked
+// "detail" and shown only with "Show all output". run.log keeps the raw text.
+const RO_KEY = "[0-9a-fA-F]{64}";
+const RO_DETAIL = [
+  /^\$ /, /^\[(run|host|clock|rxps|contact)\]/, /^\[work\] (?!retained)/, /^OK +\//, /^ {2}\S/,
+  /^\[source\] (TempRadio (in)?active|Companion v|\d\d:\d\d - |radio\.rxps|OK - (on|off),|verified shared|OTA seeder|ending shared|shared Full Companion|OK - normal radio|ota config:)/,
+  /^\[controller\] (persistent|recovery settings|saved radio)/,
+  /^\[seeder\] (log:|preparing|host compression)/,
+  /^\[preflight\] (fixed remote|waiting [\d.]+s for (the earliest|every RTT|every independent))/,
+  new RegExp(`^\\[${RO_KEY}\\] (> |OTA \\||self body=|ota config:|hazelwood_|Companion |OK - clock set)`),
+];
+function roLineClass(text) {
+  if (/^ERROR|failed after|Interrupted|\bFAIL\b/.test(text)) return "e";
+  if (/retry \d+\/\d+|^warning:|reply was lost|\] ERR /.test(text)) return "w";
+  if (/\bPASS\b|^\[verified\]|accepted the image|is ready$|verified on the normal channel/.test(text)) return "ok";
+  return text.startsWith("[collector]") ? "c" : "";
+}
+const RO_TAGS = {source: "OTA radio", controller: "OTA radio", transmission: "radio"};
+// -> {tag, rest (key-steps text), full (names only), kind (lines that replace each other)}
+function roFormat(text, names) {
+  const name = k => names[k.toLowerCase()] || k.slice(0, 8) + "…";
+  let [, tag, rest] = text.match(/^\[([^\]]+)\] ?(.*)$/) || [null, "", text];
+  if (!tag && rest.startsWith("ERROR: ")) { tag = "error"; rest = rest.slice(7); }
+  tag = new RegExp(`^${RO_KEY}$`).test(tag) ? name(tag) : RO_TAGS[tag] || tag;
+  rest = rest.replace(new RegExp(RO_KEY, "g"), name);
+  const full = rest;
+  // Node replies: drop the watchdog/RXPS tail and the (0d2h30m) restatement.
+  rest = rest.replace(/ \(\d+d\d+h\d+m\)/, "").replace(/; (rx\.watchdog|RXPS effective)=?.*$/, "");
+  let kind = "", m;
+  if ((m = rest.match(/^(.+?) on (.+?) failed; (?:[\w-]+ )?retry (\d+\/\d+): no matching CLI reply/))) {
+    rest = `No reply from ${m[2]} to ${m[1]}; retry ${m[3]}`;
+  } else if ((m = rest.match(/^passive source progress (\d+)\/(\d+)/))) {
+    rest = `${m[1]} of ${m[2]} blocks transferred`; kind = "progress";
+  } else if ((m = rest.match(/^probing `ota self` at (\d+)s \(window (\d+)s\)/))) {
+    rest = `waiting for the node to come back: ${m[1]} s (allows up to ${m[2]} s)`; kind = "probe";
+  } else if (rest === "Validated update plan:") {
+    tag = "plan"; rest = "update plan validated (details under Show all output)";
+  }
+  return {tag, rest, full, kind};
+}
+function roAppendLine(box, ln, names) {
+  const {tag, rest, full, kind} = roFormat(ln.text, names);
+  const detail = RO_DETAIL.some(re => re.test(ln.text));
+  const div = document.createElement("div");
+  div.className = ["ln", roLineClass(ln.text), detail ? "detail" : ""].filter(Boolean).join(" ");
+  const time = new Date(ln.ts * 1000).toLocaleTimeString([], {hour12: false});
+  div.innerHTML = `<span class="t">${time}</span>${tag ? `<span class="tag">${esc(tag)}</span>` : ""}${rest === full ? esc(rest)
+    : `<span class="short">${esc(rest)}</span><span class="full">${esc(full)}</span>`}`;
+  // Replace the previous line of the same kind (progress, probes) instead of adding one.
+  let prev = box.lastElementChild;
+  while (prev && prev.classList.contains("detail")) prev = prev.previousElementSibling;
+  if (kind) div.dataset.kind = kind;
+  if (kind && prev?.dataset.kind === kind) prev.replaceWith(div); else box.appendChild(div);
+}
+const roAllKey = "rolloutAllOutput";
+try { $("#roAll").checked = localStorage.getItem(roAllKey) === "1"; } catch {}
+$("#rolloutLog").classList.toggle("all", $("#roAll").checked);
+$("#roAll").onchange = e => {
+  $("#rolloutLog").classList.toggle("all", e.target.checked);
+  try { localStorage.setItem(roAllKey, e.target.checked ? "1" : "0"); } catch {}
+};
+
 let roFetching = false;
 async function pollRollout() {
   if (roFetching) return;
@@ -708,11 +782,7 @@ async function pollRollout() {
     const box = $("#rolloutLog");
     const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
     for (const ln of d.lines) {
-      const div = document.createElement("div");
-      div.textContent = ln.text;
-      if (/^ERROR|failed|Interrupted/.test(ln.text)) div.className = "e";
-      else if (ln.text.startsWith("[collector]")) div.className = "c";
-      box.appendChild(div);
+      roAppendLine(box, ln, d.state.names || {});
       roSeq = ln.seq;
     }
     if (atEnd) box.scrollTop = box.scrollHeight;
@@ -738,24 +808,56 @@ function roStepIndex(phase) {
   const i = RO_STEPS.findIndex(([, phases]) => phases.includes(phase));
   return i < 0 ? null : i;
 }
+const secs = s => s < 90 ? `${Math.max(0, Math.round(s))} s` : dur(s);
+// How far along the running milestone is: frac 0-1 (null: unknown, shown as activity) and
+// a caption. Prepare counts its sub-steps; Rehearsal and Verify run against the window the
+// runner announced (rollout.py "timer"); Transfer counts blocks.
+function roStepProgress(ro, label) {
+  const now = Date.now() / 1000, t = ro.timer?.phase === label ? ro.timer : null, p = ro.progress;
+  const clamp = f => Math.min(0.97, Math.max(0.03, f));
+  if (label === "Prepare") {
+    const subs = RO_STEPS[0][1], i = Math.max(0, subs.indexOf(ro.phase));
+    return {frac: (i + 0.5) / subs.length, text: `step ${i + 1} of ${subs.length}: ${ro.phase.toLowerCase()}`};
+  }
+  if (label === "Rehearsal") {
+    if (!t?.end) return {frac: null, text: "arming the nodes for a 3-minute test on the OTA channel"};
+    const left = t.end - now;
+    return {frac: clamp((now - t.start) / (t.end - t.start)),
+            text: left > 5 ? `test on the OTA channel; about ${secs(left)} left` : "checking the results"};
+  }
+  if (label === "Transfer") {
+    if (!p?.total) return {frac: null, text: "starting the seeder"};
+    return {frac: Math.max(0.02, p.seen / p.total), text: `${p.seen} of ${p.total} blocks (${Math.round(100 * p.seen / p.total)}%)`};
+  }
+  if (label === "Verify") {
+    if (!t) return {frac: null, text: "the node is rebooting"};
+    return {frac: clamp((now - t.start) / (t.end - t.start)),
+            text: `waiting for the node to come back: ${secs(now - t.start)} (allows up to ${secs(t.end - t.start)})`};
+  }
+  return {frac: null, text: "the node is checking and installing the image"};
+}
 function renderSteps(ro) {
-  const p = ro.progress, ended = ["failed", "cancelled"].includes(ro.status);
+  const ended = ["failed", "cancelled"].includes(ro.status);
   // Runs from before stopped_in was recorded get no failure marker (-1).
   const cur = ro.status === "succeeded" ? RO_STEPS.length
     : roStepIndex(ended || ro.status === "cancelling" ? ro.stopped_in : ro.phase) ?? (ended ? -1 : 0);
+  let detail = "";
   $("#roSteps").innerHTML = RO_STEPS.map(([label], i) => {
     let cls = i < cur ? "done" : "", fill = "";
     if (i === cur) {
       cls = ended ? (ro.status === "failed" ? "bad" : "stop") : "cur";
-      if (cls === "cur") {
-        if (label === "Transfer" && p && p.total) fill = ` style="width:${Math.max(2, Math.round(100 * p.seen / p.total))}%"`;
-        else cls += " indet";
-      }
+      if (cls === "cur" && ro.status !== "cancelling") {
+        const sp = roStepProgress(ro, label);
+        detail = `${label}: ${sp.text}`;
+        if (sp.frac == null) cls += " indet";
+        else fill = ` style="width:${(100 * sp.frac).toFixed(1)}%"`;
+      } else if (cls === "cur") cls += " indet";
     }
     const state = cls.startsWith("done") ? "done" : cls === "bad" ? "failed here" : cls === "stop" ? "stopped here"
       : cls.startsWith("cur") ? "in progress" : "not started";
     return `<div class="step ${cls}" role="listitem" aria-label="${label}: ${state}"><div class="seg"><i${fill}></i></div><div class="lbl">${label}</div></div>`;
   }).join("");
+  $("#roDetail").textContent = detail;
 }
 // Phase, plus why the runner has gone quiet: after a radio restore the node never
 // answered, it waits about 2 hours (and holds a cancel) so a late copy can't hit the next run.
@@ -778,9 +880,8 @@ function roWaitLine(ro) {
 }
 // Between full refreshes: phase and progress only, without re-fetching the log.
 function renderRolloutQuick() {
-  const ro = status.rollout, p = ro.progress;
+  const ro = status.rollout;
   roWaitLine(ro);
-  $("#roBlocks").textContent = p && p.total ? `${p.seen} / ${p.total} blocks` : "";
   renderSteps(ro);
 }
 $("#roCancel").onclick = async () => {

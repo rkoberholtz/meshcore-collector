@@ -36,6 +36,16 @@ PHASE_TAG = re.compile(r"^\[([a-z-]+)\]")
 # hazelwood_repeater v1.18.0.2-hz.105.1 (core v1.18.0) / v1.18.0.2-hz.105.1 hazelwood (core ...)
 VERSION = re.compile(r"v(\d+)\.(\d+)\.(\d+)\.(\d+)(?:-hz\.(\d+)(?:\.(\d+))?)?")
 INSTALLED = "Installed; waiting for the node to reboot and verify"
+# Names for the 64-hex keys in the runner output (the UI shows names): the runner's own
+# contact lines, and the OTA radio's identity line.
+CONTACT = re.compile(r"^\[contact\] ([0-9a-f]{64}) -> (.+?) \[[0-9a-f]{64}\]$")
+SOURCE_ID = re.compile(r"^\[source\] verified shared Full Companion .*identity ([0-9a-f]{64})")
+# Timed phases, so the UI can show how far along they are. The rehearsal: each node is
+# armed for a fixed window ("tempradioat 1 in 1m29s; for 3 mins"), and the runner then
+# waits for every window to expire ("waiting 96.0s for every independent lease ...").
+ARMED = re.compile(r"tempradioat \d+ in (?:(\d+)m)?(\d+)s; for (\d+) mins")
+LEASE_WAIT = re.compile(r"^\[preflight\] waiting ([\d.]+)s for every independent lease")
+REBOOT_PROBE = re.compile(r"^\[reboot\] probing `ota self` at (\d+)s \(window (\d+)s\)")
 # A radio restore the node never answered: the runner sleeps until any queued copy of it
 # can no longer be sent (remote_cli_mutation_drain_seconds in lora_ota.py), and holds a
 # cancel until then, so a late restore can't knock the next update off its channel.
@@ -43,14 +53,15 @@ INSTALLED = "Installed; waiting for the node to reboot and verify"
 WINDOW_MINUTES = (20, 720)
 RESTORE_UNANSWERED = re.compile(r"^\[preflight\] \S+ recovery reply unavailable")
 # Runner tag -> phase shown in the UI. Phases only move forward: preflight-style tags
-# (source, controller, rxps) also appear while restoring, after the transfer.
+# (source, controller, rxps) also appear while restoring, after the transfer. Planning
+# starts at "[run] verify" (the package check, after login); see _parse.
 PHASE_ORDER = ["Starting", "Checking package", "Preparing OTA radio", "Logging in to node", "Planning",
                "Rehearsal on the OTA channel", "Starting seeder", "Transferring", "Transferred", "Installing",
                INSTALLED]
 PHASES = {
     "work": "Starting", "host": "Starting", "package": "Checking package", "run": "Checking package",
     "source": "Preparing OTA radio", "controller": "Preparing OTA radio", "clock": "Preparing OTA radio",
-    "contact": "Preparing OTA radio", "auth": "Logging in to node", "rxps": "Planning",
+    "contact": "Preparing OTA radio", "auth": "Logging in to node", "rxps": "Preparing OTA radio",
     "preflight": "Rehearsal on the OTA channel", "hops": "Rehearsal on the OTA channel",
     "seeder": "Starting seeder", "download": "Transferring", "staged": "Transferred", "install": "Installing",
 }
@@ -221,6 +232,7 @@ class Rollout:
             mota, pubkey,
         ]
         self.lines.clear()
+        names = {pubkey: node, **({relay[1]: relay[0]} if relay else {})}
         self.state = {
             "status": "starting", "node": node, "started": time.time(), "finished": None,
             "phase": "Starting", "progress": None, "error": None, "exit_code": None,
@@ -230,6 +242,9 @@ class Rollout:
             "temp_radio": f"{temp_radio},{minutes}", "work_dir": work,
             "upgrade": upgrade, "last_output": None, "waiting_until": None,
             "relay": relay[0] if relay else None,
+            "names": names,
+            # Timed phase in progress: {"phase", "start", "end"} (end None until known).
+            "timer": None,
             "ota_link": f"USB {self.cfg.usb_port} + WiFi {host}" if self.cfg.connection == "usb" else f"WiFi {host}",
         }
         log.warning("rollout: %s %s -> %s (%s) on %s", node, update.get("base_hash"), target_hash,
@@ -308,6 +323,11 @@ class Rollout:
             self.state["waiting_until"] = None    # the wait is silent: output after a gap ends it
         if m := PROGRESS.search(line):
             self.state["progress"] = {"seen": int(m.group(1)), "total": int(m.group(2))}
+        if m := CONTACT.match(line):
+            self.state["names"][m.group(1)] = m.group(2)
+        elif m := SOURCE_ID.match(line):
+            self.state["names"].setdefault(m.group(1), "OTA radio")
+        self._time_phase(line, now)
         if line.startswith("ERROR: "):
             self.state["error"] = line[7:]
         if self.state["status"] == "cancelling":
@@ -316,5 +336,21 @@ class Rollout:
             current = self.state["phase"]
             if current not in PHASE_ORDER or PHASE_ORDER.index(phase) > PHASE_ORDER.index(current):
                 self.state["phase"] = phase
+        if line.startswith("[run] verify ") and PHASE_ORDER.index(self.state["phase"]) < PHASE_ORDER.index("Planning"):
+            self.state["phase"] = "Planning"     # after login: the package check against the node
         if line.startswith("[install]") and "accepted the image" in line:
             self.state["phase"] = INSTALLED
+
+    def _time_phase(self, line: str, now: float) -> None:
+        t = self.state.get("timer")
+        if line.startswith("[preflight] starting"):
+            self.state["timer"] = {"phase": "Rehearsal", "start": now, "end": None}
+        elif t and t["phase"] == "Rehearsal" and (m := ARMED.search(line)):
+            lead = int(m.group(1) or 0) * 60 + int(m.group(2))
+            t["end"] = max(t["end"] or 0, now + lead + int(m.group(3)) * 60)
+        elif t and t["phase"] == "Rehearsal" and (m := LEASE_WAIT.match(line)):
+            t["end"] = now + float(m.group(1))
+        elif m := REBOOT_PROBE.match(line):
+            if not t or t["phase"] != "Verify":
+                start = now - int(m.group(1))
+                self.state["timer"] = {"phase": "Verify", "start": start, "end": start + int(m.group(2))}
