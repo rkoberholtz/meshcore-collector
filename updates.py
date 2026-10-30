@@ -43,7 +43,7 @@ class Image:
     file: str             # file name
     tag: str = ""         # release tag ("" = local archive)
     path: str = ""        # local path once known/downloaded
-    published: str = ""   # release creation time (ISO 8601), for ordering
+    published: str = ""   # release publish time (ISO 8601), for ordering
 
 
 @dataclass
@@ -201,7 +201,9 @@ class Updates:
                 resp.raise_for_status()
                 releases = await resp.json()
             releases = [r for r in releases if not r.get("draft")]
-            releases.sort(key=lambda r: r.get("created_at", ""))           # oldest first
+            # Oldest first. Not created_at: Gitea gives every release made from one tag push
+            # the same created_at, so ties would leave an older build last. The id breaks ties.
+            releases.sort(key=lambda r: (r.get("published_at") or r.get("created_at", ""), r.get("id", 0)))
             for rel in releases:
                 tag = rel["tag_name"]
                 manifest = self._manifests.get(tag)
@@ -219,7 +221,7 @@ class Updates:
                         if not a.get("base_hash") or not a.get("variant"):
                             continue
                         img = Image(a["base_hash"], env, a["variant"], manifest.get("firmware_version", ""),
-                                    a["file"], tag=tag, published=rel.get("created_at", ""))
+                                    a["file"], tag=tag, published=rel.get("published_at") or rel.get("created_at", ""))
                         by_hash[img.base_hash] = img     # a release beats an archive copy of the same image
                         latest[(env, img.variant)] = img
         self.by_hash, self.latest = by_hash, latest
