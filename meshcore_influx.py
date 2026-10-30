@@ -713,8 +713,13 @@ async def poll_repeater(mc: MeshCore, rpt: NodeCfg, cfg: Config, state: Repeater
         # Running image for update checks (LoRa OTA firmware, admin only): daily, and after a
         # reboot or firmware change. `ota config` first: newer builds only probe their OTA
         # storage on an OTA command other than status/self, and `ota self` reports it.
+        # ota["firmware"] is the version the image was read from: until a reply for the
+        # current version arrives, every poll asks again (the poll right after an update's
+        # reboot often gets no reply, and the old image would otherwise stay for a day).
+        stale = bool(state.ota and state.firmware and state.ota.get("firmware") != state.firmware)
         if (cfg.updates.enabled and session.get("is_admin")
-                and (not state.ota or rebooted or fw_changed or time.time() - state.ota_checked > 86400)):
+                and (not state.ota or rebooted or fw_changed or stale
+                     or time.time() - state.ota_checked > 86400)):
             cli = CliSession(mc, contact, cfg.timeout)
             await cli.start()
             ota: dict = {}
@@ -726,6 +731,7 @@ async def poll_repeater(mc: MeshCore, rpt: NodeCfg, cfg: Config, state: Repeater
                     ota.update(parse(reply))
             if ota.get("base_hash"):
                 ota["checked"] = time.time()
+                ota["firmware"] = state.firmware
                 if state.ota.get("base_hash") not in (None, ota["base_hash"]):
                     log.warning("%s: running image changed %s -> %s", rpt.name,
                                 state.ota["base_hash"], ota["base_hash"])
@@ -734,6 +740,9 @@ async def poll_repeater(mc: MeshCore, rpt: NodeCfg, cfg: Config, state: Repeater
                 log.info("%s: OTA image %s (%s B), %s, bootloader: %s, hops=%s", rpt.name,
                          ota["base_hash"], ota.get("body"), ota.get("store") or ota.get("storage_unsafe"),
                          ota.get("bootloader"), ota.get("hops"))
+            elif state.ota and state.ota.get("firmware") != state.firmware:
+                log.warning("%s: no `ota self` reply since the firmware changed; asking again next poll",
+                            rpt.name)
             else:
                 log.warning("%s: no usable `ota self` reply (firmware without LoRa OTA?)", rpt.name)
                 state.ota_checked = time.time()   # don't retry every poll
