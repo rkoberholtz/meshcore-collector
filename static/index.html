@@ -842,21 +842,30 @@ function renderSteps(ro) {
   const cur = ro.status === "succeeded" ? RO_STEPS.length
     : roStepIndex(ended || ro.status === "cancelling" ? ro.stopped_in : ro.phase) ?? (ended ? -1 : 0);
   let detail = "";
-  $("#roSteps").innerHTML = RO_STEPS.map(([label], i) => {
-    let cls = i < cur ? "done" : "", fill = "";
+  // Built once and then updated in place: re-creating the segments every poll restarted
+  // the activity animation and the width transition, so the bar flickered.
+  const box = $("#roSteps");
+  if (box.children.length !== RO_STEPS.length)
+    box.innerHTML = RO_STEPS.map(([label]) =>
+      `<div class="step" role="listitem"><div class="seg"><i></i></div><div class="lbl">${label}</div></div>`).join("");
+  RO_STEPS.forEach(([label], i) => {
+    let cls = i < cur ? "done" : "", width = "";
     if (i === cur) {
       cls = ended ? (ro.status === "failed" ? "bad" : "stop") : "cur";
       if (cls === "cur" && ro.status !== "cancelling") {
         const sp = roStepProgress(ro, label);
         detail = `${label}: ${sp.text}`;
         if (sp.frac == null) cls += " indet";
-        else fill = ` style="width:${(100 * sp.frac).toFixed(1)}%"`;
+        else width = `${(100 * sp.frac).toFixed(1)}%`;
       } else if (cls === "cur") cls += " indet";
     }
     const state = cls.startsWith("done") ? "done" : cls === "bad" ? "failed here" : cls === "stop" ? "stopped here"
       : cls.startsWith("cur") ? "in progress" : "not started";
-    return `<div class="step ${cls}" role="listitem" aria-label="${label}: ${state}"><div class="seg"><i${fill}></i></div><div class="lbl">${label}</div></div>`;
-  }).join("");
+    const el = box.children[i], bar = el.querySelector("i"), className = `step ${cls}`.trim();
+    if (el.className !== className) el.className = className;
+    if (bar.style.width !== width) bar.style.width = width;
+    el.setAttribute("aria-label", `${label}: ${state}`);
+  });
   $("#roDetail").textContent = detail;
 }
 // Phase, plus why the runner has gone quiet: after a radio restore the node never
