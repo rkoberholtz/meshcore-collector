@@ -87,6 +87,8 @@ main { max-width: 1180px; margin: 0 auto; padding: 20px 16px 48px; }
 .pill.ok { background: var(--ok-bg); color: var(--ok); } .pill.warn { background: var(--warn-bg); color: var(--warn); }
 .pill.bad { background: var(--bad-bg); color: var(--bad); } .pill.info { background: var(--info-bg); color: var(--info); }
 .pill.off { background: var(--line); color: var(--muted); }
+a.pill { text-decoration: none; } a.pill:hover { filter: brightness(.95); } a.pill:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
+.pill.hdr::before { content: none; } .pill.hdr svg { width: 15px; height: 15px; margin: -2px 0; }
 button.btn, a.btn { font: inherit; font-weight: 550; border-radius: 7px; padding: 7px 13px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; text-decoration: none; display: inline-block; }
 button.btn:hover { border-color: var(--muted); }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
@@ -237,8 +239,9 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
     <button class="btn sm" id="menuBtn" type="button" aria-controls="tabs" aria-expanded="false" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     <div class="brand mob"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="20" r="4" fill="var(--accent)"/><path d="M8 20a8 8 0 0 1 16 0M3 20a13 13 0 0 1 26 0" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round"/></svg>MeshCore Collector</div>
     <span class="spacer"></span>
-    <span id="hdrCompanion" class="pill off">Companion</span>
-    <span id="hdrInflux" class="pill off">InfluxDB</span>
+    <a id="hdrPoller" class="pill off hdr" href="#companion" data-goto="companion" data-target="connCard">Poller <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="10" r="1.6"/><path d="M12 12v9M9 21h6M8.5 6.5a5 5 0 0 0 0 7M15.5 6.5a5 5 0 0 1 0 7M5.6 4a8.8 8.8 0 0 0 0 12M18.4 4a8.8 8.8 0 0 1 0 12"/></svg></a>
+    <a id="hdrOta" class="pill off hdr" href="#ota" data-goto="ota" data-target="installCard">OTA <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="10" r="1.6"/><path d="M12 12v9M9 21h6M8.5 6.5a5 5 0 0 0 0 7M15.5 6.5a5 5 0 0 1 0 7M5.6 4a8.8 8.8 0 0 0 0 12M18.4 4a8.8 8.8 0 0 1 0 12"/></svg></a>
+    <a id="hdrInflux" class="pill off" href="#influx" data-goto="influx">InfluxDB</a>
     <button class="btn sm" id="logoutBtn">Sign out</button>
   </div>
 </header>
@@ -325,7 +328,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         </div>
       </div>
     </div>
-    <div class="card">
+    <div class="card" id="connCard">
       <h2>Connection <button class="qhelp" type="button" data-help="help-companion-conn" aria-label="Help: Connection" title="Help">?</button></h2>
       <form id="connForm">
         <div class="grid">
@@ -429,8 +432,9 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <div class="formfoot"><button class="btn primary" type="submit">Save</button><span class="msg" id="updMsg"></span></div>
       </form>
     </div>
-    <div class="card">
+    <div class="card" id="installCard">
       <h2>Installing <button class="qhelp" type="button" data-help="help-ota-install" aria-label="Help: Installing" title="Help">?</button></h2>
+      <div class="small" id="otaRadioState" style="margin:-4px 0 12px"></div>
       <form id="rollForm">
         <label class="cb"><input type="checkbox" name="enabled"> Allow installs from the web UI</label>
         <div class="grid" style="margin-top:12px">
@@ -521,13 +525,17 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <h2>Getting started</h2>
       <ol class="howto">
         <li><b>Companion radio → Connection:</b> connect the radio attached to this server (USB, TCP or Bluetooth). It must run
-          companion radio firmware. The header's <i>Radio</i> pill turns green when it is connected.</li>
+          companion radio firmware. The header's <i>Poller</i> pill turns green when it is connected.</li>
         <li><b>InfluxDB:</b> enter the database details and press <i>Test connection</i>. The <i>InfluxDB</i> pill shows
           <i>writing</i> once points are going in.</li>
         <li><b>Nodes → Add node:</b> pick repeaters and companions your radio has heard. A node must be in the radio's contact
           list, which happens when the radio hears its advert.</li>
         <li><b>Polling defaults:</b> set how often nodes are polled. 15 minutes suits most nodes.</li>
       </ol>
+      <p><b>The header pills</b> show the state of the <b>Poller</b> radio (the one that polls your nodes), the
+        <b>OTA</b> radio (the one that sends firmware updates: green when it answers ping, blue while an update runs) and
+        <b>InfluxDB</b>. Green is fine, red needs attention, grey is not set up. Hover one for details; click it to go to
+        its settings.</p>
       <p class="muted">Changes apply at once, with no restart. They are saved to the server's <code>config.toml</code>, which can
         also be edited by hand; the collector reloads it.</p>
     </div>
@@ -673,6 +681,8 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <dt>Relay</dt><dd>For a node the OTA radio barely reaches: a repeater that hears both well forwards the transfer. It
           also moves to the OTA channel, needs the same admin password, and must have forwarding on. If it is off, the dialog
           offers to turn it on for the update; it is set back afterwards.</dd>
+        <dt>OTA radio status</dt><dd>The collector pings the OTA radio every minute (ping only, so it never takes the
+          radio's connection from the updater). It is also the <b>OTA</b> pill in the header.</dd>
         <dt>Rehearsal</dt><dd>Every update first tests the link on the OTA channel for 3 minutes. If it doesn't hold,
           everything returns to normal and nothing is transferred.</dd>
         <dt>Install anyway</dt><dd>Shown when both builds predate the <code>-hz.U.L</code> version scheme, so the collector
@@ -762,7 +772,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
           cause, then press Resume.</dd>
         <dt>The InfluxDB pill shows error</dt><dd>Hover it for the message, then use <i>Test connection</i> on the InfluxDB
           page.</dd>
-        <dt>The Radio pill shows disconnected</dt><dd>Check the cable or network, then press <i>Reconnect</i> on the
+        <dt>The Poller pill is red</dt><dd>Check the cable or network, then press <i>Reconnect</i> on the
           Companion radio page. The phone app can't be connected to the same radio at the same time.</dd>
       </dl>
     </div>
@@ -955,6 +965,13 @@ $("#tabs").addEventListener("click", e => {
   history.replaceState(null, "", "#" + b.dataset.tab);
   navOpen(false); refresh();
 });
+$("header").addEventListener("click", e => {
+  const a = e.target.closest("a[data-goto]"); if (!a) return;
+  e.preventDefault();
+  $(`#tabs [data-tab="${a.dataset.goto}"]`).click();
+  if (a.dataset.target) document.getElementById(a.dataset.target)?.scrollIntoView({block: "start"});
+  else window.scrollTo(0, 0);
+});
 // Sidebar: collapsed to icons on wide screens (remembered), a drawer on phones.
 function navOpen(open) {
   document.body.classList.toggle("nav-open", open);
@@ -1012,15 +1029,35 @@ async function refresh() {
   } catch (err) { console.warn(err); }
 }
 
+// Header pills: state by colour, the words in the tooltip. Each links to where it is set up
+// (OTA: to the update card while one runs).
+function headerPill(el, cls, text) {
+  el.className = `pill ${cls}${el.id === "hdrInflux" ? "" : " hdr"}`;
+  el.title = text; el.setAttribute("aria-label", text);
+}
+function otaState() {
+  const ro = status.rollout || {}, o = status.ota_radio || {};
+  if (RO_BUSY.includes(ro.status)) return ["info", `OTA radio: updating ${ro.node}`];
+  if (!ro.enabled) return ["off", "OTA radio: installs are turned off"];
+  if (o.ok === true) return ["ok", "OTA radio: answers ping"];
+  if (o.ok === false) return ["bad", `OTA radio: not reachable (${o.error || "no reply to ping"})`];
+  return ["info", o.error ? `OTA radio: ${o.error}` : "OTA radio: checking"];
+}
 function renderHeader() {
   const c = status.companion, i = status.influx;
-  const hc = $("#hdrCompanion"), hi = $("#hdrInflux");
-  hc.className = "pill " + (c.connected ? "ok" : c.configured ? "bad" : "off");
-  hc.textContent = c.connected ? `Radio: ${c.name || "connected"}` : c.configured ? "Radio: disconnected" : "Radio: not set up";
-  hc.title = c.error || "";
+  const hi = $("#hdrInflux");
+  headerPill($("#hdrPoller"), c.connected ? "ok" : c.configured ? "bad" : "off",
+    "Poller radio: " + (c.connected ? "connected" : c.configured ? `disconnected${c.error ? ` (${c.error})` : ""}` : "not set up"));
+  const [ocls, otext] = otaState(), busy = ocls === "info" && RO_BUSY.includes(status.rollout?.status);
+  headerPill($("#hdrOta"), ocls, otext);
+  $("#hdrOta").dataset.goto = busy ? "repeaters" : "ota";
+  $("#hdrOta").dataset.target = busy ? "rolloutCard" : "installCard";
+  const o = status.ota_radio || {};
+  $("#otaRadioState").innerHTML = status.rollout?.enabled
+    ? `<span class="pill ${ocls}">${esc(otext.replace("OTA radio: ", ""))}</span>${o.ts ? ` <span class="muted">checked ${ago(o.ts, status.now)}</span>` : ""}` : "";
   hi.className = "pill " + (!i.configured ? "off" : i.ok === false ? "bad" : i.ok ? "ok" : "info");
   hi.textContent = !i.configured ? "InfluxDB: not set up" : i.ok === false ? "InfluxDB: error" : i.ok ? "InfluxDB: writing" : "InfluxDB: waiting";
-  hi.title = i.error || "";
+  hi.title = i.error || "InfluxDB settings";
   if (status.dry_run) { hi.className = "pill warn"; hi.textContent = "Dry run"; }
 }
 

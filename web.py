@@ -205,6 +205,7 @@ class Api:
                         "repo": col.cfg.updates.repo, "next_check": col.updates.next_due(),
                         "check": "running" if col.update_checking else
                                  "queued" if col._update_check_requested else None},
+            "ota_radio": col.ota_radio,
             "rollout": {**col.rollout.state, "enabled": col.cfg.rollout.enabled,
                         "forwarding_restore": {n: {"repeat": fr["repeat"], "error": fr.get("error"),
                                                    "attempts": fr.get("attempts", 0)}

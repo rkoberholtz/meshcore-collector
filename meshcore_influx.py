@@ -1114,6 +1114,7 @@ class Collector:
         self.mc: Optional[MeshCore] = None
         self.companion = {"connected": False, "name": None, "error": None, "since": None}
         self.influx_status: dict = {"ok": None, "error": None, "last_write": None, "points": 0}
+        self.ota_radio: dict = {"ok": None, "ts": None, "error": None}   # ping of the OTA radio, for the web UI
         self.local: dict = {"ts": None, "stats": {}, "unsupported": [], "error": None}
         self._local_last = 0.0
         self._location_last = 0.0
@@ -1784,7 +1785,38 @@ class Collector:
             self._save_state()
         return True
 
+    OTA_PING_SECONDS = 60
+
+    async def ota_ping_loop(self) -> None:
+        """Whether the OTA radio answers ping, for the web UI. ICMP only: its companion
+        ports take one client at a time, and the updater needs them."""
+        while not self.stopping:
+            host = self.cfg.rollout.ota_radio if self.cfg.rollout.enabled else ""
+            if not host:
+                self.ota_radio = {"ok": None, "ts": None, "error": None}
+            else:
+                try:
+                    proc = await asyncio.create_subprocess_exec(
+                        "ping", "-c", "1", "-W", "2", host,
+                        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+                    _, err = await proc.communicate()
+                    ok, error = proc.returncode == 0, None if proc.returncode == 0 else (
+                        err.decode(errors="replace").strip() or "no reply to ping")
+                except OSError as e:
+                    ok, error = None, f"can't run ping: {e}"
+                if ok != self.ota_radio["ok"]:
+                    log.info("OTA radio %s %s", host, "answers ping" if ok else f"not reachable ({error})")
+                self.ota_radio = {"ok": ok, "ts": time.time(), "error": error}
+            await asyncio.sleep(self.OTA_PING_SECONDS)
+
     async def run(self) -> None:
+        pinger = asyncio.create_task(self.ota_ping_loop())
+        try:
+            await self._run()
+        finally:
+            pinger.cancel()
+
+    async def _run(self) -> None:
         while not self.stopping:
             self.wake.clear()
             self.reload_if_changed()
