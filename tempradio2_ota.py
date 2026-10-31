@@ -42,6 +42,11 @@ LINK_CHECK_SECONDS = 120
 STATUS_EVERY = 45
 STALL_SECONDS = 600
 REBOOT_WINDOW = 300
+# The OTA radio closes its seeder link (TCP 5001) now and then mid-transfer (motatool serve
+# then prints "bye" and exits 0). Serve again, as lora_ota.py's seeder does; the node keeps
+# its partial download and asks for the remaining blocks.
+MAX_RECONNECTS = 3
+RECONNECT_DELAY = 5
 
 
 class Fail(Exception):
@@ -258,23 +263,48 @@ async def run(a: argparse.Namespace) -> int:
             raise Fail(f"the OTA radio's temporary radio is not as requested: {r}")
 
         serve_log = os.path.join(a.work_dir, "serve.log")
+        seeder_host, seeder_port = split_host(a.source_tcp, 5001)
+
+        async def serve() -> asyncio.subprocess.Process:
+            """Start motatool serve (appending to serve.log) and wait until it is attached."""
+            offset = os.path.getsize(serve_log) if os.path.exists(serve_log) else 0
+            with open(serve_log, "a") as out:
+                proc = await asyncio.create_subprocess_exec(
+                    a.motatool, "serve", "--dir", serve_dir, "--tcp", f"{seeder_host}:{seeder_port}", "-v",
+                    stdout=out, stderr=asyncio.subprocess.STDOUT)
+            t0 = time.monotonic()
+            while "serving on" not in (text := open(serve_log).read()[offset:]):
+                if proc.returncode is not None or time.monotonic() - t0 > 180:
+                    raise Fail(f"motatool serve did not start: {text.strip()[-300:]}")
+                await asyncio.sleep(1)
+            return proc
+
+        reconnects = 0
+
+        async def seeder_check() -> bool:
+            """Serve again if the OTA radio closed the seeder link; True if it was restarted."""
+            nonlocal seeder, reconnects
+            if seeder.returncode is None:
+                return False
+            if reconnects >= MAX_RECONNECTS:
+                raise Fail(f"the OTA radio closed the seeder link {reconnects + 1} times (motatool serve exit "
+                           f"code {seeder.returncode})")
+            reconnects += 1
+            say(f"[seeder] the source closed the seeder link; reconnecting ({reconnects}/{MAX_RECONNECTS})")
+            await asyncio.sleep(RECONNECT_DELAY)
+            seeder = await serve()
+            say("[seeder] reconnected")
+            return True
+
         # The seeder starts before the link check here (lora_ota.py: after its rehearsal), so its
         # lines are [preflight] ones and the UI stays on that milestone until the transfer.
-        seeder_host, seeder_port = split_host(a.source_tcp, 5001)
-        with open(serve_log, "w") as out:
-            seeder = await asyncio.create_subprocess_exec(
-                a.motatool, "serve", "--dir", serve_dir, "--tcp", f"{seeder_host}:{seeder_port}", "-v",
-                stdout=out, stderr=asyncio.subprocess.STDOUT)
         say("[preflight] starting motatool serve")
-        t0 = time.monotonic()
-        while "serving on" not in (text := open(serve_log).read()):
-            if seeder.returncode is not None or time.monotonic() - t0 > 180:
-                raise Fail(f"motatool serve did not start: {text.strip()[-300:]}")
-            await asyncio.sleep(1)
+        seeder = await serve()
         say(f"[preflight] serving {pkg['mid']} on the OTA channel")
 
         t0 = time.monotonic()
         while True:
+            await seeder_check()
             r = await node.cli("ota ls")
             say(f"[preflight] ota ls: {r!r}")
             if r and pkg["mid"] in r.upper():
@@ -289,7 +319,10 @@ async def run(a: argparse.Namespace) -> int:
         pulled = True
         last, last_change, started = None, time.monotonic(), time.monotonic()
         while True:
-            await asyncio.sleep(STATUS_EVERY)
+            for _ in range(STATUS_EVERY):
+                await asyncio.sleep(1)
+                if await seeder_check():
+                    last_change = time.monotonic()      # the stall timer restarts with the link
             r = await node.cli("ota status", timeout=40)
             if r and (m := re.search(r"(?:downloading|ready to install) (\d+)/(\d+)", r)):
                 done = (int(m.group(1)), int(m.group(2)))
