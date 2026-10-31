@@ -199,6 +199,7 @@ class Api:
             "advert": {**col.advert, "interval_hours": col.cfg.advert_hours, "flood_default": col.cfg.advert_flood,
                        "next_auto": col.advert_next_due()},
             "updates": {**col.updates.status, "enabled": col.cfg.updates.enabled,
+                        "release_list": col.updates.release_list,
                         "repo": col.cfg.updates.repo, "next_check": col.updates.next_due(),
                         "check": "running" if col.update_checking else
                                  "queued" if col._update_check_requested else None},
@@ -289,6 +290,7 @@ class Api:
                 "start": str(s.get("start", "")), "end": str(s.get("end", "")),
                 "soak_hours": int(s.get("soak_hours", 24)),
                 **({"canary": str(s["canary"])} if s.get("canary") else {}),
+                **({"release": str(s["release"]).strip()} if s.get("release") else {}),
                 "nodes": [{"name": str(n.get("name", "")), **({"relay": str(n["relay"])} if n.get("relay") else {})}
                           for n in s.get("nodes", [])],
             } for s in body.get("schedules", [])]

@@ -87,6 +87,7 @@ temp_radio_minutes = 155        # OTA window; lora_ota.py warns below 155 (its w
 # end = "03:00"                  # earlier than start = the next morning
 # soak_hours = 24                # install a release only once it is this old
 # canary = "KM-Test"             # others wait until this node runs the release (optional)
+# release = "build-1f209f84"     # pin this release instead of following the newest (optional)
 # nodes = [{ name = "KM-Test" }, { name = "Treebeard", relay = "KM-Test" }]   # in install order
 
 [web]

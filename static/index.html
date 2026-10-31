@@ -540,6 +540,8 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
           <span class="hint">Earlier than the start time = the next morning. No new update starts after this.</span></label>
         <label class="f">Release age (hours) <input type="number" name="soak_hours" min="0" max="1440" required>
           <span class="hint">A release is installed only once it is this old, so a bad build can be pulled first.</span></label>
+        <label class="f">Release <select name="release"></select>
+          <span class="hint">Pin one release to roll out, or follow the newest. Nodes already on a newer build are left alone.</span></label>
         <label class="f">Canary <select name="canary"></select>
           <span class="hint">Other nodes wait until this node runs the release. It can be on this schedule too; it goes first.</span></label>
       </div>
@@ -783,7 +785,7 @@ function renderAuto() {
       <div class="row"><h3>${esc(s.name)}</h3>${open}<span class="spacer"></span>
         <button class="btn sm" data-act="edit-sched" data-i="${i}">Edit</button></div>
       <div class="muted small" style="margin-top:4px">${esc(days)} · may start ${esc(s.start)}–${esc(s.end)}${s.end < s.start ? " (next day)" : ""}
-        · releases at least ${s.soak_hours ?? 24} h old${s.canary ? ` · after ${esc(s.canary)}` : ""}${lv.next_window && !lv.window_open ? ` · next window ${when(lv.next_window)}` : ""}</div>
+        · ${s.release ? `<b>pinned to ${esc(s.release)}</b>` : "newest release"}, at least ${s.soak_hours ?? 24} h old${s.canary ? ` · after ${esc(s.canary)}` : ""}${lv.next_window && !lv.window_open ? ` · next window ${when(lv.next_window)}` : ""}</div>
       ${rows ? `<table class="rtable"><thead><tr><th>Node</th><th>Reached</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>`
              : '<div class="muted small" style="margin-top:8px">No nodes on this schedule yet.</div>'}
     </div>`;
@@ -825,6 +827,11 @@ function openSchedule(i) {
   schedForm.name.value = s.name; schedForm.start.value = s.start; schedForm.end.value = s.end;
   schedForm.soak_hours.value = s.soak_hours ?? 24;
   const reps = status.nodes.filter(n => n.type === "repeater").map(n => n.name);
+  const rels = status.updates?.release_list || [];
+  const relDate = r => r.published ? new Date(r.published).toLocaleDateString([], {month: "short", day: "numeric"}) : "";
+  schedForm.release.innerHTML = `<option value="">Newest release (follow new builds)</option>` +
+    (s.release && !rels.some(r => r.tag === s.release) ? `<option value="${esc(s.release)}" selected>${esc(s.release)} (not found)</option>` : "") +
+    rels.map(r => `<option value="${esc(r.tag)}" ${r.tag === s.release ? "selected" : ""}>${esc(r.tag)} · ${esc(shortVer(r.version))} · ${relDate(r)}</option>`).join("");
   schedForm.canary.innerHTML = `<option value="">None</option>` +
     reps.map(n => `<option value="${esc(n)}" ${n === s.canary ? "selected" : ""}>${esc(n)}</option>`).join("");
   $("#schedDays").innerHTML = DAYS.map(([d, l]) =>
@@ -854,7 +861,7 @@ schedForm.addEventListener("submit", async e => {
   nodes = [...nodes.filter(n => n.name === canary), ...nodes.filter(n => n.name !== canary)];   // canary first
   const s = {name: f.name.value.trim(), days: $$("#schedDays input:checked").map(cb => cb.value),
              start: f.start.value, end: f.end.value, soak_hours: num(f.soak_hours.value) ?? 24,
-             ...(canary ? {canary} : {}), nodes};
+             ...(canary ? {canary} : {}), ...(f.release.value ? {release: f.release.value} : {}), nodes};
   const scheds = [...(config.auto_update?.schedules || [])];
   if (schedEditing >= 0) scheds[schedEditing] = s; else scheds.push(s);
   try { await saveAuto(scheds); schedDlg.close(); }

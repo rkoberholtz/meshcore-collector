@@ -9,6 +9,10 @@ update is ready and allowed:
     update "ready" and a real upgrade --> release older than soak_hours --> canary node
     already runs that release --> not paused, not yet tried in this window --> Rollout.start
 
+A schedule can pin a release: its nodes then go to that release instead of the newest
+(a node already on a newer build is left alone; nothing is downgraded). The soak time and
+the canary apply to the pinned release.
+
 A run may start only inside the window; it can finish after it. A failed or cancelled
 automatic run is retried in the next window; after FAILURES_TO_PAUSE in a row the node is
 paused until it is resumed in the web UI or updated by hand.
@@ -34,6 +38,7 @@ class Schedule:
     canary: str = ""                 # node that must run the release first ("" = none); it may
                                      # be assigned here too, ahead of the others
     nodes: tuple[tuple[str, str], ...] = ()   # (node, relay or "") in install order
+    release: str = ""                # pinned release tag ("" = follow the newest release)
 
     def _times(self) -> tuple[dt.time, dt.time]:
         return tuple(dt.time(*map(int, t.split(":"))) for t in (self.start, self.end))
@@ -81,7 +86,7 @@ class AutoUpdateCfg:
             if name.lower() in names:
                 raise ValueError(f"[auto_update]: two schedules are named {name!r}")
             names.add(name.lower())
-            if unknown := set(s) - {"name", "days", "start", "end", "soak_hours", "canary", "nodes"}:
+            if unknown := set(s) - {"name", "days", "start", "end", "soak_hours", "canary", "nodes", "release"}:
                 raise ValueError(f"{where}: unknown setting(s) {', '.join(sorted(unknown))}")
             days = tuple(d for d in DAYS if d in {str(x).lower()[:3] for x in s.get("days", [])})
             if not days:
@@ -109,7 +114,10 @@ class AutoUpdateCfg:
                     raise ValueError(f"{where}: relay {relay!r} for {node} is not another configured repeater")
                 assigned[node] = name
                 nodes.append((node, relay))
-            schedules.append(Schedule(name, days, start, end, soak, canary, tuple(nodes)))
+            release = str(s.get("release", "") or "").strip()
+            if release and not re.fullmatch(r"[\w.\-+]{1,100}", release):
+                raise ValueError(f"{where}: release must be a release tag, e.g. build-1f209f84")
+            schedules.append(Schedule(name, days, start, end, soak, canary, tuple(nodes), release))
         return cls(enabled=bool(raw.get("enabled", False)), schedules=tuple(schedules))
 
     def schedule_of(self, node: str) -> Optional[tuple[Schedule, str]]:
@@ -132,12 +140,16 @@ def evaluate(sched: Schedule, node: str, update: dict, upgrade: Optional[bool], 
     `until` is when a waiting state may change by itself (soak end, next window)."""
     if auto.get("paused"):
         return "paused", f"paused after {auto.get('failures', FAILURES_TO_PAUSE)} failed automatic updates in a row", None
-    status = update.get("status")
+    status, pin = update.get("status"), sched.release
     if status == "up_to_date":
-        return "idle", "up to date", None
+        return "idle", f"on the pinned release {pin}" if pin else "up to date", None
+    if pin and status == "no_release":
+        return "blocked", update.get("message") or f"pinned release {pin} not found", None
     if status != "ready":
         return "idle", "no update package ready" + (f" ({status.replace('_', ' ')})" if status else ""), None
     tag = update.get("latest_tag", "")
+    if pin and upgrade is False:
+        return "idle", f"runs a newer build than the pinned {pin}; left alone", None
     if upgrade is not True:
         return "blocked", ("the release is not newer than the running firmware" if upgrade is False else
                            "the version identifiers don't show this is an upgrade; install it by hand"), None

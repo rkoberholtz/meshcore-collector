@@ -324,6 +324,11 @@ the first assigned node whose update is ready, using the Installing defaults, wh
 - the schedule's **canary**, if set, already runs that release. The canary can be on the
   same schedule; it is listed first, so it updates first and the rest follow in the same window.
 
+A schedule can also **pin a release**: its nodes are then taken to that release instead of
+the newest one, so a rollout moves only when you change the pin. Nodes already on a newer
+build are left alone (nothing is downgraded), and the release age and canary apply to the
+pinned release. Manual installs from the Nodes tab still offer the newest release.
+
 Each node gets one try per window. A failed or cancelled automatic update is retried in
 the next window; after two in a row the node is **paused** until you press Resume (or a
 manual install succeeds). A relay with forwarding off is turned on for the update and set

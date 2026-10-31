@@ -149,6 +149,8 @@ class Updates:
         self.cfg = cfg
         self.by_hash: dict[str, Image] = {}
         self.latest: dict[tuple[str, str], Image] = {}      # (env, variant) -> newest release image
+        self.by_tag: dict[str, dict[tuple[str, str], Image]] = {}   # release -> its images, for pinning
+        self.release_list: list[dict] = []                   # newest first: tag, version, published
         self.status: dict = {"checked": None, "error": None, "latest_tag": None, "releases": 0}
         self._last_check = 0.0
         self._manifests: dict[str, dict] = {}                # tag -> manifest (cached)
@@ -162,9 +164,7 @@ class Updates:
 
     def published(self, tag: str) -> Optional[float]:
         """Publish time (epoch) of a release in the index, for the auto-update soak time."""
-        when = next((img.published for img in self.latest.values() if img.tag == tag and img.published), "")
-        if not when:
-            when = next((img.published for img in self.by_hash.values() if img.tag == tag and img.published), "")
+        when = next((img.published for img in self.by_tag.get(tag, {}).values() if img.published), "")
         try:
             return datetime.fromisoformat(when.replace("Z", "+00:00")).timestamp() if when else None
         except ValueError:
@@ -206,6 +206,8 @@ class Updates:
 
         api = f"{self.cfg.gitea_url}/api/v1/repos/{self.cfg.repo}/releases?limit=50"
         latest: dict[tuple[str, str], Image] = {}
+        by_tag: dict[str, dict[tuple[str, str], Image]] = {}
+        release_list: list[dict] = []
         timeout = aiohttp.ClientTimeout(total=60)
         async with aiohttp.ClientSession(headers=self._headers(), timeout=timeout) as http:
             async with http.get(api) as resp:
@@ -235,7 +237,11 @@ class Updates:
                                     a["file"], tag=tag, published=rel.get("published_at") or rel.get("created_at", ""))
                         by_hash[img.base_hash] = img     # a release beats an archive copy of the same image
                         latest[(env, img.variant)] = img
-        self.by_hash, self.latest = by_hash, latest
+                        by_tag.setdefault(tag, {})[(env, img.variant)] = img
+                if tag in by_tag:
+                    release_list.insert(0, {"tag": tag, "version": manifest.get("firmware_version", ""),
+                                            "published": rel.get("published_at") or rel.get("created_at", "")})
+        self.by_hash, self.latest, self.by_tag, self.release_list = by_hash, latest, by_tag, release_list
         newest = releases[-1]["tag_name"] if releases else None
         if newest != self.status["latest_tag"]:
             log.info("firmware releases: %d, newest %s; %d known images", len(releases), newest, len(by_hash))
@@ -265,15 +271,17 @@ class Updates:
         return path
 
     # ---- per-node check ----
-    async def check(self, ota: dict, previous: Optional[dict] = None) -> Optional[dict]:
+    async def check(self, ota: dict, previous: Optional[dict] = None, tag: str = "") -> Optional[dict]:
         """Evaluate one node from its recorded `ota` info. Returns the update dict, or the
-        previous one unchanged when neither the node's image nor the release index changed."""
+        previous one unchanged when neither the node's image nor the release index changed.
+        tag: a pinned release (auto-update schedules) instead of the newest one; the dict
+        then describes that release, with the same keys."""
         if not self.cfg.enabled or not ota.get("base_hash"):
             return None
         if not self.by_hash:      # index not loaded (e.g. Gitea unreachable): keep what we had
             return previous
         base_hash = ota["base_hash"]
-        key = f"{base_hash}:{self.status['latest_tag']}"
+        key = f"{base_hash}:{tag or self.status['latest_tag']}"
         if previous and previous.get("key") == key and previous.get("status") != "error":
             return previous
         res: dict = {"key": key, "checked": time.time(), "base_hash": base_hash}
@@ -284,9 +292,13 @@ class Updates:
                     "message": "running image not found in any release or archive folder"}
         res.update(current_version=base.version, current_tag=base.tag or "archive",
                    env=base.env, variant=base.variant)
-        target = self.latest.get((base.env, base.variant))
+        if tag and tag not in self.by_tag:
+            return {**res, "status": "no_release", "latest_tag": tag,
+                    "message": f"pinned release {tag} is not among the last 50 releases (deleted?)"}
+        target = (self.by_tag[tag] if tag else self.latest).get((base.env, base.variant))
         if target is None:
-            return {**res, "status": "no_release", "message": f"no release has {base.env} {base.variant}"}
+            return {**res, "status": "no_release",
+                    "message": f"{tag or 'no release'} has no {base.env} {base.variant} image"}
         res.update(latest_version=target.version, latest_tag=target.tag)
         if target.base_hash == base_hash:
             return {**res, "status": "up_to_date", "message": ""}

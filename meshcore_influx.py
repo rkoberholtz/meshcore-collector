@@ -297,6 +297,7 @@ class RepeaterState:
     ota_checked: float = 0.0           # epoch of the last OTA query
     update: dict = field(default_factory=dict)   # result of the last update check (updates.py)
     auto: dict = field(default_factory=dict)     # automatic updates (autoupdate.py): failures, paused, last
+    pinned: dict = field(default_factory=dict)   # update to its schedule's pinned release ({} = no pin)
 
     def interval(self, rpt: NodeCfg) -> int:
         return rpt.battery.interval if self.low_power else rpt.interval
@@ -1290,7 +1291,8 @@ class Collector:
 
     # ---- LoRa OTA rollouts (rollout.py; through the OTA radio, not our companion) ----
     def start_rollout(self, name: str, temp_radio: str = "", allow_non_upgrade: bool = False,
-                      temp_minutes: Optional[int] = None, relay_name: str = "") -> None:
+                      temp_minutes: Optional[int] = None, relay_name: str = "",
+                      update: Optional[dict] = None) -> None:
         """Raises ValueError/RuntimeError with a user-readable message."""
         rpt = next((r for r in self.cfg.nodes if r.name == name), None)
         if rpt is None or rpt.kind != "repeater":
@@ -1310,7 +1312,7 @@ class Collector:
                 raise RuntimeError(f"{relay_name} is being polled; try again in a moment")
             relay = (relay_name, ((find_contact(self.mc, via) if self.mc else None) or {}).get("public_key", ""))
         st = self.states[name]
-        self.rollout.start(name, (contact or {}).get("public_key", ""), rpt.password, st.update,
+        self.rollout.start(name, (contact or {}).get("public_key", ""), rpt.password, update or st.update,
                            st.firmware, temp_radio, allow_non_upgrade, temp_minutes, relay)
         self.wake.set()
 
@@ -1357,18 +1359,30 @@ class Collector:
             cs = self.states.get(node)
             return cs.update.get("current_tag", "") if cs else ""
 
-        state, reason, until = au.evaluate(sched, name, st.update,
-                                           ro.is_upgrade(st.firmware, st.update.get("latest_version", "")),
+        upd = self._auto_update_for(sched, st)
+        state, reason, until = au.evaluate(sched, name, upd,
+                                           ro.is_upgrade(st.firmware, upd.get("latest_version", "")),
                                            st.auto, clock, published, canary_tag)
         if not self.cfg.auto_update.enabled and state not in ("paused", "idle"):
             state, reason, until = "off", "automatic updates are turned off", None
         nxt = sched.next_start(clock)
         return {"schedule": sched.name, "relay": relay, "state": state, "reason": reason,
+                "release": sched.release, "target_version": upd.get("latest_version"),
                 "until": until.timestamp() if until else None,
                 "next_window": nxt.timestamp() if nxt else None,
                 "window_open": sched.window_at(clock) is not None,
                 "failures": st.auto.get("failures", 0), "paused": bool(st.auto.get("paused")),
                 "last": st.auto.get("last")}
+
+    @staticmethod
+    def _auto_update_for(sched: "au.Schedule", st: RepeaterState) -> dict:
+        """The update a schedule installs: to its pinned release, or the newest."""
+        if not sched.release:
+            return st.update
+        if st.pinned.get("key", "").endswith(":" + sched.release):
+            return st.pinned
+        return {"status": "checking", "latest_tag": sched.release,
+                             "message": f"building the delta to {sched.release}"}
 
     def auto_next_due(self) -> Optional[float]:
         """Wake for the earliest soak end or window start of a node with a ready update."""
@@ -1401,9 +1415,10 @@ class Collector:
         window = sched.window_at(datetime.datetime.now())
         if window is None:
             return
-        tag = st.update.get("latest_tag", "")
-        log.warning("%s: automatic update to %s (schedule %s%s)", name, tag, sched.name,
-                    f", via {relay}" if relay else "")
+        upd = self._auto_update_for(sched, st)
+        tag = upd.get("latest_tag", "")
+        log.warning("%s: automatic update to %s (schedule %s%s%s)", name, tag, sched.name,
+                    ", pinned" if sched.release else "", f", via {relay}" if relay else "")
         enabled_fwd = False
         try:
             # Same as the Install dialog with "turn forwarding on" ticked: a relay with
@@ -1411,7 +1426,7 @@ class Collector:
             if relay and await self.get_forwarding(relay) == "off":
                 enabled_fwd = True
                 await self.enable_forwarding_for_update(relay)
-            self.start_rollout(name, relay_name=relay)
+            self.start_rollout(name, relay_name=relay, update=upd)
         except (ValueError, RuntimeError, asyncio.TimeoutError) as e:
             if enabled_fwd and relay in self.forwarding_restore:
                 self.forwarding_restore[relay]["next_try"] = 0     # nothing started: put it back now
@@ -1440,8 +1455,10 @@ class Collector:
         r, st = next((r for r in self.cfg.nodes if r.name == name), None), self.states.get(name)
         if r is None or st is None or not self.cfg.updates.enabled:
             return
-        if p := await self._evaluate_update(r, st, False):
+        p = await self._evaluate_update(r, st, False)
+        if p:
             await self._write([p.time(int(time.time()), WritePrecision.S)])
+        if p or await self._evaluate_pinned(r, st, False):
             self._save_state()
 
     # ---- firmware updates (no airtime: release index + local delta builds) ----
@@ -1459,14 +1476,32 @@ class Collector:
 
     async def _check_updates(self, force: bool) -> None:
         await self.updates.refresh(force=force)
-        ts, pts = int(time.time()), []
+        ts, pts, changed = int(time.time()), [], False
         for r in self.cfg.nodes:
             st = self.states.get(r.name)
             if st is not None and (p := await self._evaluate_update(r, st, force)):
                 pts.append(p.time(ts, WritePrecision.S))
-        if pts:
+            if st is not None and await self._evaluate_pinned(r, st, force):
+                changed = True
+        if pts or changed:
             await self._write(pts)
             self._save_state()
+
+    async def _evaluate_pinned(self, r, st, force: bool) -> bool:
+        """Delta to the release pinned by the node's schedule, if any. True when it changed."""
+        found = self.cfg.auto_update.schedule_of(r.name)
+        pin = found[0].release if found else ""
+        if not pin or not st.ota.get("base_hash"):
+            changed, st.pinned = bool(st.pinned), {}
+            return changed
+        result = await self.updates.check(st.ota, None if force else st.pinned, tag=pin)
+        if result is None or result is st.pinned:
+            return False
+        if result.get("status") != st.pinned.get("status"):
+            log.info("%s: pinned release %s: %s%s", r.name, pin, result["status"],
+                     f": {result['message']}" if result.get("message") else "")
+        st.pinned = result
+        return True
 
     async def _evaluate_update(self, r, st, force: bool) -> Optional[Point]:
         """Re-check one node's update; returns its Influx point when the result changed."""
