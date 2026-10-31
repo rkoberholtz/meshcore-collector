@@ -47,11 +47,12 @@ flood = true                    # false = zero-hop only (direct neighbours)
 [updates]
 # Firmware update monitoring for LoRa OTA repeaters (keymind/Cascade firmware, admin password).
 # Admin polls record each node's running image (`ota self`) once a day and after a reboot;
-# this compares it with the newest release of a firmware build repo (Gitea releases with a
-# manifest.json, e.g. meshcore-hazelwood-firmware) and checks with motatool whether a LoRa
+# this compares it with the newest release of a firmware build repo (Gitea, Forgejo or GitHub
+# releases with a manifest.json, e.g. meshcore-hazelwood-firmware) and checks with motatool whether a LoRa
 # delta fits. Nothing is sent to the nodes. No airtime beyond the daily `ota` queries.
 enabled = false
-gitea_url = "https://git.example.com"
+provider = "gitea"              # "gitea" (also Forgejo) or "github"
+url = "https://git.example.com" # the server; for github.com leave it out (GitHub Enterprise: its URL)
 repo = "owner/meshcore-hazelwood-firmware"
 # token = "..."                 # only for a private repo (read access)
 interval_hours = 6              # how often to look for new releases

@@ -1,7 +1,7 @@
 """
 Firmware update monitoring for LoRa OTA repeaters.
 
-Firmware builds are published as Gitea releases (see meshcore-hazelwood-firmware):
+Firmware builds are published as Gitea (or Forgejo) or GitHub releases (see meshcore-hazelwood-firmware):
 each release carries a manifest.json listing every image with its OTA target id
 and, for nRF52 images, the .hex delta base and its base_hash. A node reports the
 base_hash of the image it runs (`ota self`). This module matches that hash to a
@@ -26,6 +26,7 @@ from datetime import datetime
 from typing import Optional
 
 import aiohttp
+from urllib.parse import urlsplit
 
 log = logging.getLogger("meshcore_influx.updates")
 
@@ -50,7 +51,8 @@ class Image:
 @dataclass
 class UpdatesCfg:
     enabled: bool = False
-    gitea_url: str = ""
+    provider: str = "gitea"           # "gitea" (also Forgejo) or "github"
+    url: str = ""                     # server; "" with github = github.com
     repo: str = ""                    # owner/name
     token: str = ""                   # only needed for private repos
     interval_hours: int = 6           # release check interval
@@ -60,13 +62,14 @@ class UpdatesCfg:
 
     @classmethod
     def from_raw(cls, raw: dict, state_dir: str) -> "UpdatesCfg":
-        unknown = set(raw) - {"enabled", "gitea_url", "repo", "token", "interval_hours", "motatool",
-                              "cache_dir", "archive_dirs"}
+        unknown = set(raw) - {"enabled", "provider", "url", "gitea_url", "repo", "token", "interval_hours",
+                              "motatool", "cache_dir", "archive_dirs"}
         if unknown:
             raise ValueError(f"[updates]: unknown setting(s) {', '.join(sorted(unknown))}")
         cfg = cls(
             enabled=bool(raw.get("enabled", False)),
-            gitea_url=str(raw.get("gitea_url", "")).rstrip("/"),
+            provider=str(raw.get("provider", "gitea") or "gitea").lower(),
+            url=str(raw.get("url") or raw.get("gitea_url", "")).rstrip("/"),   # gitea_url: older configs
             repo=str(raw.get("repo", "")).strip("/"),
             token=str(raw.get("token", "")),
             interval_hours=int(raw.get("interval_hours", 6)),
@@ -74,8 +77,10 @@ class UpdatesCfg:
             cache_dir=str(raw.get("cache_dir", "") or os.path.join(state_dir, "updates")),
             archive_dirs=tuple(str(d) for d in raw.get("archive_dirs", [])),
         )
-        if cfg.enabled and not (cfg.gitea_url and cfg.repo.count("/") == 1):
-            raise ValueError("[updates]: gitea_url and repo (owner/name) are required when enabled")
+        if cfg.provider not in ("gitea", "github"):
+            raise ValueError('[updates]: provider must be "gitea" or "github"')
+        if cfg.enabled and not ((cfg.url or cfg.provider == "github") and cfg.repo.count("/") == 1):
+            raise ValueError("[updates]: url and repo (owner/name) are required when enabled")
         if cfg.interval_hours < 1:
             raise ValueError("[updates]: interval_hours must be >= 1")
         return cfg
@@ -154,6 +159,7 @@ class Updates:
         self.status: dict = {"checked": None, "error": None, "latest_tag": None, "releases": 0}
         self._last_check = 0.0
         self._manifests: dict[str, dict] = {}                # tag -> manifest (cached)
+        self._assets: dict[tuple[str, str], str] = {}        # (tag, file) -> GitHub asset API url
         self._lock = asyncio.Lock()
 
     def due(self) -> bool:
@@ -172,10 +178,38 @@ class Updates:
 
     # ---- index ----
     def _headers(self) -> dict:
-        return {"Authorization": f"token {self.cfg.token}"} if self.cfg.token else {}
+        h = {"Accept": "application/vnd.github+json"} if self.cfg.provider == "github" else {}
+        return {**h, "Authorization": f"token {self.cfg.token}"} if self.cfg.token else h
 
-    def _download_url(self, tag: str, file: str) -> str:
-        return f"{self.cfg.gitea_url}/{self.cfg.repo}/releases/download/{tag}/{file}"
+    def _releases_url(self) -> str:
+        if self.cfg.provider == "github":
+            # github.com has its API on api.github.com; GitHub Enterprise serves it under /api/v3.
+            host = urlsplit(self.cfg.url).hostname or "github.com"
+            api = "https://api.github.com" if host in ("github.com", "www.github.com") else f"{self.cfg.url}/api/v3"
+            return f"{api}/repos/{self.cfg.repo}/releases?per_page=50"
+        return f"{self.cfg.url}/api/v1/repos/{self.cfg.repo}/releases?limit=50"
+
+    async def _download(self, http: aiohttp.ClientSession, tag: str, file: str) -> bytes:
+        if self.cfg.provider == "github":
+            # The asset API works for private repos too. It redirects to signed storage that
+            # rejects our Authorization header, so follow the redirect without it.
+            url = self._assets.get((tag, file))
+            if not url:
+                raise ValueError(f"{file} is not an asset of release {tag}")
+            async with http.get(url, headers={"Accept": "application/octet-stream"}, allow_redirects=False) as resp:
+                if resp.status in (301, 302, 303, 307, 308):
+                    url = resp.headers["Location"]
+                else:
+                    resp.raise_for_status()
+                    return await resp.read()
+            async with aiohttp.ClientSession(timeout=http.timeout) as plain, plain.get(url) as resp:
+                resp.raise_for_status()
+                return await resp.read()
+        # Not browser_download_url: that uses Gitea's public ROOT_URL, which may not be
+        # reachable from here when url is an internal address.
+        async with http.get(f"{self.cfg.url}/{self.cfg.repo}/releases/download/{tag}/{file}") as resp:
+            resp.raise_for_status()
+            return await resp.read()
 
     async def refresh(self, force: bool = False) -> None:
         if not self.cfg.enabled or not (force or self.due()):
@@ -204,7 +238,7 @@ class Updates:
                         continue
                     by_hash.setdefault(h, Image(h, m["env"], m["variant"], m["version"], name, path=path))
 
-        api = f"{self.cfg.gitea_url}/api/v1/repos/{self.cfg.repo}/releases?limit=50"
+        api = self._releases_url()
         latest: dict[tuple[str, str], Image] = {}
         by_tag: dict[str, dict[tuple[str, str], Image]] = {}
         release_list: list[dict] = []
@@ -219,15 +253,14 @@ class Updates:
             releases.sort(key=lambda r: (r.get("published_at") or r.get("created_at", ""), r.get("id", 0)))
             for rel in releases:
                 tag = rel["tag_name"]
+                for a in rel.get("assets", []):
+                    if a.get("url"):
+                        self._assets[(tag, a["name"])] = a["url"]
                 manifest = self._manifests.get(tag)
                 if manifest is None:
                     if not any(a["name"] == "manifest.json" for a in rel.get("assets", [])):
                         continue
-                    # Not browser_download_url: that uses Gitea's public ROOT_URL, which may
-                    # not be reachable from here when gitea_url is an internal address.
-                    async with http.get(self._download_url(tag, "manifest.json")) as resp:
-                        resp.raise_for_status()
-                        manifest = json.loads(await resp.read())
+                    manifest = json.loads(await self._download(http, tag, "manifest.json"))
                     self._manifests[tag] = manifest
                 for env, info in manifest.get("targets", {}).items():
                     for a in info.get("artifacts", []):
@@ -256,9 +289,7 @@ class Updates:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             async with aiohttp.ClientSession(headers=self._headers(),
                                              timeout=aiohttp.ClientTimeout(total=300)) as http:
-                async with http.get(self._download_url(img.tag, img.file)) as resp:
-                    resp.raise_for_status()
-                    data = await resp.read()
+                data = await self._download(http, img.tag, img.file)
             tmp = path + ".tmp"
             with open(tmp, "wb") as f:
                 f.write(data)
@@ -278,7 +309,7 @@ class Updates:
         then describes that release, with the same keys."""
         if not self.cfg.enabled or not ota.get("base_hash"):
             return None
-        if not self.by_hash:      # index not loaded (e.g. Gitea unreachable): keep what we had
+        if not self.by_hash:      # index not loaded (e.g. the server is unreachable): keep what we had
             return previous
         base_hash = ota["base_hash"]
         key = f"{base_hash}:{tag or self.status['latest_tag']}"

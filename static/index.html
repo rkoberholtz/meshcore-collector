@@ -111,7 +111,7 @@ td.act .actions { flex-wrap: nowrap; }
 form .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px 16px; }
 label.f { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: 550; }
 label.f .hint { font-weight: 400; color: var(--muted); font-size: 12px; }
-input[type=text], input[type=password], input[type=number], select {
+input[type=text], input[type=url], input[type=password], input[type=number], select {
   font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--input); color: var(--text); width: 100%; }
 input:focus, select:focus { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 0; border-color: var(--accent); }
 label.cb { display: inline-flex; align-items: center; gap: 7px; margin-right: 16px; font-size: 13.5px; cursor: pointer; }
@@ -418,7 +418,8 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <form id="updForm">
         <label class="cb"><input type="checkbox" name="enabled"> Check for new releases</label>
         <div class="grid" style="margin-top:12px">
-          <label class="f">Gitea URL <input type="url" name="gitea_url" placeholder="https://gitea.example.com"></label>
+          <label class="f">Provider <select name="provider"><option value="gitea">Gitea / Forgejo</option><option value="github">GitHub</option></select></label>
+          <label class="f">Server URL <input type="url" name="url"><span class="hint" id="updUrlHint"></span></label>
           <label class="f">Repository <input type="text" name="repo" placeholder="owner/name" pattern="[^\/\s]+\/[^\/\s]+"></label>
           <label class="f">Token <input type="password" name="token" autocomplete="off"><span class="hint">Only for a private repository</span></label>
           <label class="f">Check every (hours) <input type="number" name="interval_hours" min="1" placeholder="6"></label>
@@ -632,7 +633,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
 
     <div class="card" id="help-ota-releases">
       <h2>Release checks</h2>
-      <p>For repeaters with LoRa OTA firmware. The collector reads the CI releases from Gitea, finds the image each repeater
+      <p>For repeaters with LoRa OTA firmware. The collector reads the CI releases from your repository, finds the image each repeater
         runs (using its admin login), and builds a small <i>delta</i> from that image to the newest release. Nothing is sent to
         the nodes until you install. <b>Check now</b> on the Firmware tile re-reads the releases.</p>
       <dl>
@@ -643,7 +644,11 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <dt>No delta support</dt><dd>The node's bootloader can't apply deltas (or its OTA storage wasn't checked yet).</dd>
         <dt>No release, Update check failed</dt><dd>Nothing to compare with, or a download or delta-build error; the message
           says which.</dd>
-        <dt>Token</dt><dd>Only needed for a private repository.</dd>
+        <dt>Provider, Server URL</dt><dd>Where the firmware builds are published: Gitea or Forgejo (your server's address),
+          or GitHub (blank for github.com, or your GitHub Enterprise server). Each release must carry the build's
+          <code>manifest.json</code>.</dd>
+        <dt>Repository</dt><dd><code>owner/name</code>.</dd>
+        <dt>Token</dt><dd>Only needed for a private repository; read access to its releases is enough.</dd>
       </dl>
     </div>
 
@@ -1730,7 +1735,8 @@ function fillForms() {
   KINDS.forEach(k => pf["skip_" + k].checked = skip.includes(k));
   // OTA updates
   const up = config.updates || {}, uf = $("#updForm");
-  uf.enabled.checked = !!up.enabled; ["gitea_url", "repo", "interval_hours"].forEach(k => uf[k].value = up[k] ?? "");
+  uf.enabled.checked = !!up.enabled; ["repo", "interval_hours"].forEach(k => uf[k].value = up[k] ?? "");
+  uf.provider.value = up.provider || "gitea"; uf.url.value = up.url ?? up.gitea_url ?? ""; showProvider();
   setSecret(uf.token, up.token);
   const rl = config.rollout || {}, rf = $("#rollForm");
   rf.enabled.checked = !!rl.enabled; ["ota_radio", "usb_port", "temp_radio", "temp_radio_minutes"].forEach(k => rf[k].value = rl[k] ?? "");
@@ -1786,11 +1792,18 @@ $("#influxTestBtn").onclick = async () => {
 
 $("#updForm").addEventListener("submit", async e => {
   e.preventDefault(); const f = e.target;
-  const body = {enabled: f.enabled.checked, gitea_url: f.gitea_url.value, repo: f.repo.value,
+  const body = {enabled: f.enabled.checked, provider: f.provider.value, url: f.url.value, repo: f.repo.value,
                 token: secretVal(f.token), interval_hours: num(f.interval_hours.value)};
   try { await api("/api/config/updates", {method: "PUT", body}); await loadConfig(); setMsg($("#updMsg"), "Saved", true); refresh(); }
   catch (err) { setMsg($("#updMsg"), err.message, false); }
 });
+function showProvider() {
+  const f = $("#updForm"), gh = f.provider.value === "github";
+  f.url.placeholder = gh ? "https://github.com" : "https://git.example.com";
+  f.url.required = !gh;
+  $("#updUrlHint").textContent = gh ? "Blank for github.com; your server for GitHub Enterprise" : "";
+}
+$("#updForm").provider.addEventListener("change", showProvider);
 function showUsbField() {
   const f = $("#rollForm"), usb = f.connection.value === "usb";
   f.querySelector("[data-usb]").classList.toggle("hidden", !usb);

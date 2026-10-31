@@ -242,7 +242,7 @@ you whether a newer build is available and whether it can go over the air as a d
 Turn it on with an `[updates]` block (see `config.example.toml`); it needs:
 
 - the **admin** password for each repeater,
-- a firmware build repo whose Gitea releases carry a `manifest.json` (the
+- a firmware build repo on Gitea, Forgejo or GitHub (`provider`, `url`) whose releases carry a `manifest.json` (the
   `meshcore-hazelwood-firmware` CI builds do),
 - `motatool` on this machine.
 

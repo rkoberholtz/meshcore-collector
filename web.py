@@ -47,7 +47,7 @@ NODE_SCHEMAS = {"repeater": REPEATER_KEYS, "companion": COMPANION_KEYS}
 ADVERT_KEYS = {"interval_hours": int, "flood": bool}
 # OTA settings the UI may change. Paths to programs and folders stay file-only: a web
 # password must not be enough to make the collector run something else.
-UPDATES_KEYS = {"enabled": bool, "gitea_url": str, "repo": str, "token": str, "interval_hours": int}
+UPDATES_KEYS = {"enabled": bool, "provider": str, "url": str, "repo": str, "token": str, "interval_hours": int}
 ROLLOUT_KEYS = {"enabled": bool, "ota_radio": str, "connection": str, "usb_port": str,
                 "temp_radio": str, "temp_radio_minutes": int}
 SECRET_KEYS = {"token", "password", "pin"}
@@ -278,6 +278,8 @@ class Api:
         new = self._clean(body, schema, old)
         # keep keys we don't manage from the UI (e.g. poll.state_file)
         new.update({k: v for k, v in old.items() if k not in schema})
+        if section == "updates":
+            new.pop("gitea_url", None)       # renamed to url
         raw[section] = new
         return await self._apply(raw)
 
