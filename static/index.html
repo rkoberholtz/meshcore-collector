@@ -533,7 +533,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <li><b>Polling defaults:</b> set how often nodes are polled. 15 minutes suits most nodes.</li>
       </ol>
       <p><b>The header pills</b> show the state of the <b>Poller</b> radio (the one that polls your nodes), the
-        <b>OTA</b> radio (the one that sends firmware updates: green when it answers ping, blue while an update runs) and
+        <b>OTA</b> radio (the one that sends firmware updates: green when it is reachable, blue while an update runs) and
         <b>InfluxDB</b>. Green is fine, red needs attention, grey is not set up. Hover one for details; click it to go to
         its settings.</p>
       <p class="muted">Changes apply at once, with no restart. They are saved to the server's <code>config.toml</code>, which can
@@ -681,8 +681,9 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <dt>Relay</dt><dd>For a node the OTA radio barely reaches: a repeater that hears both well forwards the transfer. It
           also moves to the OTA channel, needs the same admin password, and must have forwarding on. If it is off, the dialog
           offers to turn it on for the update; it is set back afterwards.</dd>
-        <dt>OTA radio status</dt><dd>The collector pings the OTA radio every minute (ping only, so it never takes the
-          radio's connection from the updater). It is also the <b>OTA</b> pill in the header.</dd>
+        <dt>OTA radio status</dt><dd>Every minute the collector checks that the OTA radio is reachable on the network,
+          without using its companion ports, so it never takes the radio's connection from the updater. It is also the
+          <b>OTA</b> pill in the header.</dd>
         <dt>Rehearsal</dt><dd>Every update first tests the link on the OTA channel for 3 minutes. If it doesn't hold,
           everything returns to normal and nothing is transferred.</dd>
         <dt>Install anyway</dt><dd>Shown when both builds predate the <code>-hz.U.L</code> version scheme, so the collector
@@ -1039,8 +1040,8 @@ function otaState() {
   const ro = status.rollout || {}, o = status.ota_radio || {};
   if (RO_BUSY.includes(ro.status)) return ["info", `OTA radio: updating ${ro.node}`];
   if (!ro.enabled) return ["off", "OTA radio: installs are turned off"];
-  if (o.ok === true) return ["ok", "OTA radio: answers ping"];
-  if (o.ok === false) return ["bad", `OTA radio: not reachable (${o.error || "no reply to ping"})`];
+  if (o.ok === true) return ["ok", "OTA radio: reachable"];
+  if (o.ok === false) return ["bad", `OTA radio: not reachable (${o.error || "no answer"})`];
   return ["info", o.error ? `OTA radio: ${o.error}` : "OTA radio: checking"];
 }
 function renderHeader() {

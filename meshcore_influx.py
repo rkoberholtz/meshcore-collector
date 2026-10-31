@@ -1114,7 +1114,7 @@ class Collector:
         self.mc: Optional[MeshCore] = None
         self.companion = {"connected": False, "name": None, "error": None, "since": None}
         self.influx_status: dict = {"ok": None, "error": None, "last_write": None, "points": 0}
-        self.ota_radio: dict = {"ok": None, "ts": None, "error": None}   # ping of the OTA radio, for the web UI
+        self.ota_radio: dict = {"ok": None, "ts": None, "error": None}   # OTA radio reachability, for the web UI
         self.local: dict = {"ts": None, "stats": {}, "unsupported": [], "error": None}
         self._local_last = 0.0
         self._location_last = 0.0
@@ -1785,32 +1785,36 @@ class Collector:
             self._save_state()
         return True
 
-    OTA_PING_SECONDS = 60
+    OTA_PROBE_SECONDS = 60
+    OTA_PROBE_PORT = 9          # unused on the radio: a refusal proves it is up
 
-    async def ota_ping_loop(self) -> None:
-        """Whether the OTA radio answers ping, for the web UI. ICMP only: its companion
-        ports take one client at a time, and the updater needs them."""
+    async def ota_probe_loop(self) -> None:
+        """Whether the OTA radio is reachable, for the web UI. Its companion ports
+        (5000-5002) take one client at a time and the updater needs them, and the service
+        may not send ping, so it connects to an unused port: refused means the radio
+        answered; a timeout or no route means it is unreachable."""
         while not self.stopping:
             host = self.cfg.rollout.ota_radio if self.cfg.rollout.enabled else ""
             if not host:
                 self.ota_radio = {"ok": None, "ts": None, "error": None}
             else:
                 try:
-                    proc = await asyncio.create_subprocess_exec(
-                        "ping", "-c", "1", "-W", "2", host,
-                        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
-                    _, err = await proc.communicate()
-                    ok, error = proc.returncode == 0, None if proc.returncode == 0 else (
-                        err.decode(errors="replace").strip() or "no reply to ping")
+                    _, w = await asyncio.wait_for(asyncio.open_connection(host, self.OTA_PROBE_PORT), 3)
+                    w.close()
+                    ok, error = True, None
+                except ConnectionRefusedError:
+                    ok, error = True, None
+                except asyncio.TimeoutError:
+                    ok, error = False, "no answer"
                 except OSError as e:
-                    ok, error = None, f"can't run ping: {e}"
+                    ok, error = False, e.strerror or str(e)
                 if ok != self.ota_radio["ok"]:
-                    log.info("OTA radio %s %s", host, "answers ping" if ok else f"not reachable ({error})")
+                    log.info("OTA radio %s %s", host, "is reachable" if ok else f"is not reachable ({error})")
                 self.ota_radio = {"ok": ok, "ts": time.time(), "error": error}
-            await asyncio.sleep(self.OTA_PING_SECONDS)
+            await asyncio.sleep(self.OTA_PROBE_SECONDS)
 
     async def run(self) -> None:
-        pinger = asyncio.create_task(self.ota_ping_loop())
+        pinger = asyncio.create_task(self.ota_probe_loop())
         try:
             await self._run()
         finally:
