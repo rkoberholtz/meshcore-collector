@@ -184,6 +184,8 @@ class Api:
                 "result": st.last_result,
                 "ota": st.ota,
                 "update": {k: v for k, v in st.update.items() if k not in ("key", "mota")},
+                # the release the node runs, when its image is one of them
+                "running_tag": getattr(col.updates.by_hash.get(st.ota.get("base_hash", "")), "tag", "") or None,
                 "upgrade": (ro.is_upgrade(st.firmware, st.update.get("latest_version", ""))
                             if st.update.get("status") == "ready" else None),
                 "auto": col.auto_status(r.name, now),

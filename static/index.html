@@ -65,6 +65,7 @@ body.nav-collapsed button.nav.collapse svg { transform: rotate(180deg); }
 .helpdoc dl { display: grid; grid-template-columns: minmax(130px, 210px) 1fr; gap: 8px 18px; margin: 0; }
 .helpdoc dt { font-weight: 600; } .helpdoc dd { margin: 0; max-width: 80ch; }
 .helpdoc a { color: var(--info); }
+#relList a { color: var(--info); text-decoration: none; } #relList a:hover { text-decoration: underline; }
 .helpdoc .toc { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .helpdoc .toc a { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; text-decoration: none; font-size: 12.5px; }
 .helpdoc .toc a:hover { border-color: var(--info); }
@@ -245,7 +246,6 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
 <main>
   <!-- Repeaters -->
   <section data-panel="repeaters">
-    <div class="stats" id="summary"></div>
     <div class="card hidden" id="rolloutCard">
       <div class="row" style="margin-bottom:10px">
         <h2 style="margin:0" id="roTitle">Firmware update</h2><span id="roPill" class="pill off"></span><button class="qhelp" type="button" data-help="help-ota-progress" aria-label="Help: Firmware update" title="Help">?</button>
@@ -414,8 +414,10 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
   <!-- OTA updates -->
   <section data-panel="ota" class="hidden">
     <div class="card">
-      <h2>Release checks <button class="qhelp" type="button" data-help="help-ota-releases" aria-label="Help: Release checks" title="Help">?</button></h2>
-      <form id="updForm">
+      <div class="row" style="margin-bottom:10px"><h2 style="margin:0">Release checks</h2><button class="qhelp" type="button" data-help="help-ota-releases" aria-label="Help: Release checks" title="Help">?</button><span class="spacer"></span>
+        <span class="muted small" id="relChecked"></span><span id="relCheck"></span></div>
+      <div id="relList"></div>
+      <form id="updForm" style="margin-top:16px">
         <label class="cb"><input type="checkbox" name="enabled"> Check for new releases</label>
         <div class="grid" style="margin-top:12px">
           <label class="f">Provider <select name="provider"><option value="gitea">Gitea / Forgejo</option><option value="github">GitHub</option></select></label>
@@ -532,8 +534,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
 
     <div class="card" id="help-nodes">
       <h2>Nodes</h2>
-      <p>Every repeater and remote companion the collector polls. The tiles at the top count enabled nodes, how many answered
-        their last poll, and how many are in low-power mode.</p>
+      <p>Every repeater and remote companion the collector polls.</p>
       <dl>
         <dt>Status</dt><dd><b>OK</b>: the last poll worked. <b>Failed</b>: it didn't; the reason is under the name.
           <b>Polling…</b> / <b>Queued</b>: a poll is running or waiting for the radio. <b>Disabled</b>: not polled.</dd>
@@ -635,8 +636,11 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <h2>Release checks</h2>
       <p>For repeaters with LoRa OTA firmware. The collector reads the CI releases from your repository, finds the image each repeater
         runs (using its admin login), and builds a small <i>delta</i> from that image to the newest release. Nothing is sent to
-        the nodes until you install. <b>Check now</b> on the Firmware tile re-reads the releases.</p>
+        the nodes until you install.</p>
       <dl>
+        <dt>Release list</dt><dd>The releases in your repository that carry a <code>manifest.json</code>, newest first:
+          the version, when it was published, and which of your nodes run it. A release a schedule is pinned to is marked.
+          The tag links to the release page. <b>Check now</b> re-reads the releases (it waits for a poll in progress).</dd>
         <dt>Up to date</dt><dd>Runs the newest release (or the schedule's pinned one).</dd>
         <dt>Update ready</dt><dd>A delta was built; its size is shown and <b>Install</b> appears.</dd>
         <dt>Needs Bluetooth DFU</dt><dd>The delta is too big for the node's in-place staging space; update it over Bluetooth.</dd>
@@ -1000,7 +1004,7 @@ async function refresh() {
   if ($("#app").classList.contains("hidden")) return;
   try {
     status = await api("/api/status");
-    renderHeader(); renderRepeaters(); renderRollout(); renderInfluxStats(); renderLocal(); renderAdvert(); renderAuto();
+    renderHeader(); renderRepeaters(); renderRollout(); renderInfluxStats(); renderLocal(); renderAdvert(); renderAuto(); renderReleases();
     const t = activeTab();
     if (t === "companion") await loadContacts();
     if (t === "logs") await loadLogs();
@@ -1050,20 +1054,6 @@ function updateLine(r) {
 
 function renderRepeaters() {
   const reps = status.nodes, now = status.now;
-  const okN = reps.filter(r => r.enabled && r.result?.success).length;
-  const lowN = reps.filter(r => r.low_power).length;
-  const c = status.companion;
-  $("#summary").innerHTML = [
-    ["Nodes", `${reps.filter(r => r.enabled && r.type === "repeater").length} repeaters · ${reps.filter(r => r.enabled && r.type === "companion").length} companions`],
-    ["Healthy", `${okN} / ${reps.filter(r => r.enabled).length}`],
-    ["Low-power mode", lowN],
-    ["Companion", c.connected ? esc(c.name || "connected") : c.configured ? "disconnected" : "not set up"],
-    ...(status.updates?.enabled ? [["Firmware", (status.updates.error
-      ? `<span class="err" title="${esc(status.updates.error)}">release check failed</span>`
-      : `${esc(status.updates.latest_tag || "no releases")}<div class="muted small">checked ${ago(status.updates.checked, now)}</div>`)
-      + checkButton()]] : []),
-  ].map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
-
   const row = r => {
     const [cls, label] = repStatus(r);
     const v = r.battery_mv ? (r.battery_mv / 1000).toFixed(2) + " V" : "—";
@@ -1109,12 +1099,42 @@ function checkButton() {
   if (!busy && checkTimer) { clearInterval(checkTimer); checkTimer = null; }
   const label = st === "queued" ? "Waiting…" : busy ? "Checking…" : "Check now";
   const title = st === "queued" ? "Starts after the node poll in progress" : "Look for new firmware releases";
-  return `<div style="margin-top:6px"><button class="btn sm${busy ? " busy" : ""}" id="checkUpdates" title="${title}"
-    ${busy ? "disabled" : ""}>${busy ? '<span class="spin" aria-hidden="true"></span>' : ""}${label}</button></div>`;
+  return `<button class="btn sm${busy ? " busy" : ""}" id="checkUpdates" title="${title}"
+    ${busy ? "disabled" : ""}>${busy ? '<span class="spin" aria-hidden="true"></span>' : ""}${label}</button>`;
 }
-$("#summary").addEventListener("click", async e => {
+// The releases in the configured repo (those with a manifest.json), newest first, with the
+// nodes running each and the schedules pinned to it.
+let relShown = 10;
+function renderReleases() {
+  const u = status.updates || {}, rels = u.release_list || [], list = $("#relList");
+  $("#relChecked").textContent = u.enabled && u.checked ? `checked ${ago(u.checked, status.now)}` : "";
+  const btn = u.enabled ? checkButton() : "";
+  if ($("#relCheck").dataset.src !== btn) { $("#relCheck").innerHTML = btn; $("#relCheck").dataset.src = btn; }
+  const pins = {};
+  (config.auto_update?.schedules || []).forEach(s => { if (s.release) (pins[s.release] ||= []).push(s.name); });
+  const day = iso => iso ? new Date(iso).toLocaleDateString([], {year: "numeric", month: "short", day: "numeric"}) : "—";
+  const rows = rels.slice(0, relShown).map((r, i) => {
+    const on = status.nodes.filter(n => n.running_tag === r.tag).map(n => n.name);
+    const tags = (i === 0 ? ' <span class="pill info">newest</span>' : "") +
+      (pins[r.tag] || []).map(s => ` <span class="pill off" title="Pinned by schedule ${esc(s)}">pinned: ${esc(s)}</span>`).join("");
+    return `<tr>
+      <td data-l="Release"><div class="c">${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.tag)}</a>` : esc(r.tag)}${tags}</div></td>
+      <td data-l="Version" class="nw"><div class="c" title="${esc(r.version)}">${esc(shortVer(r.version))}</div></td>
+      <td data-l="Published" class="num nw"><div class="c">${day(r.published)}</div></td>
+      <td data-l="Running on"><div class="c">${on.length ? esc(on.join(", ")) : '<span class="muted">—</span>'}</div></td>
+    </tr>`;
+  }).join("");
+  const more = rels.length > relShown ? `<div style="margin-top:8px"><button class="btn sm" type="button" id="relMore">Show all ${rels.length}</button></div>` : "";
+  const html = !u.enabled ? '<div class="muted small">Turn on release checks below to list the firmware in your repository.</div>'
+    : (u.error ? `<div class="err small" style="margin-bottom:8px">Last check failed: ${esc(u.error)}</div>` : "") +
+      (rows ? `<table class="rtable"><thead><tr><th>Release</th><th>Version</th><th>Published</th><th>Running on</th></tr></thead><tbody>${rows}</tbody></table>${more}`
+            : `<div class="muted small">${u.checked ? `No releases with a manifest.json in ${esc(u.repo || "the repository")}.` : "Not checked yet."}</div>`);
+  if (list.dataset.src !== html) { list.innerHTML = html; list.dataset.src = html; }
+}
+$("#relList").addEventListener("click", e => { if (e.target.closest("#relMore")) { relShown = Infinity; renderReleases(); } });
+$("#relCheck").addEventListener("click", async e => {
   if (!e.target.closest("#checkUpdates")) return;
-  checkRequested = true; renderRepeaters();
+  checkRequested = true; renderReleases();
   try { await api("/api/updates/check", {method: "POST", body: {}}); }
   catch (err) { alert(err.message); }
   finally { checkRequested = false; }

@@ -273,6 +273,7 @@ class Updates:
                         by_tag.setdefault(tag, {})[(env, img.variant)] = img
                 if tag in by_tag:
                     release_list.insert(0, {"tag": tag, "version": manifest.get("firmware_version", ""),
+                                            "url": rel.get("html_url", ""),
                                             "published": rel.get("published_at") or rel.get("created_at", "")})
         self.by_hash, self.latest, self.by_tag, self.release_list = by_hash, latest, by_tag, release_list
         newest = releases[-1]["tag_name"] if releases else None
