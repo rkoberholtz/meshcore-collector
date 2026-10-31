@@ -39,10 +39,10 @@ POLL_KEYS = {"interval_seconds": int, "retries": int, "timeout_seconds": float,
 REPEATER_KEYS = {"name": str, "password": str, "pubkey_prefix": str, "enabled": bool,
                  "status": bool, "telemetry": bool, "neighbours": bool, "history": bool,
                  "interval_seconds": int, "low_battery_mv": int, "recover_battery_mv": int,
-                 "low_battery_interval_seconds": int, "low_battery_skip": list}
+                 "low_battery_interval_seconds": int, "low_battery_skip": list, "group": str}
 COMPANION_KEYS = {"name": str, "pubkey_prefix": str, "enabled": bool, "location": bool,
                   "interval_seconds": int, "low_battery_mv": int, "recover_battery_mv": int,
-                  "low_battery_interval_seconds": int}
+                  "low_battery_interval_seconds": int, "group": str}
 NODE_SCHEMAS = {"repeater": REPEATER_KEYS, "companion": COMPANION_KEYS}
 ADVERT_KEYS = {"interval_hours": int, "flood": bool}
 # OTA settings the UI may change. Paths to programs and folders stay file-only: a web
@@ -172,7 +172,7 @@ class Api:
         for r in col.cfg.nodes:
             st = col.states.get(r.name, mi.RepeaterState())
             nodes.append({
-                "name": r.name, "type": r.kind, "enabled": r.enabled,
+                "name": r.name, "type": r.kind, "enabled": r.enabled, "group": r.group,
                 "low_power": bool(st.low_power) and r.battery.enabled,
                 "battery_mv": st.battery_mv,
                 "interval": st.interval(r),
@@ -230,6 +230,7 @@ class Api:
             "updates": self._mask(raw.get("updates", {})),
             "rollout": raw.get("rollout", {}),
             "auto_update": raw.get("auto_update", {}),
+            "groups": c.groups,
             # what the file-only settings resolve to, for display
             "ota_paths": {"runner": c.rollout.runner, "python": c.rollout.python, "meshcli": c.rollout.meshcli,
                           "motatool": c.rollout.motatool, "work_dir": c.rollout.work_dir,
@@ -298,6 +299,23 @@ class Api:
             raise web.HTTPBadRequest(text="schedules: invalid value") from None
         raw = copy.deepcopy(self.col.raw)
         raw["auto_update"] = {"enabled": bool(body.get("enabled", False)), "schedules": schedules}
+        return await self._apply(raw)
+
+    async def put_groups(self, request: web.Request) -> web.Response:
+        """The Nodes list groups, in order: {"groups": [names], "renamed": {old: new}}.
+        Nodes follow a rename; nodes in a group that is no longer listed become ungrouped."""
+        body = await self._json(request)
+        groups = [str(g).strip() for g in body.get("groups", []) if str(g).strip()]
+        renamed = {str(k): str(v).strip() for k, v in (body.get("renamed") or {}).items()}
+        raw = copy.deepcopy(self.col.raw)
+        for kind in NODE_SCHEMAS:
+            for n in raw.get(kind, []):
+                g = renamed.get(n.get("group", ""), n.get("group", ""))
+                if g in groups:
+                    n["group"] = g
+                else:
+                    n.pop("group", None)
+        raw["groups"] = {"names": groups}
         return await self._apply(raw)
 
     async def auto_resume(self, request: web.Request) -> web.Response:
@@ -540,6 +558,7 @@ def build_app(col: "mi.Collector", logbuf: "mi.LogBuffer") -> web.Application:
     app.router.add_get("/api/rollout/history", api.rollout_history)
     app.router.add_get("/api/rollout/history/{id}/log", api.rollout_run_log)
     app.router.add_put("/api/auto-update", api.put_auto_update)
+    app.router.add_put("/api/groups", api.put_groups)
     app.router.add_post("/api/nodes/{name}/auto-resume", api.auto_resume)
     return app
 

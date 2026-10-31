@@ -101,8 +101,9 @@ class BatteryPolicy:
 # Keys that may be set in [poll] and overridden per [[repeater]].
 POLICY_KEYS = ("interval_seconds", "low_battery_mv", "recover_battery_mv",
                "low_battery_interval_seconds", "low_battery_skip")
-REPEATER_KEYS = ("name", "password", "pubkey_prefix", "enabled", *REQUEST_KINDS, "history")
-COMPANION_KEYS = ("name", "pubkey_prefix", "enabled", "location")
+REPEATER_KEYS = ("name", "password", "pubkey_prefix", "enabled", *REQUEST_KINDS, "history", "group")
+COMPANION_KEYS = ("name", "pubkey_prefix", "enabled", "location", "group")
+MAX_GROUP_NAME = 40
 NODE_SECTIONS = {"repeater": REPEATER_KEYS, "companion": COMPANION_KEYS}   # TOML [[section]] -> keys
 
 # Telemetry permission bits (firmware SensorManager.h)
@@ -125,6 +126,7 @@ class NodeCfg:
     history: bool = False           # repeater: backfill gaps from its on-device history (admin only)
     interval: int = 900
     battery: BatteryPolicy = field(default_factory=BatteryPolicy)
+    group: str = ""                 # the user's own grouping for the Nodes list ("" = ungrouped)
 
 
 def _int(v, what: str, minimum: int = 0) -> int:
@@ -177,6 +179,7 @@ def build_node(raw: dict, poll: dict, kind: str = "repeater") -> NodeCfg:
         history=bool(raw.get("history", False)),
         interval=_int(eff["interval_seconds"] or 900, f"{name}: interval_seconds", 60),
         battery=pol,
+        group=str(raw.get("group", "") or "").strip()[:MAX_GROUP_NAME],
     )
 
 
@@ -196,6 +199,7 @@ class Config:
     updates: upd.UpdatesCfg = field(default_factory=upd.UpdatesCfg)
     rollout: ro.RolloutCfg = field(default_factory=ro.RolloutCfg)
     auto_update: au.AutoUpdateCfg = field(default_factory=au.AutoUpdateCfg)
+    groups: list[str] = field(default_factory=list)   # Nodes list group order (may include empty groups)
 
     @property
     def companion_configured(self) -> bool:
@@ -235,6 +239,16 @@ class Config:
         if (rollout.connection == "usb" and conn.get("type", "serial") == "serial"
                 and os.path.realpath(rollout.usb_port) == os.path.realpath(str(conn.get("port", "")))):
             raise ValueError("[rollout]: usb_port is the collector's own companion port")
+        groups = []
+        for g in raw.get("groups", {}).get("names", []):
+            g = str(g).strip()
+            if not g or len(g) > MAX_GROUP_NAME:
+                raise ValueError(f"[groups]: names must be 1-{MAX_GROUP_NAME} characters")
+            if g.lower() in (x.lower() for x in groups):
+                raise ValueError(f"[groups]: {g!r} is listed twice")
+            groups.append(g)
+        # A group set by hand on a node but missing from the list still shows, at the end.
+        groups += sorted({n.group for n in nodes if n.group and n.group not in groups})
         auto_update = au.AutoUpdateCfg.from_raw(raw.get("auto_update", {}),
                                                 {n.name for n in nodes if n.kind == "repeater"})
         return cls(
@@ -252,6 +266,7 @@ class Config:
             updates=updates,
             rollout=rollout,
             auto_update=auto_update,
+            groups=groups,
         )
 
 
@@ -262,7 +277,7 @@ def read_raw(path: str) -> dict:
 
 def write_raw(path: str, raw: dict) -> None:
     """Atomically rewrite the config (comments are not preserved), keeping it private."""
-    order = ["connection", "influxdb", "poll", "advert", "updates", "rollout", "auto_update", "web"]
+    order = ["connection", "influxdb", "poll", "advert", "updates", "rollout", "auto_update", "groups", "web"]
     rest = {k: raw[k] for k in order if k in raw}
     rest.update({k: v for k, v in raw.items() if k not in order and k not in NODE_SECTIONS})
     text = "# Managed by the meshcore-influx web UI; hand edits are picked up automatically.\n\n"

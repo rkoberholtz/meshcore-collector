@@ -63,6 +63,10 @@ and restarts the service.
   - *Poll now*, *Edit*, *Add node*
   - in the editor: enable or disable the node, choose which requests to make
     (repeaters), opt in to location (companions), and override the interval or battery thresholds
+  - *Groups*: name your own groups (e.g. "My nodes", "Neighbours"), order them, rename or
+    delete them; pick a node's group in its editor. The list shows each group as a
+    collapsible section with ungrouped nodes last (stored as `[groups] names` and each
+    node's `group`)
 - **Companion radio:**
   - live stats for this server's radio: battery, uptime, noise floor, RSSI and SNR,
     packets, airtime, contacts heard

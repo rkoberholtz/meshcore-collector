@@ -136,8 +136,18 @@ ol.steps { margin: 8px 0 0; padding-left: 20px; } ol.steps li { margin: 3px 0; }
 .days { display: flex; flex-wrap: wrap; gap: 4px 0; }
 .snodes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 14px; align-items: center; margin-top: 6px; }
 @media (max-width: 560px) { .snodes { grid-template-columns: 1fr; } .snodes select { margin-bottom: 6px; } }
+tr.grp td { background: var(--bg); padding: 0; border-bottom: 1px solid var(--line); }
+tr.grp button { all: unset; box-sizing: border-box; display: flex; gap: 10px; align-items: baseline; width: 100%; padding: 9px 10px; cursor: pointer; }
+tr.grp button:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
+tr.grp b { font-size: 13.5px; } tr.grp .chev { display: inline-block; width: 1em; transition: transform .15s; color: var(--muted); }
+tr.grp.closed .chev { transform: rotate(-90deg); }
+.glist { display: grid; gap: 8px; margin-top: 4px; }
+.glist .grow { display: flex; gap: 6px; align-items: center; }
+.glist .grow input { flex: 1; min-width: 0; }
 code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius: 4px; }
 @media (max-width: 760px) {
+  .rtable tr.grp { padding: 0; } .rtable tr.grp td { display: block; padding: 0; }
+  .rtable tr.grp td::before { content: none; }
   .rtable thead { display: none; }
   .rtable tr { display: block; border-bottom: 1px solid var(--line); padding: 8px 0; }
   .rtable td { display: flex; justify-content: space-between; gap: 12px; border: 0; padding: 4px 2px; }
@@ -208,6 +218,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
     <div class="card">
       <div class="row" style="margin-bottom:8px">
         <h2 style="margin:0">Nodes</h2><span class="spacer"></span>
+        <button class="btn" id="groupsBtn">Groups</button>
         <button class="btn primary" id="addRepBtn">Add node</button>
       </div>
       <table class="rtable">
@@ -460,6 +471,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <label class="f">Name <input type="text" name="name" required><span class="hint">Must match the advert name unless a key prefix is set. Also the Grafana label, so renaming starts a new series.</span></label>
         <label class="f" data-only="repeater">Password <input type="password" name="password" autocomplete="off"><span class="hint">Guest (or blank, if allowed) is enough; admin unlocks extra sensors</span></label>
         <label class="f">Public key prefix <input type="text" name="pubkey_prefix" placeholder="optional, e.g. a1b2c3d4"><span class="hint">Use if two nodes share a name</span></label>
+        <label class="f">Group <select name="group"></select><span class="hint">Your own grouping for the Nodes list; set them up with Groups.</span></label>
       </div>
       <div style="margin-top:14px">
         <label class="cb"><input type="checkbox" name="enabled" checked> Enabled</label>
@@ -521,6 +533,21 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <span class="msg bad" id="instMsg"></span>
       </div>
     </form>
+  </div>
+</dialog>
+
+<dialog id="grpDlg">
+  <div class="head"><span>Node groups</span><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
+  <div class="body">
+    <p class="muted small" style="margin-top:0">Name groups however you like (e.g. My nodes, Neighbours). The Nodes list
+      shows them in this order, with ungrouped nodes last. Put a node in a group from its Edit dialog.
+      Deleting a group leaves its nodes ungrouped.</p>
+    <div class="glist" id="grpList"></div>
+    <form id="grpAdd" class="grow" style="display:flex;gap:6px;margin-top:12px">
+      <input type="text" name="name" maxlength="40" placeholder="New group name" style="flex:1;min-width:0" aria-label="New group name">
+      <button class="btn" type="submit">Add</button>
+    </form>
+    <div class="formfoot"><button class="btn primary" type="button" id="grpSave">Save</button><span class="msg bad" id="grpMsg"></span></div>
   </div>
 </dialog>
 
@@ -689,7 +716,7 @@ function renderRepeaters() {
       + checkButton()]] : []),
   ].map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
 
-  const rows = reps.map(r => {
+  const row = r => {
     const [cls, label] = repStatus(r);
     const v = r.battery_mv ? (r.battery_mv / 1000).toFixed(2) + " V" : "—";
     const err = r.enabled && r.result && !r.result.success && r.result.error ? `<div class="err">${esc(r.result.error)}</div>` : "";
@@ -707,6 +734,21 @@ function renderRepeaters() {
         <button class="btn sm" data-act="poll" data-name="${esc(r.name)}" ${!r.enabled || r.polling || r.queued || isUpdating(r.name) ? "disabled" : ""}>Poll now</button>
         <button class="btn sm" data-act="edit" data-name="${esc(r.name)}">Edit</button>
       </div></td></tr>`;
+  };
+  // Groups in the user's order, ungrouped last; no headers at all until a group exists.
+  const groups = config.groups || [], closed = groupsClosed();
+  let rows;
+  if (!groups.length) rows = reps.map(row).join("");
+  else rows = [...groups, ""].map(g => {
+    const members = reps.filter(r => g ? r.group === g : !groups.includes(r.group));
+    if (!g && !members.length) return "";
+    const ok = members.filter(r => r.enabled && r.result?.success).length, shut = closed.includes(g);
+    const head = `<tr class="grp${shut ? " closed" : ""}"><td colspan="7"><button type="button" data-group="${esc(g)}" aria-expanded="${!shut}">
+      <span class="chev" aria-hidden="true">▾</span><b>${esc(g || "Ungrouped")}</b>
+      <span class="muted small">${members.length} node${members.length === 1 ? "" : "s"}${members.length ? ` · ${ok} healthy` : ""}</span></button></td></tr>`;
+    const body = shut ? "" : members.length ? members.map(row).join("")
+      : `<tr><td colspan="7" class="muted small" style="padding:10px 12px">No nodes yet. Use a node's Edit to put it in this group.</td></tr>`;
+    return head + body;
   }).join("");
   $("#repRows").innerHTML = rows || `<tr><td colspan="7" class="empty">No nodes yet. Add one, or pick one from the Companion radio tab.</td></tr>`;
 }
@@ -731,6 +773,12 @@ $("#summary").addEventListener("click", async e => {
   refresh();
 });
 $("#repRows").addEventListener("click", async e => {
+  const g = e.target.closest("button[data-group]");
+  if (g) {
+    const closed = groupsClosed(), name = g.dataset.group;
+    groupsClosed(closed.includes(name) ? closed.filter(x => x !== name) : [...closed, name]);
+    renderRepeaters(); return;
+  }
   const b = e.target.closest("button[data-act]"); if (!b) return;
   if (b.dataset.act === "edit") openRepeater(b.dataset.name);
   if (b.dataset.act === "install") openInstall(b.dataset.name);
@@ -1471,6 +1519,8 @@ async function openRepeater(name, fromContact) {
   rf.querySelector(`[name=ntype][value=${type}]`).checked = true;
   setDlgType(type);
   rf.name.value = r.name || ""; rf.pubkey_prefix.value = r.pubkey_prefix || "";
+  rf.group.innerHTML = `<option value="">No group</option>` +
+    (config.groups || []).map(g => `<option ${g === r.group ? "selected" : ""}>${esc(g)}</option>`).join("");
   setSecret(rf.password, r.password);
   for (const k of ["enabled", ...KINDS]) rf[k].checked = r[k] ?? true;
   rf.location.checked = !!r.location;
@@ -1497,7 +1547,7 @@ $("#addRepBtn").onclick = () => openRepeater(null);
 dlg.addEventListener("click", e => { if (e.target.closest("[data-close]")) dlg.close(); });
 rf.addEventListener("submit", async e => {
   e.preventDefault();
-  const body = {name: rf.name.value, pubkey_prefix: rf.pubkey_prefix.value, enabled: rf.enabled.checked};
+  const body = {name: rf.name.value, pubkey_prefix: rf.pubkey_prefix.value, enabled: rf.enabled.checked, group: rf.group.value};
   if (dlgType === "repeater") {
     body.password = secretVal(rf.password);
     for (const k of KINDS) body[k] = rf[k].checked;
@@ -1519,6 +1569,56 @@ $("#repDelete").onclick = async () => {
   b.dataset.confirm = ""; b.textContent = "Delete";
   try { await api(`/api/nodes/${encodeURIComponent(editing)}`, {method: "DELETE"}); dlg.close(); await loadConfig(); refresh(); }
   catch (err) { $("#repMsg").textContent = err.message; }
+};
+
+// ------------------------------------------------------------- node groups
+// Which groups are collapsed: a per-browser convenience.
+function groupsClosed(set) {
+  try {
+    if (set) localStorage.setItem("nodeGroupsClosed", JSON.stringify(set));
+    return set || JSON.parse(localStorage.getItem("nodeGroupsClosed") || "[]");
+  } catch { return set || []; }
+}
+const grpDlg = $("#grpDlg");
+let grpRows = [];                     // [{name, was}] while the dialog is open
+grpDlg.addEventListener("click", e => { if (e.target.closest("[data-close]")) grpDlg.close(); });
+$("#groupsBtn").onclick = () => {
+  grpRows = (config.groups || []).map(g => ({name: g, was: g}));
+  $("#grpMsg").textContent = ""; $("#grpAdd").reset(); renderGroupRows(); grpDlg.showModal();
+};
+function renderGroupRows() {
+  const count = g => status.nodes.filter(n => n.group === g).length;
+  $("#grpList").innerHTML = grpRows.length ? grpRows.map((g, i) => `<div class="grow">
+      <input type="text" maxlength="40" value="${esc(g.name)}" data-i="${i}" aria-label="Group name">
+      <span class="muted small" style="white-space:nowrap">${g.was ? `${count(g.was)} node${count(g.was) === 1 ? "" : "s"}` : "new"}</span>
+      <button class="btn sm" type="button" data-move="-1" data-i="${i}" ${i ? "" : "disabled"} aria-label="Move up">↑</button>
+      <button class="btn sm" type="button" data-move="1" data-i="${i}" ${i < grpRows.length - 1 ? "" : "disabled"} aria-label="Move down">↓</button>
+      <button class="btn sm danger" type="button" data-del="${i}">Delete</button></div>`).join("")
+    : '<div class="muted small">No groups yet.</div>';
+}
+$("#grpList").addEventListener("input", e => { const i = e.target.dataset.i; if (i !== undefined) grpRows[i].name = e.target.value; });
+$("#grpList").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const i = +b.dataset.i;
+  if (b.dataset.move) { const j = i + +b.dataset.move; [grpRows[i], grpRows[j]] = [grpRows[j], grpRows[i]]; }
+  if (b.dataset.del !== undefined) grpRows.splice(+b.dataset.del, 1);
+  renderGroupRows();
+});
+$("#grpAdd").addEventListener("submit", e => {
+  e.preventDefault(); const name = e.target.name.value.trim(); if (!name) return;
+  grpRows.push({name, was: ""}); e.target.reset(); renderGroupRows();
+});
+$("#grpSave").onclick = async () => {
+  const names = grpRows.map(g => g.name.trim());
+  if (names.some(n => !n)) { $("#grpMsg").textContent = "Every group needs a name."; return; }
+  if (new Set(names.map(n => n.toLowerCase())).size !== names.length) { $("#grpMsg").textContent = "Two groups have the same name."; return; }
+  const renamed = Object.fromEntries(grpRows.filter(g => g.was && g.was !== g.name.trim()).map(g => [g.was, g.name.trim()]));
+  const closed = groupsClosed();
+  try {
+    await api("/api/groups", {method: "PUT", body: {groups: names, renamed}});
+    groupsClosed(closed.map(c => renamed[c] ?? c));
+    grpDlg.close(); await loadConfig(); refresh();
+  } catch (err) { $("#grpMsg").textContent = err.message; }
 };
 
 // ------------------------------------------------------------- local companion stats
