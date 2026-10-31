@@ -449,7 +449,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
             <span class="hint">Prefer /dev/serial/by-id. Opening it may reset an ESP32.</span></label>
           <label class="f">Method <select name="method"><option value="tempradio">Temporary channel (tempradio)</option><option value="tempradio2">Second radio profile (tempradio2)</option></select>
             <span class="hint" data-method="tempradio">The node moves to the OTA channel for the window.</span>
-            <span class="hint" data-method="tempradio2">The node keeps its normal channel. Direct nodes only.</span></label>
+            <span class="hint" data-method="tempradio2">The node keeps its normal channel. No relay.</span></label>
           <label class="f" data-method="tempradio">Temporary OTA channel <input type="text" name="temp_radio" placeholder="909.5,500,5,5" pattern="\d+(\.\d+)?,\d+(\.\d+)?,\d+,\d+"><span class="hint">frequency,bw,sf,cr</span></label>
           <label class="f" data-method="tempradio2">OTA channel <input type="text" name="temp_radio2" placeholder="909.5,500,7,5" pattern="\d+(\.\d+)?,\d+(\.\d+)?,\d+,\d+"><span class="hint">frequency,bw,sf,cr</span></label>
           <label class="f">Window (minutes) <input type="number" name="temp_radio_minutes" min="20" max="720" placeholder="155"><span class="hint">20–720; must cover the whole transfer.</span></label>
@@ -691,8 +691,9 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
           it is off the normal mesh until the update ends, and a failure can leave a long wait before it is back.
           <b>Second radio profile</b> (tempradio2) keeps the node on its normal channel and adds the OTA channel as a
           temporary second profile, so it keeps repeating mesh traffic and stays reachable if anything goes wrong. It
-          needs firmware with tempradio2 and a node the OTA radio reaches directly; relayed updates use the temporary
-          channel. Its OTA channel has its own default (SF7, where the node can switch between both channels in time).
+          needs firmware with tempradio2, and the OTA radio must hear the node directly on the OTA channel (any route
+          it has learned through other repeaters is set aside for the run and put back afterwards); relayed updates use
+          the temporary channel. Its OTA channel has its own default (SF7, where the node can switch between both channels in time).
           Set the default here; the Install dialog and each schedule can choose otherwise.</dd>
         <dt>Rehearsal, link check</dt><dd>A temporary-channel update first tests the link on the OTA channel for 3
           minutes. A second-profile update instead checks that the node sees the update offered on its second profile.

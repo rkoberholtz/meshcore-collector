@@ -15,7 +15,9 @@ is still reachable on its normal channel.
 
 Every temporary setting is a lease that ends by itself; on exit (also Ctrl-C/SIGINT) the
 runner still restores the OTA radio, turns the node's second profile off and puts back
-tx.reply and radio2.cross. Direct (0-hop) or flood contacts only: no relays.
+tx.reply and radio2.cross. On the OTA channel only the node listens, so the OTA radio talks
+to it directly there: a path the OTA radio has learned for it (e.g. through another repeater)
+is switched to direct while the OTA radio is on that channel, and put back afterwards.
 
 Output lines carry the tags rollout.py parses ([auth], [preflight], [download] passive
 source progress N/M, [install] ... accepted the image, [reboot] probing ..., ERROR: ...).
@@ -190,14 +192,28 @@ async def run(a: argparse.Namespace) -> int:
     if not contact or contact.get("public_key", "").lower() != a.pubkey.lower():
         raise Fail("the target is not in the OTA radio's contacts")
     say(f"[contact] {a.pubkey} -> {contact.get('adv_name', '?')} [{a.pubkey}]")
-    path_len = contact.get("out_path_len", -1)
-    if path_len not in (0, -1, 255):
-        raise Fail(f"the OTA radio reaches the target through {path_len} hop(s); the second-profile method needs a "
-                   "direct contact (use the temporary-channel method with a relay)")
+    # The path the OTA radio learned for the node (normal channel), kept for the steps there
+    # and put back after the OTA channel. -1 = flood.
+    learned = (contact.get("out_path_len", -1), contact.get("out_path", ""), contact.get("out_path_hash_mode", 0) or 0)
+    if learned[0] > 0:
+        say(f"[contact] the OTA radio reaches it through {learned[0]} hop(s) ({learned[1]}); "
+            "it talks to it directly while on the OTA channel")
     node = Node(mc, contact, password)
 
+    async def path(direct: bool) -> None:
+        if direct:
+            r = await mc.commands.change_contact_path(contact, "", path_hash_mode=learned[2])
+        elif learned[0] < 0:
+            r = await mc.commands.reset_path(contact["public_key"])
+        else:
+            r = await mc.commands.change_contact_path(contact, learned[1], path_hash_mode=learned[2])
+        if r is None or r.type == EventType.ERROR:
+            raise Fail(f"the OTA radio did not accept the {'direct' if direct else 'learned'} path for the node")
+        which = "direct" if direct else "learned (" + (learned[1] or "flood") + ")"
+        say(f"[source] path to the node: {which}")
+
     seeder = None
-    moved_radio = node_temp = pulled = installed = False
+    moved_radio = node_temp = pulled = installed = direct = False
     changed: dict[str, str] = {}
     try:
         if not await node.login():
@@ -227,6 +243,9 @@ async def run(a: argparse.Namespace) -> int:
         await node.must(f"set tempradio2 {channel},rxtx,{minutes},{PREAMBLE}", tag="preflight",
                         ok=lambda r: r.lower().startswith("ok"))
         node_temp = True
+        if learned[0] > 0:
+            await path(direct=True)
+            direct = True
         r = console(a.source_cli_tcp, f"tempradio {channel},{minutes},{PREAMBLE}")
         say(f"[source] tempradio: {r}")
         if "ok - temp params" not in r.lower():
@@ -298,6 +317,9 @@ async def run(a: argparse.Namespace) -> int:
         say("[install] the node accepted the image and is rebooting")
         say(f"[source] normalradio: {console(a.source_cli_tcp, 'normalradio')}")
         moved_radio = False
+        if direct:
+            await path(direct=False)
+            direct = False
         reboot = time.monotonic()
         await asyncio.sleep(30)
         while (waited := int(time.monotonic() - reboot)) <= REBOOT_WINDOW:
@@ -325,6 +347,11 @@ async def run(a: argparse.Namespace) -> int:
                 await asyncio.sleep(5)
             except (OSError, Fail) as e:
                 say(f"warning: could not restore the OTA radio's normal channel ({e}); its window ends by itself")
+        if direct:
+            try:
+                await path(direct=False)
+            except Exception as e:  # noqa: BLE001
+                say(f"warning: could not put back the OTA radio's learned path to the node ({e})")
         if node_temp or changed or pulled:
             try:
                 await node.login()

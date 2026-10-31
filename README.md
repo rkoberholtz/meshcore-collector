@@ -334,7 +334,9 @@ the collector), which sets `tx.reply auto`, `radio2.cross auto` and
 `tempradio2 <temp_radio2>,rxtx,<minutes>,256` on the node, moves the OTA radio with
 `tempradio ...,256`, checks that the node sees the update (`ota ls`), pulls it, installs it,
 verifies the new image hash on the normal channel, and puts every setting back (also on
-Cancel). It needs firmware with `tempradio2` and a node the OTA radio reaches directly;
+Cancel). It needs firmware with `tempradio2`, and the OTA radio must hear the node directly on
+the OTA channel: a route it has learned through another repeater (normal channel) is used for
+the steps there, switched to direct while it is on the OTA channel, and put back afterwards;
 relayed updates use the temporary channel. Its channel (`temp_radio2`, default
 `909.5,500,7,5`) is separate: at SF7 the node catches packets while it switches between both
 channels. On KM-Test (RAK4631) an 84 KB delta took about 6 minutes.
