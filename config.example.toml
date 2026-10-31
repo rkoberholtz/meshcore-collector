@@ -76,6 +76,19 @@ ota_radio = "192.168.1.50"      # the OTA Full Companion's host
 temp_radio = "909.5,500,5,5"    # default temporary OTA channel (frequency,bw,sf,cr); editable per run
 temp_radio_minutes = 155        # OTA window; lora_ota.py warns below 155 (its worst-case setup + transfer)
 
+# Automatic updates (needs [rollout] enabled). Usually edited in the web UI (OTA updates tab).
+# [auto_update]
+# enabled = true
+#
+# [[auto_update.schedules]]
+# name = "Weeknights"
+# days = ["tue", "thu"]          # mon..sun
+# start = "23:00"                # collector's local time; a run may only START in this window
+# end = "03:00"                  # earlier than start = the next morning
+# soak_hours = 24                # install a release only once it is this old
+# canary = "KM-Test"             # others wait until this node runs the release (optional)
+# nodes = [{ name = "KM-Test" }, { name = "Treebeard", relay = "KM-Test" }]   # in install order
+
 [web]
 listen = "0.0.0.0"              # "127.0.0.1" to only allow local access (e.g. behind a reverse proxy)
 port = 8080

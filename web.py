@@ -10,6 +10,7 @@ never sent to the browser; they come back as SECRET and are left unchanged.
 
 import asyncio
 import copy
+import datetime
 import glob
 import logging
 import os
@@ -185,6 +186,7 @@ class Api:
                 "update": {k: v for k, v in st.update.items() if k not in ("key", "mota")},
                 "upgrade": (ro.is_upgrade(st.firmware, st.update.get("latest_version", ""))
                             if st.update.get("status") == "ready" else None),
+                "auto": col.auto_status(r.name, now),
             })
         return web.json_response({
             "now": now,
@@ -206,6 +208,12 @@ class Api:
                                                for n, fr in col.forwarding_restore.items()},
                         "default_temp_radio": col.cfg.rollout.temp_radio,
                         "temp_radio_minutes": col.cfg.rollout.temp_radio_minutes},
+            "auto_update": {"enabled": col.cfg.auto_update.enabled, "tz": time.strftime("%Z"),
+                            "schedules": [{"name": s.name, "window_open": s.window_at(
+                                              datetime.datetime.fromtimestamp(now)) is not None,
+                                           "next_window": (n.timestamp() if (n := s.next_start(
+                                              datetime.datetime.fromtimestamp(now))) else None)}
+                                          for s in col.cfg.auto_update.schedules]},
             "dry_run": col.dry_run,
         })
 
@@ -220,6 +228,7 @@ class Api:
             "advert": raw.get("advert", {}),
             "updates": self._mask(raw.get("updates", {})),
             "rollout": raw.get("rollout", {}),
+            "auto_update": raw.get("auto_update", {}),
             # what the file-only settings resolve to, for display
             "ota_paths": {"runner": c.rollout.runner, "python": c.rollout.python, "meshcli": c.rollout.meshcli,
                           "motatool": c.rollout.motatool, "work_dir": c.rollout.work_dir,
@@ -270,6 +279,32 @@ class Api:
         raw[section] = new
         return await self._apply(raw)
 
+    async def put_auto_update(self, request: web.Request) -> web.Response:
+        """The whole [auto_update] section: enabled and the schedules with their nodes.
+        Config.from_raw validates it (days, times, node and relay names)."""
+        body = await self._json(request)
+        try:
+            schedules = [{
+                "name": str(s.get("name", "")).strip(), "days": [str(d) for d in s.get("days", [])],
+                "start": str(s.get("start", "")), "end": str(s.get("end", "")),
+                "soak_hours": int(s.get("soak_hours", 24)),
+                **({"canary": str(s["canary"])} if s.get("canary") else {}),
+                "nodes": [{"name": str(n.get("name", "")), **({"relay": str(n["relay"])} if n.get("relay") else {})}
+                          for n in s.get("nodes", [])],
+            } for s in body.get("schedules", [])]
+        except (TypeError, ValueError, AttributeError):
+            raise web.HTTPBadRequest(text="schedules: invalid value") from None
+        raw = copy.deepcopy(self.col.raw)
+        raw["auto_update"] = {"enabled": bool(body.get("enabled", False)), "schedules": schedules}
+        return await self._apply(raw)
+
+    async def auto_resume(self, request: web.Request) -> web.Response:
+        try:
+            self.col.resume_auto(request.match_info["name"])
+        except ValueError as e:
+            raise web.HTTPNotFound(text=str(e)) from None
+        return web.json_response({"ok": True})
+
     async def test_influx(self, request: web.Request) -> web.Response:
         body = await self._json(request)
         ic = self._clean(body, INFLUX_KEYS, self.col.raw.get("influxdb", {}))
@@ -304,11 +339,14 @@ class Api:
         new = self._clean(body, NODE_SCHEMAS[kind], keep)
         raw[kind][i] = new
         renamed = {old["name"]: new["name"]} if new.get("name") and new["name"] != old["name"] else None
+        if renamed:
+            _schedules_rename(raw, old["name"], new["name"])
         return await self._apply(raw, renamed)
 
     async def delete_node(self, request: web.Request) -> web.Response:
         raw = copy.deepcopy(self.col.raw)
         kind, i = self._find(raw, request.match_info["name"])
+        _schedules_rename(raw, raw[kind][i]["name"], None)
         del raw[kind][i]
         return await self._apply(raw)
 
@@ -412,6 +450,26 @@ class Api:
         return web.json_response({"ok": True})
 
 
+def _schedules_rename(raw: dict, old: str, new) -> None:
+    """Follow a node rename (new = name) or deletion (new = None) in [auto_update]."""
+    for s in raw.get("auto_update", {}).get("schedules", []):
+        if s.get("canary") == old:
+            if new:
+                s["canary"] = new
+            else:
+                s.pop("canary")
+        nodes = []
+        for n in s.get("nodes", []):
+            if n.get("relay") == old:
+                n = {k: v for k, v in n.items() if k != "relay"} | ({"relay": new} if new else {})
+            if n.get("name") == old:
+                if not new:
+                    continue
+                n = {**n, "name": new}
+            nodes.append(n)
+        s["nodes"] = nodes
+
+
 @web.middleware
 async def auth_mw(request: web.Request, handler):
     api: Api = request.app["api"]
@@ -466,6 +524,8 @@ def build_app(col: "mi.Collector", logbuf: "mi.LogBuffer") -> web.Application:
     app.router.add_get("/api/rollout", api.rollout_status)
     app.router.add_get("/api/nodes/{name}/forwarding", api.forwarding)
     app.router.add_post("/api/rollout/cancel", api.rollout_cancel)
+    app.router.add_put("/api/auto-update", api.put_auto_update)
+    app.router.add_post("/api/nodes/{name}/auto-resume", api.auto_resume)
     return app
 
 

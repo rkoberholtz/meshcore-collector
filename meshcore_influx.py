@@ -22,6 +22,7 @@ import argparse
 import asyncio
 import base64
 import collections
+import datetime
 import getpass
 import json
 import logging
@@ -44,6 +45,7 @@ from meshcore.packets import BinaryReqType
 from influxdb_client import Point, WritePrecision
 from influxdb_client.client.influxdb_client_async import InfluxDBClientAsync
 
+import autoupdate as au
 import rollout as ro
 import updates as upd
 
@@ -193,6 +195,7 @@ class Config:
     nodes: list[NodeCfg] = field(default_factory=list)
     updates: upd.UpdatesCfg = field(default_factory=upd.UpdatesCfg)
     rollout: ro.RolloutCfg = field(default_factory=ro.RolloutCfg)
+    auto_update: au.AutoUpdateCfg = field(default_factory=au.AutoUpdateCfg)
 
     @property
     def companion_configured(self) -> bool:
@@ -232,6 +235,8 @@ class Config:
         if (rollout.connection == "usb" and conn.get("type", "serial") == "serial"
                 and os.path.realpath(rollout.usb_port) == os.path.realpath(str(conn.get("port", "")))):
             raise ValueError("[rollout]: usb_port is the collector's own companion port")
+        auto_update = au.AutoUpdateCfg.from_raw(raw.get("auto_update", {}),
+                                                {n.name for n in nodes if n.kind == "repeater"})
         return cls(
             connection=conn,
             influx=dict(raw.get("influxdb", {})),
@@ -246,6 +251,7 @@ class Config:
             nodes=nodes,
             updates=updates,
             rollout=rollout,
+            auto_update=auto_update,
         )
 
 
@@ -256,7 +262,7 @@ def read_raw(path: str) -> dict:
 
 def write_raw(path: str, raw: dict) -> None:
     """Atomically rewrite the config (comments are not preserved), keeping it private."""
-    order = ["connection", "influxdb", "poll", "advert", "updates", "rollout", "web"]
+    order = ["connection", "influxdb", "poll", "advert", "updates", "rollout", "auto_update", "web"]
     rest = {k: raw[k] for k in order if k in raw}
     rest.update({k: v for k, v in raw.items() if k not in order and k not in NODE_SECTIONS})
     text = "# Managed by the meshcore-influx web UI; hand edits are picked up automatically.\n\n"
@@ -290,6 +296,7 @@ class RepeaterState:
     ota: dict = field(default_factory=dict)      # running image from `ota self/status/config` (admin)
     ota_checked: float = 0.0           # epoch of the last OTA query
     update: dict = field(default_factory=dict)   # result of the last update check (updates.py)
+    auto: dict = field(default_factory=dict)     # automatic updates (autoupdate.py): failures, paused, last
 
     def interval(self, rpt: NodeCfg) -> int:
         return rpt.battery.interval if self.low_power else rpt.interval
@@ -1102,6 +1109,7 @@ class Collector:
         self._update_check_requested = False
         self.update_checking = False         # a release check is running (for the web UI)
         self.rollout = ro.Rollout(self.cfg.rollout, self._rollout_done)
+        self._auto_task: Optional[asyncio.Task] = None   # an automatic start (may wait on a relay check)
         # CLI work for the web UI, run by the main loop between polls: (node, commands, future)
         self._cli_jobs: list[tuple[str, list[str], asyncio.Future]] = []
         # Relays whose forwarding was switched on for an update: node -> {"repeat": saved value, ...}.
@@ -1312,6 +1320,14 @@ class Collector:
         if st := self.states.get(name):
             st.firmware_checked = 0.0
             st.ota_checked = 0.0
+            if self.rollout.state.get("auto"):
+                au.record_result(st.auto, ok, self.rollout.state.get("status", ""))
+                if st.auto["paused"]:
+                    log.error("%s: automatic updates paused after %d failures in a row; resume them in the web UI",
+                              name, st.auto["failures"])
+            elif ok:                 # a manual install also clears a pause
+                st.auto.update(failures=0, paused=False)
+            self._save_state()
             # A success means the runner read back --expected-installed-body-hash after the
             # reboot, so show the new image now instead of after the re-poll (tens of seconds
             # over a weak link, or longer if it fails).
@@ -1322,6 +1338,103 @@ class Collector:
         for fr in self.forwarding_restore.values():
             fr["next_try"] = 0       # the relay is back on the normal channel: restore now
         self.request_poll(name)
+
+    # ---- automatic updates on weekly schedules (autoupdate.py) ----
+    def auto_status(self, name: str, now: Optional[float] = None) -> Optional[dict]:
+        """Where a node stands in its schedule, for the web UI and the scheduler."""
+        found = self.cfg.auto_update.schedule_of(name)
+        st = self.states.get(name)
+        if found is None or st is None:
+            return None
+        sched, relay = found
+        clock = datetime.datetime.fromtimestamp(now or time.time())
+
+        def published(tag: str) -> Optional[datetime.datetime]:
+            ts = self.updates.published(tag)
+            return datetime.datetime.fromtimestamp(ts) if ts else None
+
+        def canary_tag(node: str) -> str:
+            cs = self.states.get(node)
+            return cs.update.get("current_tag", "") if cs else ""
+
+        state, reason, until = au.evaluate(sched, name, st.update,
+                                           ro.is_upgrade(st.firmware, st.update.get("latest_version", "")),
+                                           st.auto, clock, published, canary_tag)
+        if not self.cfg.auto_update.enabled and state not in ("paused", "idle"):
+            state, reason, until = "off", "automatic updates are turned off", None
+        nxt = sched.next_start(clock)
+        return {"schedule": sched.name, "relay": relay, "state": state, "reason": reason,
+                "until": until.timestamp() if until else None,
+                "next_window": nxt.timestamp() if nxt else None,
+                "window_open": sched.window_at(clock) is not None,
+                "failures": st.auto.get("failures", 0), "paused": bool(st.auto.get("paused")),
+                "last": st.auto.get("last")}
+
+    def auto_next_due(self) -> Optional[float]:
+        """Wake for the earliest soak end or window start of a node with a ready update."""
+        if not (self.cfg.auto_update.enabled and self.cfg.rollout.enabled):
+            return None
+        due = []
+        for s in self.cfg.auto_update.schedules:
+            for name, _ in s.nodes:
+                a = self.auto_status(name)
+                if a and a["state"] == "start":
+                    due.append(time.time() + 30)        # e.g. waiting for the runner or a poll
+                elif a and a["state"] in ("soaking", "waiting") and a["until"]:
+                    due.append(a["until"])
+        return min(due) if due else None
+
+    def service_auto_updates(self) -> None:
+        """Start at most one automatic update, in schedule order, when the runner is idle."""
+        if (not (self.cfg.auto_update.enabled and self.cfg.rollout.enabled) or self.rollout.running
+                or (self._auto_task and not self._auto_task.done()) or self.stopping):
+            return
+        for sched in self.cfg.auto_update.schedules:
+            for name, relay in sched.nodes:
+                a = self.auto_status(name)
+                if a and a["state"] == "start" and name != self.polling and relay != self.polling:
+                    self._auto_task = asyncio.get_running_loop().create_task(self._auto_start(sched, name, relay))
+                    return
+
+    async def _auto_start(self, sched: "au.Schedule", name: str, relay: str) -> None:
+        st = self.states[name]
+        window = sched.window_at(datetime.datetime.now())
+        if window is None:
+            return
+        tag = st.update.get("latest_tag", "")
+        log.warning("%s: automatic update to %s (schedule %s%s)", name, tag, sched.name,
+                    f", via {relay}" if relay else "")
+        enabled_fwd = False
+        try:
+            # Same as the Install dialog with "turn forwarding on" ticked: a relay with
+            # forwarding off would drop the whole transfer.
+            if relay and await self.get_forwarding(relay) == "off":
+                enabled_fwd = True
+                await self.enable_forwarding_for_update(relay)
+            self.start_rollout(name, relay_name=relay)
+        except (ValueError, RuntimeError, asyncio.TimeoutError) as e:
+            if enabled_fwd and relay in self.forwarding_restore:
+                self.forwarding_restore[relay]["next_try"] = 0     # nothing started: put it back now
+                self.wake.set()
+            # Not counted as a failed update (nothing ran), but not retried in this window.
+            st.auto["last"] = {"window": au.window_id(window[0]), "tag": tag, "started": time.time(),
+                               "result": f"could not start: {e or 'timed out'}"}
+            self._save_state()
+            log.error("%s: automatic update could not start: %s", name, e or "timed out")
+            return
+        self.rollout.state["auto"] = sched.name
+        if enabled_fwd:
+            self.rollout.state["relay_forwarding"] = "turned on for this update; set back to off afterwards"
+        st.auto["last"] = {"window": au.window_id(window[0]), "tag": tag, "started": time.time(), "result": "running"}
+        self._save_state()
+
+    def resume_auto(self, name: str) -> None:
+        st = self.states.get(name)
+        if st is None:
+            raise ValueError(f"no node named {name!r}")
+        st.auto.update(failures=0, paused=False)
+        self._save_state()
+        self.wake.set()
 
     async def _refresh_update(self, name: str) -> None:
         r, st = next((r for r in self.cfg.nodes if r.name == name), None), self.states.get(name)
@@ -1617,13 +1730,14 @@ class Collector:
             await self.service_forwarding_restore()
             await self.poll_due()
             await self.check_updates()
+            self.service_auto_updates()
             if self.stopping:
                 break
             now = time.time()
             enabled = [r for r in self.cfg.nodes if r.enabled]
             wake_at = min((self.states[r.name].next_due(r) for r in enabled), default=now + 3600)
             for nd in (self.local_next_due(), self.location_next_due(), self.advert_next_due(),
-                       self.updates.next_due(), self.forwarding_next_due()):
+                       self.updates.next_due(), self.forwarding_next_due(), self.auto_next_due()):
                 if nd is not None:
                     wake_at = min(wake_at, nd)
             if self.mc is None and self.cfg.companion_configured:

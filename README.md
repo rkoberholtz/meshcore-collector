@@ -311,6 +311,25 @@ the installed image hash, so nothing else can be installed. One rollout runs at 
 restarting the collector stops a running one (the node returns to its normal channel
 when the TempRadio window ends).
 
+### Automatic updates
+
+In the OTA updates tab, **Add schedule** creates a weekly window (days, a start time and
+the latest start time, in the collector's local time) and assigns repeaters to it, each
+direct or through a relay. With **Install updates automatically** on, the collector starts
+the first assigned node whose update is ready, using the Installing defaults, when:
+
+- the window is open and no other update is running (a run may finish after the window);
+- the update is a real upgrade by its `-hz.U.L` identifier (unclear cases stay manual);
+- the release is at least the schedule's **release age** old, so a bad build can be pulled;
+- the schedule's **canary**, if set, already runs that release. The canary can be on the
+  same schedule; it is listed first, so it updates first and the rest follow in the same window.
+
+Each node gets one try per window. A failed or cancelled automatic update is retried in
+the next window; after two in a row the node is **paused** until you press Resume (or a
+manual install succeeds). A relay with forwarding off is turned on for the update and set
+back afterwards, as with the Install dialog. Each node's line in the Nodes tab says what
+its schedule is waiting for. The schedules are stored in `[auto_update]` in the config.
+
 ## Low-battery back-off (solar nodes)
 
 Every poll costs the repeater some power: it has to receive and transmit the

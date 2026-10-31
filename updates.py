@@ -22,6 +22,7 @@ import os
 import re
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Optional
 
 import aiohttp
@@ -158,6 +159,16 @@ class Updates:
 
     def next_due(self) -> Optional[float]:
         return self._last_check + self.cfg.interval_hours * 3600 if self.cfg.enabled else None
+
+    def published(self, tag: str) -> Optional[float]:
+        """Publish time (epoch) of a release in the index, for the auto-update soak time."""
+        when = next((img.published for img in self.latest.values() if img.tag == tag and img.published), "")
+        if not when:
+            when = next((img.published for img in self.by_hash.values() if img.tag == tag and img.published), "")
+        try:
+            return datetime.fromisoformat(when.replace("Z", "+00:00")).timestamp() if when else None
+        except ValueError:
+            return None
 
     # ---- index ----
     def _headers(self) -> dict:

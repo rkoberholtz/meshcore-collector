@@ -128,6 +128,12 @@ ol.steps { margin: 8px 0 0; padding-left: 20px; } ol.steps li { margin: 3px 0; }
 #rolloutLog .detail, #rolloutLog .full, #rolloutLog.all .short { display: none; }
 #rolloutLog.all .detail { display: block; } #rolloutLog.all .full { display: inline; }
 .logbar { display: flex; gap: 12px; align-items: center; margin-top: 8px; }
+.sched { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin-top: 12px; }
+.sched h3 { font-size: 14px; margin: 0; }
+.sched table { margin-top: 8px; }
+.days { display: flex; flex-wrap: wrap; gap: 4px 0; }
+.snodes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 14px; align-items: center; margin-top: 6px; }
+@media (max-width: 560px) { .snodes { grid-template-columns: 1fr; } .snodes select { margin-bottom: 6px; } }
 code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius: 4px; }
 @media (max-width: 760px) {
   .rtable thead { display: none; }
@@ -383,6 +389,18 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <div class="formfoot"><button class="btn primary" type="submit">Save</button><span class="msg" id="rollMsg"></span></div>
       </form>
     </div>
+    <div class="card" id="autoCard">
+      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Automatic updates</h2><span class="spacer"></span>
+        <button class="btn sm" type="button" id="autoAdd">Add schedule</button></div>
+      <p class="muted small" style="margin-top:0">Nodes on a schedule are updated on their own when a release is ready:
+        only inside the schedule's weekly window (<span id="autoTz">collector time</span>), one update at a time, with the
+        Installing defaults above. A run may finish after its window. A failed or cancelled automatic update is retried
+        in the next window; after two in a row the node is paused until you resume it.</p>
+      <label class="cb"><input type="checkbox" id="autoEnabled"> Install updates automatically</label>
+      <span class="msg" id="autoMsg"></span>
+      <div class="small err hidden" id="autoWarn">Needs “Allow installs from the web UI” under Installing.</div>
+      <div id="autoList"></div>
+    </div>
     <div class="card">
       <h2>Programs and folders</h2>
       <p class="muted small" style="margin-top:-6px">Set in the config file only (<code>[rollout]</code> and <code>[updates]</code>),
@@ -495,6 +513,34 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
   </div>
 </dialog>
 
+<dialog id="schedDlg">
+  <div class="head"><span id="schedTitle">Schedule</span><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
+  <div class="body">
+    <form id="schedForm">
+      <div class="grid">
+        <label class="f">Name <input type="text" name="name" required maxlength="60" placeholder="Weekday nights"></label>
+        <label class="f">May start from <input type="time" name="start" required></label>
+        <label class="f">Until <input type="time" name="end" required>
+          <span class="hint">Earlier than the start time = the next morning. No new update starts after this.</span></label>
+        <label class="f">Release age (hours) <input type="number" name="soak_hours" min="0" max="1440" required>
+          <span class="hint">A release is installed only once it is this old, so a bad build can be pulled first.</span></label>
+        <label class="f">Canary <select name="canary"></select>
+          <span class="hint">Other nodes wait until this node runs the release. It can be on this schedule too; it goes first.</span></label>
+      </div>
+      <div style="margin-top:14px"><div class="small" style="font-weight:550;margin-bottom:6px">Days</div><div class="days" id="schedDays"></div></div>
+      <div style="margin-top:14px"><div class="small" style="font-weight:550">Nodes</div>
+        <div class="muted small">Tick the repeaters to update on this schedule, and how each is reached. A relay with
+          forwarding off is turned on for the update and set back afterwards.</div>
+        <div class="snodes" id="schedNodes"></div></div>
+      <div class="formfoot">
+        <button class="btn primary" type="submit">Save</button>
+        <button class="btn danger hidden" type="button" id="schedDelete">Delete schedule</button>
+        <span class="msg bad" id="schedMsg"></span>
+      </div>
+    </form>
+  </div>
+</dialog>
+
 <script>
 "use strict";
 const $ = (s, el = document) => el.querySelector(s);
@@ -561,7 +607,7 @@ async function refresh() {
   if ($("#app").classList.contains("hidden")) return;
   try {
     status = await api("/api/status");
-    renderHeader(); renderRepeaters(); renderRollout(); renderInfluxStats(); renderLocal(); renderAdvert();
+    renderHeader(); renderRepeaters(); renderRollout(); renderInfluxStats(); renderLocal(); renderAdvert(); renderAuto();
     const t = activeTab();
     if (t === "companion") await loadContacts();
     if (t === "logs") await loadLogs();
@@ -605,7 +651,7 @@ function updateLine(r) {
   const busy = ["starting", "running", "cancelling"].includes(ro.status);
   const inst = u.status === "ready" && ro.enabled && r.type === "repeater" && r.upgrade !== false
     ? ` <button class="btn sm primary" data-act="install" data-name="${esc(r.name)}" ${busy ? "disabled" : ""}>Install</button>` : "";
-  return `<div class="small"><span class="pill ${cls}">${label}</span>${to}${kb}${inst}</div>${msg}`;
+  return `<div class="small"><span class="pill ${cls}">${label}</span>${to}${kb}${inst}</div>${msg}${autoLine(r)}`;
 }
 
 function renderRepeaters() {
@@ -671,6 +717,139 @@ $("#repRows").addEventListener("click", async e => {
   if (b.dataset.act === "install") openInstall(b.dataset.name);
   if (b.dataset.act === "poll") { b.disabled = true; await api(`/api/nodes/${encodeURIComponent(b.dataset.name)}/poll`, {method: "POST", body: {}}); refresh(); }
 });
+
+// ------------------------------------------------------------- automatic updates
+const DAYS = [["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"], ["fri", "Fri"], ["sat", "Sat"], ["sun", "Sun"]];
+const AUTO_PILLS = {start: ["info", "Starting"], waiting: ["off", "Waiting"], soaking: ["off", "Release too new"],
+                    canary: ["off", "Waiting for canary"], paused: ["bad", "Paused"], blocked: ["warn", "Install by hand"],
+                    idle: ["ok", "Nothing to do"], off: ["off", "Off"]};
+const when = ts => new Date(ts * 1000).toLocaleString([], {weekday: "short", hour: "2-digit", minute: "2-digit"});
+function autoDescribe(r) {
+  const a = r.auto; if (!a) return null;
+  if (isUpdating(r.name) && status.rollout?.auto) return ["info", "Updating now", `automatic update (${a.schedule})`];
+  const [cls, label] = AUTO_PILLS[a.state] || ["off", a.state];
+  let why = a.reason;
+  if (a.state === "soaking" && a.until) why += `; installable from ${when(a.until)}`;
+  else if (a.state === "waiting" && a.until) why += ` (${when(a.until)})`;
+  else if (a.state === "idle" && a.next_window) why += ` · next window ${when(a.next_window)}`;
+  if (a.state === "idle" && r.update?.status === "up_to_date") return ["ok", "Up to date", why];
+  return [a.state === "idle" ? "off" : cls, label, why];
+}
+function autoLine(r) {
+  const d = autoDescribe(r);
+  if (!d || !status.auto_update?.enabled && !r.auto.paused) return "";
+  return `<div class="muted small" style="margin-top:3px">Auto (${esc(r.auto.schedule)}): ${esc(d[2])}</div>`;
+}
+function renderAuto() {
+  const au = status.auto_update || {}, cfg = config.auto_update || {}, list = $("#autoList");
+  $("#autoTz").textContent = au.tz || "collector time";
+  if (document.activeElement !== $("#autoEnabled")) $("#autoEnabled").checked = !!cfg.enabled;
+  $("#autoWarn").classList.toggle("hidden", !(cfg.enabled && !status.rollout?.enabled));
+  const scheds = cfg.schedules || [], byName = Object.fromEntries(status.nodes.map(n => [n.name, n]));
+  const live = Object.fromEntries((au.schedules || []).map(x => [x.name, x]));
+  const html = scheds.map((s, i) => {
+    const days = DAYS.filter(([d]) => s.days.includes(d)).map(([, l]) => l).join(", ");
+    const lv = live[s.name] || {};
+    const open = lv.window_open ? ' <span class="pill info">window open</span>' : "";
+    const rows = (s.nodes || []).map(n => {
+      const r = byName[n.name], d = r ? autoDescribe(r) : null;
+      const last = r?.auto?.last?.result && r.auto.last.result !== "running"
+        ? `<div class="muted small">Last automatic run: ${esc(r.auto.last.result)}${r.auto.last.tag ? ` (${esc(r.auto.last.tag)})` : ""}${r.auto.failures ? ` · ${r.auto.failures} failure${r.auto.failures > 1 ? "s" : ""} in a row` : ""}</div>` : "";
+      const resume = r?.auto?.paused ? ` <button class="btn sm" data-act="resume" data-name="${esc(n.name)}">Resume</button>` : "";
+      return `<tr>
+        <td data-l="Node"><div class="c"><b>${esc(n.name)}</b>${n.name === s.canary ? ' <span class="muted small">canary</span>' : ""}</div></td>
+        <td data-l="Reached"><div class="c">${n.relay ? `via ${esc(n.relay)}` : '<span class="muted">direct</span>'}</div></td>
+        <td data-l="Status"><div class="c">${d ? `<span class="pill ${d[0]}">${esc(d[1])}</span>${resume}<div class="muted small">${esc(d[2])}</div>` : "—"}${last}</div></td>
+      </tr>`;
+    }).join("");
+    return `<div class="sched">
+      <div class="row"><h3>${esc(s.name)}</h3>${open}<span class="spacer"></span>
+        <button class="btn sm" data-act="edit-sched" data-i="${i}">Edit</button></div>
+      <div class="muted small" style="margin-top:4px">${esc(days)} · may start ${esc(s.start)}–${esc(s.end)}${s.end < s.start ? " (next day)" : ""}
+        · releases at least ${s.soak_hours ?? 24} h old${s.canary ? ` · after ${esc(s.canary)}` : ""}${lv.next_window && !lv.window_open ? ` · next window ${when(lv.next_window)}` : ""}</div>
+      ${rows ? `<table class="rtable"><thead><tr><th>Node</th><th>Reached</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>`
+             : '<div class="muted small" style="margin-top:8px">No nodes on this schedule yet.</div>'}
+    </div>`;
+  }).join("");
+  const assigned = new Set(scheds.flatMap(s => (s.nodes || []).map(n => n.name)));
+  const loose = status.nodes.filter(n => n.type === "repeater" && !assigned.has(n.name)).map(n => n.name);
+  const tail = scheds.length ? (loose.length ? `<div class="muted small" style="margin-top:10px">Not on a schedule (updated by hand only): ${esc(loose.join(", "))}</div>` : "")
+                             : '<div class="muted small" style="margin-top:10px">No schedules yet. Add one to choose when and which nodes update on their own.</div>';
+  if (list.dataset.src !== html + tail) { list.innerHTML = html + tail; list.dataset.src = html + tail; }
+}
+async function saveAuto(schedules, enabled = !!config.auto_update?.enabled) {
+  await api("/api/auto-update", {method: "PUT", body: {enabled, schedules}});
+  await loadConfig(); refresh();
+}
+$("#autoEnabled").addEventListener("change", async e => {
+  try { await saveAuto(config.auto_update?.schedules || [], e.target.checked);
+        setMsg($("#autoMsg"), e.target.checked ? "On" : "Off", true); }
+  catch (err) { e.target.checked = !e.target.checked; setMsg($("#autoMsg"), err.message, false); }
+});
+$("#autoList").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-act]"); if (!b) return;
+  if (b.dataset.act === "edit-sched") openSchedule(+b.dataset.i);
+  if (b.dataset.act === "resume") {
+    b.disabled = true;
+    try { await api(`/api/nodes/${encodeURIComponent(b.dataset.name)}/auto-resume`, {method: "POST", body: {}}); }
+    catch (err) { setMsg($("#autoMsg"), err.message, false); }
+    refresh();
+  }
+});
+const schedDlg = $("#schedDlg"), schedForm = $("#schedForm");
+let schedEditing = null;            // index into config.auto_update.schedules, or -1 for a new one
+schedDlg.addEventListener("click", e => { if (e.target.closest("[data-close]")) schedDlg.close(); });
+$("#autoAdd").onclick = () => openSchedule(-1);
+function openSchedule(i) {
+  const scheds = config.auto_update?.schedules || [];
+  const s = i >= 0 ? scheds[i] : {name: "", days: ["tue", "thu"], start: "02:00", end: "05:00", soak_hours: 24, nodes: []};
+  schedEditing = i;
+  $("#schedTitle").textContent = i >= 0 ? `Edit ${s.name}` : "Add schedule";
+  schedForm.name.value = s.name; schedForm.start.value = s.start; schedForm.end.value = s.end;
+  schedForm.soak_hours.value = s.soak_hours ?? 24;
+  const reps = status.nodes.filter(n => n.type === "repeater").map(n => n.name);
+  schedForm.canary.innerHTML = `<option value="">None</option>` +
+    reps.map(n => `<option value="${esc(n)}" ${n === s.canary ? "selected" : ""}>${esc(n)}</option>`).join("");
+  $("#schedDays").innerHTML = DAYS.map(([d, l]) =>
+    `<label class="cb"><input type="checkbox" value="${d}" ${s.days.includes(d) ? "checked" : ""}> ${l}</label>`).join("");
+  const elsewhere = {};
+  scheds.forEach((o, j) => { if (j !== i) (o.nodes || []).forEach(n => elsewhere[n.name] = o.name); });
+  const mine = Object.fromEntries((s.nodes || []).map(n => [n.name, n.relay || ""]));
+  $("#schedNodes").innerHTML = reps.map(n => {
+    const other = elsewhere[n];
+    const relays = `<option value="">Direct from the OTA radio</option>` + reps.filter(x => x !== n)
+      .map(x => `<option value="${esc(x)}" ${mine[n] === x ? "selected" : ""}>Via ${esc(x)}</option>`).join("");
+    return `<label class="cb"><input type="checkbox" data-node="${esc(n)}" ${n in mine ? "checked" : ""} ${other ? "disabled" : ""}>
+        ${esc(n)}${other ? ` <span class="muted small">(on ${esc(other)})</span>` : ""}</label>
+      <select data-relay="${esc(n)}" ${other ? "disabled" : ""} aria-label="How ${esc(n)} is reached">${relays}</select>`;
+  }).join("");
+  $("#schedDelete").classList.toggle("hidden", i < 0);
+  $("#schedMsg").textContent = "";
+  schedDlg.showModal();
+}
+schedForm.addEventListener("submit", async e => {
+  e.preventDefault();
+  const f = schedForm, canary = f.canary.value;
+  let nodes = $$("#schedNodes input[data-node]:checked").map(cb => {
+    const relay = $(`#schedNodes select[data-relay="${CSS.escape(cb.dataset.node)}"]`).value;
+    return relay ? {name: cb.dataset.node, relay} : {name: cb.dataset.node};
+  });
+  nodes = [...nodes.filter(n => n.name === canary), ...nodes.filter(n => n.name !== canary)];   // canary first
+  const s = {name: f.name.value.trim(), days: $$("#schedDays input:checked").map(cb => cb.value),
+             start: f.start.value, end: f.end.value, soak_hours: num(f.soak_hours.value) ?? 24,
+             ...(canary ? {canary} : {}), nodes};
+  const scheds = [...(config.auto_update?.schedules || [])];
+  if (schedEditing >= 0) scheds[schedEditing] = s; else scheds.push(s);
+  try { await saveAuto(scheds); schedDlg.close(); }
+  catch (err) { $("#schedMsg").textContent = err.message; }
+});
+$("#schedDelete").onclick = async () => {
+  const scheds = [...(config.auto_update?.schedules || [])], name = scheds[schedEditing]?.name;
+  if (!confirm(`Delete the schedule ${name}? Its nodes go back to manual updates only.`)) return;
+  scheds.splice(schedEditing, 1);
+  try { await saveAuto(scheds); schedDlg.close(); }
+  catch (err) { $("#schedMsg").textContent = err.message; }
+};
 
 // ------------------------------------------------------------- firmware rollout
 const RO_BUSY = ["starting", "running", "cancelling"];
