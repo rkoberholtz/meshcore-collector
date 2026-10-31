@@ -23,12 +23,57 @@
 * { box-sizing: border-box; }
 body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
 header { background: var(--card); border-bottom: 1px solid var(--line); }
+#app { display: grid; grid-template-columns: auto minmax(0, 1fr); min-height: 100vh; }
+.content { min-width: 0; }
+.sidenav { position: sticky; top: 0; height: 100vh; width: 232px; display: flex; flex-direction: column; gap: 2px;
+  padding: 12px 10px; background: var(--card); border-right: 1px solid var(--line); overflow: hidden auto;
+  transition: width .15s; z-index: 30; }
+.sidenav .brand { margin: 2px 6px 16px; white-space: nowrap; }
+.navlist { display: flex; flex-direction: column; gap: 2px; }
+.sidenav hr { border: 0; border-top: 1px solid var(--line); margin: 8px 4px; }
+button.nav { display: flex; align-items: center; gap: 11px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px;
+  background: none; color: var(--muted); font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
+button.nav svg { width: 19px; height: 19px; flex: none; }
+button.nav:hover { background: var(--bg); color: var(--text); }
+button.nav.active { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); font-weight: 600; }
+button.nav:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
+button.nav.collapse { margin-top: auto; }
+button.nav.collapse svg { transition: transform .15s; }
+body.nav-collapsed .sidenav { width: 62px; }
+body.nav-collapsed .sidenav .lbl { display: none; }
+body.nav-collapsed button.nav.collapse svg { transform: rotate(180deg); }
+.brand.mob, #menuBtn { display: none; }
+#menuBtn { padding: 5px 7px; } #menuBtn svg { width: 18px; height: 18px; display: block; }
+.navback { display: none; }
+@media (max-width: 760px) {
+  #app { display: block; }
+  .sidenav { position: fixed; left: 0; top: 0; width: 264px; transform: translateX(-100%); transition: transform .2s;
+    box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+  body.nav-collapsed .sidenav { width: 264px; } body.nav-collapsed .sidenav .lbl { display: inline; }
+  body.nav-open .sidenav { transform: none; }
+  body.nav-open .navback { display: block; position: fixed; inset: 0; background: rgba(10,12,16,.45); z-index: 25; }
+  button.nav.collapse { display: none; }
+  .brand.mob { display: flex; } #menuBtn { display: inline-block; }
+}
+@media (prefers-reduced-motion: reduce) { .sidenav, button.nav.collapse svg { transition: none; } }
+.qhelp { width: 19px; height: 19px; padding: 0; margin-left: 6px; border-radius: 50%; border: 1px solid var(--line);
+  background: none; color: var(--muted); font-size: 11.5px; font-weight: 650; line-height: 1; cursor: pointer; vertical-align: 1px; }
+.qhelp:hover, .qhelp:focus-visible { color: var(--accent); border-color: var(--accent); }
+.helpdoc .card { max-width: 900px; scroll-margin-top: 12px; }
+.helpdoc [id] { scroll-margin-top: 12px; }
+.helpdoc p { margin: 0 0 10px; max-width: 80ch; }
+.helpdoc dl { display: grid; grid-template-columns: minmax(130px, 210px) 1fr; gap: 8px 18px; margin: 0; }
+.helpdoc dt { font-weight: 600; } .helpdoc dd { margin: 0; max-width: 80ch; }
+.helpdoc a { color: var(--info); }
+.helpdoc .toc { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.helpdoc .toc a { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; text-decoration: none; font-size: 12.5px; }
+.helpdoc .toc a:hover { border-color: var(--info); }
+.helpdoc :target, .helpdoc .flash { animation: flash 1.6s ease-out; }
+@keyframes flash { from { background: var(--info-bg); } to { background: transparent; } }
+@media (max-width: 560px) { .helpdoc dl { grid-template-columns: 1fr; gap: 2px; } .helpdoc dd { margin-bottom: 8px; } }
 .bar { max-width: 1180px; margin: 0 auto; padding: 12px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.brand { font-weight: 650; font-size: 16px; display: flex; align-items: center; gap: 8px; margin-right: auto; }
+.brand { font-weight: 650; font-size: 16px; display: flex; align-items: center; gap: 8px; }
 .brand svg { width: 22px; height: 22px; }
-nav { max-width: 1180px; margin: 0 auto; padding: 0 16px; display: flex; gap: 4px; overflow-x: auto; }
-nav button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 12px; color: var(--muted); font: inherit; cursor: pointer; white-space: nowrap; }
-nav button.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
 main { max-width: 1180px; margin: 0 auto; padding: 20px 16px 48px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 18px; margin-bottom: 16px; }
 .card h2 { font-size: 15px; margin: 0 0 12px; }
@@ -169,25 +214,32 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
 </div>
 
 <div id="app" class="hidden">
+<aside class="sidenav" id="tabs" aria-label="Sections">
+  <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="20" r="4" fill="var(--accent)"/><path d="M8 20a8 8 0 0 1 16 0M3 20a13 13 0 0 1 26 0" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round"/></svg><span class="lbl">MeshCore Collector</span></div>
+  <div class="navlist">
+    <button class="nav active" data-tab="repeaters" title="Nodes" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.5 6h9M6.3 8.2l4.4 7.6M17.7 8.2l-4.4 7.6"/></svg><span class="lbl">Nodes</span></button>
+    <button class="nav" data-tab="companion" title="Companion radio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="9" width="14" height="12" rx="2"/><path d="M9 9l6-6"/><circle cx="12" cy="15" r="2"/></svg><span class="lbl">Companion radio</span></button>
+    <button class="nav" data-tab="influx" title="InfluxDB"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></svg><span class="lbl">InfluxDB</span></button>
+    <button class="nav" data-tab="poll" title="Polling defaults"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span class="lbl">Polling defaults</span></button>
+    <button class="nav" data-tab="ota" title="OTA updates"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M5 15v3.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V15"/></svg><span class="lbl">OTA updates</span></button>
+    <button class="nav" data-tab="logs" title="Logs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg><span class="lbl">Logs</span></button>
+    <button class="nav" data-tab="account" title="Account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.2-3.6 4-5.5 7.5-5.5s6.3 1.9 7.5 5.5"/></svg><span class="lbl">Account</span></button>
+    <hr>
+    <button class="nav" data-tab="help" title="Help"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6M12 16.8h.01"/></svg><span class="lbl">Help</span></button>
+  </div>
+  <button class="nav collapse" type="button" id="navToggle" aria-expanded="true" title="Collapse"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 6l-6 6 6 6M18.5 6l-6 6 6 6"/></svg><span class="lbl">Collapse</span></button>
+</aside>
+<div class="navback" id="navBack"></div>
+<div class="content">
 <header>
   <div class="bar">
-    <div class="brand">
-      <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="20" r="4" fill="var(--accent)"/><path d="M8 20a8 8 0 0 1 16 0M3 20a13 13 0 0 1 26 0" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round"/></svg>
-      MeshCore Collector
-    </div>
+    <button class="btn sm" id="menuBtn" type="button" aria-controls="tabs" aria-expanded="false" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <div class="brand mob"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="20" r="4" fill="var(--accent)"/><path d="M8 20a8 8 0 0 1 16 0M3 20a13 13 0 0 1 26 0" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round"/></svg>MeshCore Collector</div>
+    <span class="spacer"></span>
     <span id="hdrCompanion" class="pill off">Companion</span>
     <span id="hdrInflux" class="pill off">InfluxDB</span>
     <button class="btn sm" id="logoutBtn">Sign out</button>
   </div>
-  <nav id="tabs">
-    <button data-tab="repeaters" class="active">Nodes</button>
-    <button data-tab="companion">Companion radio</button>
-    <button data-tab="influx">InfluxDB</button>
-    <button data-tab="poll">Polling defaults</button>
-    <button data-tab="ota">OTA updates</button>
-    <button data-tab="logs">Logs</button>
-    <button data-tab="account">Account</button>
-  </nav>
 </header>
 
 <main>
@@ -196,7 +248,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
     <div class="stats" id="summary"></div>
     <div class="card hidden" id="rolloutCard">
       <div class="row" style="margin-bottom:10px">
-        <h2 style="margin:0" id="roTitle">Firmware update</h2><span id="roPill" class="pill off"></span>
+        <h2 style="margin:0" id="roTitle">Firmware update</h2><span id="roPill" class="pill off"></span><button class="qhelp" type="button" data-help="help-ota-progress" aria-label="Help: Firmware update" title="Help">?</button>
         <span class="spacer"></span>
         <span class="muted small" id="roElapsed"></span>
         <button class="btn sm danger hidden" id="roCancel">Cancel</button>
@@ -216,7 +268,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
     </div>
     <div class="card">
       <div class="row" style="margin-bottom:8px">
-        <h2 style="margin:0">Nodes</h2><span class="spacer"></span>
+        <h2 style="margin:0">Nodes</h2><button class="qhelp" type="button" data-help="help-nodes" aria-label="Help: Nodes" title="Help">?</button><span class="spacer"></span>
         <button class="btn" id="groupsBtn">Groups</button>
         <button class="btn primary" id="addRepBtn">Add node</button>
       </div>
@@ -231,7 +283,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
   <section data-panel="companion" class="hidden">
     <div class="card">
       <div class="row" style="margin-bottom:8px">
-        <h2 style="margin:0">This companion</h2><span class="spacer"></span>
+        <h2 style="margin:0">This companion</h2><button class="qhelp" type="button" data-help="help-companion" aria-label="Help: This companion" title="Help">?</button><span class="spacer"></span>
         <span class="muted small" id="localWhen"></span>
         <button class="btn sm" id="localRefresh">Refresh</button>
       </div>
@@ -240,7 +292,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <div class="muted small" id="localNote"></div>
     </div>
     <div class="card">
-      <h2>Let others add this companion</h2>
+      <h2>Let others add this companion <button class="qhelp" type="button" data-help="help-companion-share" aria-label="Help: Let others add this companion" title="Help">?</button></h2>
       <div class="share">
         <div>
           <p class="small" style="margin-top:0">Send an advert or share the QR code so others can add this radio
@@ -274,7 +326,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       </div>
     </div>
     <div class="card">
-      <h2>Connection</h2>
+      <h2>Connection <button class="qhelp" type="button" data-help="help-companion-conn" aria-label="Help: Connection" title="Help">?</button></h2>
       <form id="connForm">
         <div class="grid">
           <label class="f">Type
@@ -299,7 +351,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       </form>
     </div>
     <div class="card">
-      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Heard contacts</h2></div>
+      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Heard contacts</h2><button class="qhelp" type="button" data-help="help-companion" aria-label="Help: Heard contacts" title="Help">?</button></div>
       <table class="rtable">
         <thead><tr><th>Name</th><th>Type</th><th>Public key</th><th>Hops</th><th>Last advert</th><th></th></tr></thead>
         <tbody id="contactRows"></tbody>
@@ -311,7 +363,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
   <section data-panel="influx" class="hidden">
     <div class="stats" id="influxStats"></div>
     <div class="card">
-      <h2>InfluxDB target</h2>
+      <h2>InfluxDB target <button class="qhelp" type="button" data-help="help-influx" aria-label="Help: InfluxDB target" title="Help">?</button></h2>
       <form id="influxForm">
         <div class="grid">
           <label class="f">URL <input type="text" name="url" placeholder="http://10.3.1.10:8086"></label>
@@ -332,7 +384,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
   <!-- Polling defaults -->
   <section data-panel="poll" class="hidden">
     <div class="card">
-      <h2>Polling defaults</h2>
+      <h2>Polling defaults <button class="qhelp" type="button" data-help="help-poll" aria-label="Help: Polling defaults" title="Help">?</button></h2>
       <p class="muted small" style="margin-top:-6px">Each node can override these.</p>
       <form id="pollForm">
         <div class="grid">
@@ -362,7 +414,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
   <!-- OTA updates -->
   <section data-panel="ota" class="hidden">
     <div class="card">
-      <h2>Release checks</h2>
+      <h2>Release checks <button class="qhelp" type="button" data-help="help-ota-releases" aria-label="Help: Release checks" title="Help">?</button></h2>
       <form id="updForm">
         <label class="cb"><input type="checkbox" name="enabled"> Check for new releases</label>
         <div class="grid" style="margin-top:12px">
@@ -375,7 +427,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       </form>
     </div>
     <div class="card">
-      <h2>Installing</h2>
+      <h2>Installing <button class="qhelp" type="button" data-help="help-ota-install" aria-label="Help: Installing" title="Help">?</button></h2>
       <form id="rollForm">
         <label class="cb"><input type="checkbox" name="enabled"> Allow installs from the web UI</label>
         <div class="grid" style="margin-top:12px">
@@ -395,7 +447,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       </form>
     </div>
     <div class="card" id="autoCard">
-      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Automatic updates</h2><span class="spacer"></span>
+      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Automatic updates</h2><button class="qhelp" type="button" data-help="help-ota-auto" aria-label="Help: Automatic updates" title="Help">?</button><span class="spacer"></span>
         <button class="btn sm" type="button" id="autoAdd">Add schedule</button></div>
       <p class="muted small" style="margin-top:0">Times are <span id="autoTz">collector time</span>. One node at a time,
         with the Installing settings. Two failures in a row pause a node.</p>
@@ -405,14 +457,14 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <div id="autoList"></div>
     </div>
     <div class="card" id="histCard">
-      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Update history</h2><span class="spacer"></span>
+      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Update history</h2><button class="qhelp" type="button" data-help="help-ota-history" aria-label="Help: Update history" title="Help">?</button><span class="spacer"></span>
         <select id="histNode" aria-label="Node"><option value="">All nodes</option></select>
         <select id="histHow" aria-label="Started by"><option value="">Manual and automatic</option>
           <option value="manual">Manual</option><option value="auto">Automatic</option></select></div>
       <div id="histList"></div>
     </div>
     <div class="card">
-      <h2>Programs and folders</h2>
+      <h2>Programs and folders <button class="qhelp" type="button" data-help="help-ota-programs" aria-label="Help: Programs and folders" title="Help">?</button></h2>
       <p class="muted small" style="margin-top:-6px">Set in the config file only.</p>
       <dl class="kv" id="otaPaths"></dl>
     </div>
@@ -420,14 +472,14 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
 
   <!-- Logs -->
   <section data-panel="logs" class="hidden">
-    <div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Recent log</h2></div>
+    <div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Recent log</h2><button class="qhelp" type="button" data-help="help-logs" aria-label="Help: Recent log" title="Help">?</button></div>
       <div class="logs" id="logBox"></div></div>
   </section>
 
   <!-- Account -->
   <section data-panel="account" class="hidden">
     <div class="card" style="max-width:480px">
-      <h2>Change password</h2>
+      <h2>Change password <button class="qhelp" type="button" data-help="help-account" aria-label="Help: Change password" title="Help">?</button></h2>
       <form id="pwForm">
         <label class="f">Current password <input type="password" name="current" autocomplete="current-password" required></label><br>
         <label class="f">New password <input type="password" name="new" autocomplete="new-password" minlength="8" required></label><br>
@@ -436,11 +488,282 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       </form>
     </div>
   </section>
+  <!-- Help -->
+  <section data-panel="help" class="hidden helpdoc">
+    <div class="card">
+      <h2 id="help-top">Help</h2>
+      <p>The collector polls MeshCore repeaters and companions over the mesh through the companion radio attached to this
+        server, and writes what it learns to InfluxDB for Grafana. It can also install firmware updates on LoRa OTA repeaters.
+        Every <button class="qhelp" type="button" tabindex="-1" aria-hidden="true">?</button> in the app opens the matching
+        section here.</p>
+      <nav class="toc" aria-label="Help contents">
+        <a href="#help/help-start">Getting started</a>
+        <a href="#help/help-nodes">Nodes</a>
+        <a href="#help/help-node-editor">Adding and editing nodes</a>
+        <a href="#help/help-companion">Companion radio</a>
+        <a href="#help/help-influx">InfluxDB</a>
+        <a href="#help/help-poll">Polling defaults</a>
+        <a href="#help/help-ota-releases">Release checks</a>
+        <a href="#help/help-ota-install">Installing updates</a>
+        <a href="#help/help-ota-progress">The update card</a>
+        <a href="#help/help-ota-auto">Automatic updates</a>
+        <a href="#help/help-ota-history">Update history</a>
+        <a href="#help/help-logs">Logs and account</a>
+        <a href="#help/help-grafana">Grafana</a>
+        <a href="#help/help-trouble">Troubleshooting</a>
+      </nav>
+    </div>
+
+    <div class="card" id="help-start">
+      <h2>Getting started</h2>
+      <ol class="howto">
+        <li><b>Companion radio → Connection:</b> connect the radio attached to this server (USB, TCP or Bluetooth). It must run
+          companion radio firmware. The header's <i>Radio</i> pill turns green when it is connected.</li>
+        <li><b>InfluxDB:</b> enter the database details and press <i>Test connection</i>. The <i>InfluxDB</i> pill shows
+          <i>writing</i> once points are going in.</li>
+        <li><b>Nodes → Add node:</b> pick repeaters and companions your radio has heard. A node must be in the radio's contact
+          list, which happens when the radio hears its advert.</li>
+        <li><b>Polling defaults:</b> set how often nodes are polled. 15 minutes suits most nodes.</li>
+      </ol>
+      <p class="muted">Changes apply at once, with no restart. They are saved to the server's <code>config.toml</code>, which can
+        also be edited by hand; the collector reloads it.</p>
+    </div>
+
+    <div class="card" id="help-nodes">
+      <h2>Nodes</h2>
+      <p>Every repeater and remote companion the collector polls. The tiles at the top count enabled nodes, how many answered
+        their last poll, and how many are in low-power mode.</p>
+      <dl>
+        <dt>Status</dt><dd><b>OK</b>: the last poll worked. <b>Failed</b>: it didn't; the reason is under the name.
+          <b>Polling…</b> / <b>Queued</b>: a poll is running or waiting for the radio. <b>Disabled</b>: not polled.</dd>
+        <dt>Battery</dt><dd>From the node's last status reply (or telemetry). <i>low power</i> means it is below the low-battery
+          threshold and is being polled less often; see <a href="#help/help-poll">Polling defaults</a>.</dd>
+        <dt>Last success, Next poll</dt><dd>When the node last answered, and when it is due next. Polls go one at a time
+          through the radio, so a busy mesh can delay them.</dd>
+        <dt>Poll now</dt><dd>Polls the node immediately (it uses airtime like any poll).</dd>
+        <dt>Firmware line</dt><dd>Under a repeater's name: the firmware it reports and, when release checks are on, its update
+          status. See <a href="#help/help-ota-releases">Release checks</a>.</dd>
+        <dt>Auto line</dt><dd>For a repeater on an automatic-update schedule: what that schedule is waiting for.</dd>
+        <dt id="help-nodes-groups">Groups</dt><dd>Your own sections for the list, e.g. “My nodes” and “Neighbours”. Create,
+          rename, reorder and delete them with <b>Groups</b>; put a node in one from its <b>Edit</b> dialog. Click a group's
+          header to fold it. Ungrouped nodes come last. Deleting a group leaves its nodes ungrouped.
+          Grouped nodes' InfluxDB points carry a <code>group</code> tag with the group's name, from the time they were grouped
+          on; the Grafana dashboards have a matching <i>Group</i> dropdown.</dd>
+      </dl>
+    </div>
+
+    <div class="card" id="help-node-editor">
+      <h2>Adding and editing nodes</h2>
+      <dl>
+        <dt>Repeater or Companion</dt><dd>A repeater gives status counters, telemetry and its neighbour list, after a login.
+          A companion (someone's chat node) only answers telemetry requests.</dd>
+        <dt>Pick a node</dt><dd>Fills in the details of a node your radio has heard. You can also type them.</dd>
+        <dt>Name</dt><dd>Must match the node's advert name unless a public key prefix is set. It is also the label in InfluxDB
+          and Grafana, so renaming a node starts a new series there.</dd>
+        <dt>Password</dt><dd>Repeaters only. The guest password (or blank, if the repeater allows it) gives status, basic
+          telemetry and neighbours. The admin password adds extra sensor channels, on-device history and firmware updates.
+          Passwords are never sent back to the browser.</dd>
+        <dt>Public key prefix</dt><dd>A few hex characters of the node's key, to tell apart two nodes with the same name.</dd>
+        <dt>Group</dt><dd>Where it appears in the Nodes list; see <a href="#help/help-nodes-groups">Groups</a>.</dd>
+        <dt>Status, Telemetry, Neighbours</dt><dd>Which requests to make. Each costs airtime; neighbours is the largest reply.</dd>
+        <dt>Backfill gaps from on-device history</dt><dd>keymind/Cascade firmware keeps battery voltage and temperature every
+          30 minutes for 7 days. With the admin password, the collector reads back the part it missed after an outage. A reboot
+          clears that history.</dd>
+        <dt>Companion telemetry</dt><dd>A companion answers only if its owner shares telemetry (with everyone, or with your
+          contact), it has this server's radio in its contacts, and it is on and in range. Marking you as a favourite isn't
+          enough. Use <a href="#help/help-companion-share">Let others add this companion</a> to get added.</dd>
+        <dt>Include location</dt><dd>Companions only: also requests GPS position, which records where the owner is. Only with
+          their agreement.</dd>
+        <dt>Overrides</dt><dd>Per-node values for the polling interval and low-battery thresholds; blank uses the
+          <a href="#help/help-poll">defaults</a>. Use low battery 0 for mains-powered nodes.</dd>
+      </dl>
+    </div>
+
+    <div class="card" id="help-companion">
+      <h2>Companion radio</h2>
+      <dl>
+        <dt>This companion</dt><dd>Live statistics of the radio attached to this server, read over its local connection
+          (no airtime): battery, uptime, noise floor, last RSSI and SNR, packet and airtime counters (since the radio
+          booted), and how many contacts it heard in the last hour. Older firmware lacks some of them.</dd>
+        <dt id="help-companion-share">Let others add this companion</dt><dd>Other people's companions only answer contacts
+          they know. <b>Send advert</b> announces this radio: <i>zero-hop</i> reaches nodes in direct range and costs almost
+          nothing; <i>flood</i> is repeated across the whole mesh and uses everyone's airtime, so send it rarely. The automatic
+          advert repeats one every 3–168 hours (repeaters default to 47 h). The QR code and link are this radio's contact card
+          for the other owner to scan or paste. They must then allow telemetry for your contact.</dd>
+        <dt id="help-companion-conn">Connection</dt><dd>How the collector reaches its radio. <b>USB serial</b>: prefer a
+          <code>/dev/serial/by-id/…</code> path, which survives reboots and re-plugging. <b>TCP / WiFi</b>: host and port of a
+          WiFi companion. <b>Bluetooth LE</b>: address and PIN. While the collector is connected, the phone app can't use the
+          same radio.</dd>
+        <dt>Heard contacts</dt><dd>Everything in the radio's contact list, with hops and when it last advertised. Use
+          <b>Add</b> to start polling one.</dd>
+      </dl>
+    </div>
+
+    <div class="card" id="help-influx">
+      <h2>InfluxDB</h2>
+      <dl>
+        <dt>URL</dt><dd>Where InfluxDB listens, e.g. <code>http://10.3.1.10:8086</code>.</dd>
+        <dt>Organization, Bucket, Token</dt><dd>For InfluxDB 2.x and 3.x, as shown in its UI. For InfluxDB 1.8: organization
+          <code>-</code>, bucket <code>database/retention_policy</code> (or just the database), token
+          <code>username:password</code>.</dd>
+        <dt>Test connection</dt><dd>Writes one <code>meshcore_collector</code> point, so it proves the token can write, not
+          just connect.</dd>
+        <dt>Tiles</dt><dd>When the last write happened, how many points were written, and the last error.</dd>
+      </dl>
+    </div>
+
+    <div class="card" id="help-poll">
+      <h2>Polling defaults</h2>
+      <p>These apply to every node unless the node's editor overrides them.</p>
+      <dl>
+        <dt>Poll interval</dt><dd>Each poll is 4–6 request/reply exchanges, repeated on every hop, in airtime shared with
+          everyone on the mesh. The counters are cumulative, so a longer interval loses detail, not totals. 900 s (15 min) is
+          a good default; 300 s for a close node, 1800–3600 s for distant nodes or a busy mesh.</dd>
+        <dt>Retries, Timeout</dt><dd>How often a request is retried, and how long to wait for each reply. Timeout 0 uses the
+          radio's own estimate, which grows with the number of hops.</dd>
+        <dt>Local companion stats</dt><dd>How often to read this server's radio statistics (no airtime). 0 turns it off.</dd>
+        <dt>Node locations</dt><dd>How often to record node positions from heard adverts, for the map dashboard (no
+          airtime). 0 turns it off.</dd>
+        <dt>Low-battery back-off</dt><dd>For solar nodes. Below <b>Low battery</b> a node is polled every <b>Low-power
+          interval</b> instead, skipping the ticked requests, until it reaches <b>Recover at</b>. Defaults 3500 / 3750 mV suit
+          a Li-ion cell; LiFePO4 is flatter, try 3200 / 3300. 0 disables it.</dd>
+      </dl>
+    </div>
+
+    <div class="card" id="help-ota-releases">
+      <h2>Release checks</h2>
+      <p>For repeaters with LoRa OTA firmware. The collector reads the CI releases from Gitea, finds the image each repeater
+        runs (using its admin login), and builds a small <i>delta</i> from that image to the newest release. Nothing is sent to
+        the nodes until you install. <b>Check now</b> on the Firmware tile re-reads the releases.</p>
+      <dl>
+        <dt>Up to date</dt><dd>Runs the newest release (or the schedule's pinned one).</dd>
+        <dt>Update ready</dt><dd>A delta was built; its size is shown and <b>Install</b> appears.</dd>
+        <dt>Needs Bluetooth DFU</dt><dd>The delta is too big for the node's in-place staging space; update it over Bluetooth.</dd>
+        <dt>Unknown image</dt><dd>The running image isn't in any release, so no delta can be built.</dd>
+        <dt>No delta support</dt><dd>The node's bootloader can't apply deltas (or its OTA storage wasn't checked yet).</dd>
+        <dt>No release, Update check failed</dt><dd>Nothing to compare with, or a download or delta-build error; the message
+          says which.</dd>
+        <dt>Token</dt><dd>Only needed for a private repository.</dd>
+      </dl>
+    </div>
+
+    <div class="card" id="help-ota-install">
+      <h2>Installing updates</h2>
+      <p>An update is sent by a separate <b>OTA radio</b> (a WiFi Full Companion), not the collector's own radio, because the
+        target node and the OTA radio both move to a temporary channel for the transfer. The node is off the normal mesh and
+        not polled while it runs.</p>
+      <dl>
+        <dt>Allow installs from the web UI</dt><dd>Shows the <b>Install</b> buttons and allows automatic updates.</dd>
+        <dt>Control link, OTA radio address</dt><dd>How the updater controls the OTA radio: WiFi (port 5000) or USB. The
+          update itself (5001) and the radio's CLI (5002) always go over WiFi, so the address is needed either way. Opening a
+          USB port may reset an ESP32.</dd>
+        <dt>Temporary OTA channel</dt><dd><code>frequency,bw,sf,cr</code>, e.g. <code>909.5,500,5,5</code>. A higher
+          spreading factor (SF) is slower but reaches weaker links.</dd>
+        <dt>Window</dt><dd>How long (20–720 minutes) the nodes stay on that channel. It must cover the whole transfer; they
+          return on their own when it ends.</dd>
+        <dt>Relay</dt><dd>For a node the OTA radio barely reaches: a repeater that hears both well forwards the transfer. It
+          also moves to the OTA channel, needs the same admin password, and must have forwarding on. If it is off, the dialog
+          offers to turn it on for the update; it is set back afterwards.</dd>
+        <dt>Rehearsal</dt><dd>Every update first tests the link on the OTA channel for 3 minutes. If it doesn't hold,
+          everything returns to normal and nothing is transferred.</dd>
+        <dt>Install anyway</dt><dd>Shown when both builds predate the <code>-hz.U.L</code> version scheme, so the collector
+          can't tell which is newer.</dd>
+      </dl>
+    </div>
+
+    <div class="card" id="help-ota-progress">
+      <h2>The update card</h2>
+      <p>While an update runs, a card above the Nodes list shows it. One update runs at a time.</p>
+      <dl>
+        <dt>Milestones</dt><dd><b>Prepare</b> (checks and arming), <b>Rehearsal</b> (the 3-minute link test),
+          <b>Transfer</b> (blocks sent / total), <b>Install</b> (the node checks and applies the image) and <b>Verify</b>
+          (the node reboots and confirms the new image on the normal channel).</dd>
+        <dt>Waiting for queued radio commands</dt><dd>If a node didn't confirm the command that returns it to the normal
+          channel, a late copy of that command could still be sent and cut the next OTA window short. The updater then waits
+          about two hours before anything can use the OTA channel. Nothing needs doing.</dd>
+        <dt>Cancel</dt><dd>Returns the node and the OTA radio to their normal channel first. A partial transfer resumes
+          next time.</dd>
+        <dt>Updater output</dt><dd>Key steps, or everything with <i>Show all output</i>. The full log is kept in the run
+          folder and in <a href="#help/help-ota-history">Update history</a>.</dd>
+      </dl>
+    </div>
+
+    <div class="card" id="help-ota-auto">
+      <h2>Automatic updates</h2>
+      <p>Schedules let repeaters update on their own. When <b>Install updates automatically</b> is on, the collector starts a
+        node's update when all of these hold: its schedule's window is open, nothing else is updating, the update is a real
+        upgrade, the release is old enough, and the canary (if any) already runs it. It uses the Installing settings.</p>
+      <dl>
+        <dt>Days, May start from, Until</dt><dd>The weekly window in the collector's time zone. An update may only start in
+          the window, but it can finish after it. An end before the start means the next day.</dd>
+        <dt>Release age</dt><dd>A release must be this many hours old before it is installed, so a bad build can be pulled
+          first.</dd>
+        <dt>Release</dt><dd><i>Newest release</i> follows new builds. Pinning a release holds the rollout there until you
+          change it. Nodes already on a newer build are left alone; nothing is downgraded.</dd>
+        <dt>Canary</dt><dd>A node that must run the release before the others get it. It can be on the same schedule; it then
+          updates first and the rest follow in the same window.</dd>
+        <dt>Nodes</dt><dd>The repeaters on the schedule, each direct or via a relay. A node can be on one schedule only.</dd>
+        <dt>Failures</dt><dd>Each node gets one try per window. A failed or cancelled automatic update is retried in the next
+          window; after two in a row the node is <b>Paused</b> until you press <b>Resume</b> or install it by hand.</dd>
+        <dt>Statuses</dt><dd><b>Waiting</b>: for the next window. <b>Release too new</b>: still within the release age.
+          <b>Waiting for canary</b>. <b>Install by hand</b>: the collector can't confirm it is an upgrade.
+          <b>Up to date</b> / <b>Nothing to do</b>. <b>Paused</b>.</dd>
+      </dl>
+    </div>
+
+    <div class="card" id="help-ota-history">
+      <h2>Update history</h2>
+      <p>Every update the collector has run, manual and automatic, newest first: the build it went from and to, who started
+        it (and which schedule), the result and where it stopped, and how long it took. <b>Log</b> shows that run's full
+        output. A run cut short by a collector restart shows as <i>Interrupted</i>.</p>
+      <dl>
+        <dt id="help-ota-programs">Programs and folders</dt><dd>The updater, its Python and tools, and the run folder. They
+          can only be changed in the config file, so the web password alone can't change what the collector runs.</dd>
+      </dl>
+    </div>
+
+    <div class="card" id="help-logs">
+      <h2>Logs and account</h2>
+      <dl>
+        <dt>Logs</dt><dd>The collector's last 300 log lines, newest at the bottom, refreshed every 5 seconds.</dd>
+        <dt id="help-account">Account</dt><dd>Change the web password (at least 8 characters). If it is lost, run
+          <code>meshcore_influx.py --set-password</code> on the server.</dd>
+      </dl>
+    </div>
+
+    <div class="card" id="help-grafana">
+      <h2>Grafana</h2>
+      <p>The collector ships two dashboards in its <code>grafana/</code> folder; import each under Dashboards → New → Import,
+        and import them again after an update. <b>MeshCore Mesh</b> shows one repeater in detail plus the companions;
+        <b>MeshCore Node Map</b> shows node positions. In both, <b>Group</b> limits the lists to your groups (<i>All</i>
+        includes ungrouped nodes).</p>
+    </div>
+
+    <div class="card" id="help-trouble">
+      <h2>Troubleshooting</h2>
+      <dl>
+        <dt>A node shows Failed</dt><dd>Read the reason under its name. “No response” usually means it is out of range,
+          off, or its battery is flat; try again later or check the path in the radio's contacts. A login failure means the
+          password is wrong.</dd>
+        <dt>A companion never answers</dt><dd>Its owner must share telemetry with your contact (not just favourite it), and
+          it must have this server's radio as a contact. Phones come and go, so some failures are normal.</dd>
+        <dt>A rehearsal fails</dt><dd>The link on the OTA channel didn't hold. Try a higher SF, a relay, or a better antenna
+          position. Nothing was transferred.</dd>
+        <dt>An automatic update is paused</dt><dd>Two automatic tries failed. Look at the runs in Update history, fix the
+          cause, then press Resume.</dd>
+        <dt>The InfluxDB pill shows error</dt><dd>Hover it for the message, then use <i>Test connection</i> on the InfluxDB
+          page.</dd>
+        <dt>The Radio pill shows disconnected</dt><dd>Check the cable or network, then press <i>Reconnect</i> on the
+          Companion radio page. The phone app can't be connected to the same radio at the same time.</dd>
+      </dl>
+    </div>
+  </section>
 </main>
+</div>
 </div>
 
 <dialog id="repDlg">
-  <div class="head"><span id="repDlgTitle">Add repeater</span><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
+  <div class="head"><span id="repDlgTitle">Add repeater</span><button class="qhelp" type="button" data-help="help-node-editor" aria-label="Help: Node settings" title="Help">?</button><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
   <div class="body">
     <form id="repForm">
       <div id="typeWrap" style="margin-bottom:14px">
@@ -493,7 +816,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
 </dialog>
 
 <dialog id="instDlg">
-  <div class="head"><span id="instTitle">Install update</span><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
+  <div class="head"><span id="instTitle">Install update</span><button class="qhelp" type="button" data-help="help-ota-install" aria-label="Help: Installing updates" title="Help">?</button><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
   <div class="body">
     <form id="instForm">
       <dl class="kv" id="instInfo"></dl>
@@ -520,7 +843,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
 </dialog>
 
 <dialog id="grpDlg">
-  <div class="head"><span>Node groups</span><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
+  <div class="head"><span>Node groups</span><button class="qhelp" type="button" data-help="help-nodes-groups" aria-label="Help: Groups" title="Help">?</button><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
   <div class="body">
     <p class="muted small" style="margin-top:0">Shown in this order on the Nodes list. Put nodes in a group from their Edit dialog.</p>
     <div class="glist" id="grpList"></div>
@@ -538,7 +861,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
 </dialog>
 
 <dialog id="schedDlg">
-  <div class="head"><span id="schedTitle">Schedule</span><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
+  <div class="head"><span id="schedTitle">Schedule</span><button class="qhelp" type="button" data-help="help-ota-auto" aria-label="Help: Schedules" title="Help">?</button><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
   <div class="body">
     <form id="schedForm">
       <div class="grid">
@@ -618,12 +941,52 @@ $("#logoutBtn").onclick = async () => { await api("/api/logout", {method: "POST"
 // ------------------------------------------------------------- tabs
 $("#tabs").addEventListener("click", e => {
   const b = e.target.closest("button[data-tab]"); if (!b) return;
-  $$("#tabs button").forEach(x => x.classList.toggle("active", x === b));
+  $$("#tabs button[data-tab]").forEach(x => { x.classList.toggle("active", x === b); x.toggleAttribute("aria-current", x === b); });
   $$("[data-panel]").forEach(p => p.classList.toggle("hidden", p.dataset.panel !== b.dataset.tab));
   history.replaceState(null, "", "#" + b.dataset.tab);
-  refresh();
+  navOpen(false); refresh();
 });
-{ const t = location.hash.slice(1); if (t) $(`#tabs [data-tab="${CSS.escape(t)}"]`)?.click(); }
+// Sidebar: collapsed to icons on wide screens (remembered), a drawer on phones.
+function navOpen(open) {
+  document.body.classList.toggle("nav-open", open);
+  $("#menuBtn").setAttribute("aria-expanded", open);
+}
+function navCollapse(on) {
+  document.body.classList.toggle("nav-collapsed", on);
+  $("#navToggle").setAttribute("aria-expanded", !on);
+  $("#navToggle").title = on ? "Expand" : "Collapse";
+  $("#navToggle .lbl").textContent = on ? "Expand" : "Collapse";
+}
+try { navCollapse(localStorage.getItem("navCollapsed") === "1"); } catch {}
+$("#navToggle").onclick = () => {
+  const on = !document.body.classList.contains("nav-collapsed");
+  navCollapse(on);
+  try { localStorage.setItem("navCollapsed", on ? "1" : "0"); } catch {}
+};
+$("#menuBtn").onclick = () => navOpen(!document.body.classList.contains("nav-open"));
+$("#navBack").onclick = () => navOpen(false);
+document.addEventListener("keydown", e => { if (e.key === "Escape") navOpen(false); });
+// Help: every ? (and each contents link) opens the Help page at its section, also as #help/<id>.
+function openHelp(id) {
+  $('#tabs [data-tab="help"]').click();
+  const el = id && document.getElementById(id);
+  history.replaceState(null, "", el ? `#help/${id}` : "#help");
+  if (!el) { window.scrollTo(0, 0); return; }
+  el.scrollIntoView({block: "start"});
+  el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-help]"), a = e.target.closest('a[href^="#help"]');
+  if (!b && !a) return;
+  e.preventDefault();
+  b?.closest("dialog")?.close();
+  openHelp(b ? b.dataset.help : a.getAttribute("href").split("/")[1]);
+});
+{
+  const [t, id] = location.hash.slice(1).split("/");
+  if (t === "help") openHelp(id);
+  else if (t) $(`#tabs [data-tab="${CSS.escape(t)}"]`)?.click();
+}
 const activeTab = () => $("#tabs .active").dataset.tab;
 
 // ------------------------------------------------------------- data

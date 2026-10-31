@@ -57,6 +57,10 @@ and restarts the service.
 
 ## Web UI
 
+The sections are in a sidebar on the left; collapse it to icons with the button at its
+bottom (on a phone it opens from the menu button). **Help** in the sidebar explains every
+screen, field and feature, and the **?** next to each card opens it at that card's section.
+
 - **Nodes** (repeaters and remote companions):
   - status of each node: OK, failed (with the reason), polling or queued
   - battery and low-power badge, last success, next poll
