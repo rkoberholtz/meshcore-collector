@@ -142,6 +142,11 @@ agreement, because it records their GPS position.
 
 ## What gets collected
 
+Every point for a node you've put in a group (Nodes → Groups) also carries a `group` tag
+with that group's name, e.g. `WHERE "group" = 'My nodes'` in InfluxQL. Ungrouped nodes have
+no `group` tag. The tag is added when points are written, so moving a node to another
+group applies from then on; earlier points keep the group they had.
+
 | Measurement | Source | Contents |
 |---|---|---|
 | `meshcore_repeater_status` | `REQ_TYPE_GET_STATUS` | battery mV/V, TX queue, noise floor, last RSSI/SNR, packets rx/tx, flood/direct rx/tx, dup counts, TX/RX airtime, uptime, recv errors, error flags |

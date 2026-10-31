@@ -1653,6 +1653,7 @@ class Collector:
     async def _write(self, pts: list[Point]) -> None:
         if not pts:
             return
+        self._tag_groups(pts)
         if self.dry_run:
             for p in pts:
                 print(p.to_line_protocol())
@@ -1671,6 +1672,19 @@ class Collector:
             msg = str(e).strip().splitlines()[0][:300] if str(e).strip() else type(e).__name__
             self.influx_status.update(ok=False, error=msg)
             log.error("InfluxDB write failed: %s", msg)
+
+    def _tag_groups(self, pts: list[Point]) -> None:
+        """Tag each configured node's points with its Nodes-list group (none if ungrouped),
+        here rather than in every point builder. The node is the point's repeater, companion
+        or (locations) name tag; Point keeps its tags in _tags."""
+        groups = {n.name: n.group for n in self.cfg.nodes if n.group}
+        if not groups:
+            return
+        for p in pts:
+            tags = p._tags
+            node = tags.get("repeater") or tags.get("companion") or tags.get("name")
+            if node in groups and "group" not in tags:
+                p.tag("group", groups[node])
 
     def _save_state(self) -> None:
         if self.dry_run:
