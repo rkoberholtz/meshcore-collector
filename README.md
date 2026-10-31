@@ -390,7 +390,8 @@ link to each other.
 ### Mesh dashboard (`grafana/meshcore-repeater-dashboard.json`)
 
 Pick your InfluxDB data source, a **Repeater** and one or more **Companions** from the
-dropdowns at the top. Sections:
+dropdowns at the top. **Group** (your Nodes → Groups) narrows the Repeater and Companion
+lists; *All* includes ungrouped nodes. Sections:
 
 - **Overview stats:** battery, polling mode, poll interval, poll success %,
   uptime, noise floor, temperature, neighbour count.
@@ -413,7 +414,8 @@ dropdowns at the top. Sections:
 
 A Geomap with **one point per node**, with a table of them underneath. The layers are
 repeaters (green), companions (blue), rooms and sensors (purple), and this server's
-radio (red star). The map zooms to fit the nodes.
+radio (red star). The map zooms to fit the nodes. **Group** shows only the nodes in the
+chosen groups; *All* shows every node, including contacts you don't poll.
 
 A node's position can come from two places:
 - **Its adverts**, as heard by your radio. These are checked every 15 minutes

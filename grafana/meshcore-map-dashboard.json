@@ -25,6 +25,32 @@
         "hide": 0,
         "refresh": 1,
         "regex": ""
+      },
+      {
+        "name": "group",
+        "label": "Group",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "${datasource}"
+        },
+        "query": "SHOW TAG VALUES FROM \"meshcore_node_location\" WITH KEY = \"group\"",
+        "definition": "SHOW TAG VALUES FROM \"meshcore_node_location\" WITH KEY = \"group\"",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "hide": 0
       }
     ]
   },
@@ -66,7 +92,7 @@
             "uid": "${datasource}"
           },
           "rawQuery": true,
-          "query": "SELECT last(\"lat\") AS \"latitude\", last(\"lon\") AS \"longitude\", last(\"hops\") AS \"hops\", last(\"seen\") * 1000 AS \"seen\", last(\"from_gps\") AS \"source\" FROM \"meshcore_node_location\" WHERE $timeFilter AND \"type\" =~ /^(repeater)$/ GROUP BY \"name\"",
+          "query": "SELECT last(\"lat\") AS \"latitude\", last(\"lon\") AS \"longitude\", last(\"hops\") AS \"hops\", last(\"seen\") * 1000 AS \"seen\", last(\"from_gps\") AS \"source\" FROM \"meshcore_node_location\" WHERE $timeFilter AND \"group\" =~ /^$group$/ AND \"type\" =~ /^(repeater)$/ GROUP BY \"name\"",
           "resultFormat": "table"
         },
         {
@@ -76,7 +102,7 @@
             "uid": "${datasource}"
           },
           "rawQuery": true,
-          "query": "SELECT last(\"lat\") AS \"latitude\", last(\"lon\") AS \"longitude\", last(\"hops\") AS \"hops\", last(\"seen\") * 1000 AS \"seen\", last(\"from_gps\") AS \"source\" FROM \"meshcore_node_location\" WHERE $timeFilter AND \"type\" =~ /^(chat)$/ GROUP BY \"name\"",
+          "query": "SELECT last(\"lat\") AS \"latitude\", last(\"lon\") AS \"longitude\", last(\"hops\") AS \"hops\", last(\"seen\") * 1000 AS \"seen\", last(\"from_gps\") AS \"source\" FROM \"meshcore_node_location\" WHERE $timeFilter AND \"group\" =~ /^$group$/ AND \"type\" =~ /^(chat)$/ GROUP BY \"name\"",
           "resultFormat": "table"
         },
         {
@@ -86,7 +112,7 @@
             "uid": "${datasource}"
           },
           "rawQuery": true,
-          "query": "SELECT last(\"lat\") AS \"latitude\", last(\"lon\") AS \"longitude\", last(\"hops\") AS \"hops\", last(\"seen\") * 1000 AS \"seen\", last(\"from_gps\") AS \"source\" FROM \"meshcore_node_location\" WHERE $timeFilter AND \"type\" =~ /^(room|sensor|other)$/ GROUP BY \"name\"",
+          "query": "SELECT last(\"lat\") AS \"latitude\", last(\"lon\") AS \"longitude\", last(\"hops\") AS \"hops\", last(\"seen\") * 1000 AS \"seen\", last(\"from_gps\") AS \"source\" FROM \"meshcore_node_location\" WHERE $timeFilter AND \"group\" =~ /^$group$/ AND \"type\" =~ /^(room|sensor|other)$/ GROUP BY \"name\"",
           "resultFormat": "table"
         },
         {
@@ -410,7 +436,7 @@
             "uid": "${datasource}"
           },
           "rawQuery": true,
-          "query": "SELECT last(\"lat\") AS \"lat\", last(\"lon\") AS \"lon\", last(\"hops\") AS \"hops\", last(\"seen\") * 1000 AS \"seen\", last(\"from_gps\") AS \"source\", last(\"polled\") AS \"polled\" FROM \"meshcore_node_location\" WHERE $timeFilter GROUP BY \"name\", \"type\"",
+          "query": "SELECT last(\"lat\") AS \"lat\", last(\"lon\") AS \"lon\", last(\"hops\") AS \"hops\", last(\"seen\") * 1000 AS \"seen\", last(\"from_gps\") AS \"source\", last(\"polled\") AS \"polled\" FROM \"meshcore_node_location\" WHERE $timeFilter AND (\"group\" =~ /^$group$/ OR \"type\" = 'self') GROUP BY \"name\", \"type\"",
           "resultFormat": "table"
         }
       ],
