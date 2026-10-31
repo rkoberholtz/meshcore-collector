@@ -1312,9 +1312,24 @@ class Collector:
         if st := self.states.get(name):
             st.firmware_checked = 0.0
             st.ota_checked = 0.0
+            # A success means the runner read back --expected-installed-body-hash after the
+            # reboot, so show the new image now instead of after the re-poll (tens of seconds
+            # over a weak link, or longer if it fails).
+            to_hash = self.rollout.state.get("to_hash")
+            if ok and to_hash and st.ota.get("base_hash") and st.ota["base_hash"] != to_hash:
+                st.ota["base_hash"] = to_hash
+                asyncio.get_running_loop().create_task(self._refresh_update(name))
         for fr in self.forwarding_restore.values():
             fr["next_try"] = 0       # the relay is back on the normal channel: restore now
         self.request_poll(name)
+
+    async def _refresh_update(self, name: str) -> None:
+        r, st = next((r for r in self.cfg.nodes if r.name == name), None), self.states.get(name)
+        if r is None or st is None or not self.cfg.updates.enabled:
+            return
+        if p := await self._evaluate_update(r, st, False):
+            await self._write([p.time(int(time.time()), WritePrecision.S)])
+            self._save_state()
 
     # ---- firmware updates (no airtime: release index + local delta builds) ----
     async def check_updates(self) -> None:
@@ -1334,31 +1349,36 @@ class Collector:
         ts, pts = int(time.time()), []
         for r in self.cfg.nodes:
             st = self.states.get(r.name)
-            if st is None or not st.ota.get("base_hash"):
-                continue
-            result = await self.updates.check(st.ota, None if force else st.update)
-            if result is None or result is st.update:
-                continue
-            if result.get("status") != st.update.get("status") or result.get("latest_tag") != st.update.get("latest_tag"):
-                log.log(logging.WARNING if result["status"] in ("needs_dfu", "error", "unknown_base") else logging.INFO,
-                        "%s: update %s%s%s", r.name, result["status"],
-                        f" {result['latest_version']} ({result['latest_tag']})" if result.get("latest_tag") else "",
-                        f": {result['message']}" if result.get("message") else
-                        (f", delta {result['delta_bytes']} B" if result.get("delta_bytes") else ""))
-            st.update = result
-            p = (Point("meshcore_repeater_update").tag("repeater", r.name)
-                 .field("status", result["status"]).field("base_hash", result["base_hash"])
-                 .field("ready", int(result["status"] == "ready"))
-                 .field("needs_dfu", int(result["status"] == "needs_dfu"))
-                 .field("up_to_date", int(result["status"] == "up_to_date")))
-            if result.get("latest_tag"):
-                p = p.field("latest_tag", result["latest_tag"]).field("latest_version", result["latest_version"])
-            if result.get("delta_bytes"):
-                p = p.field("delta_bytes", int(result["delta_bytes"]))
-            pts.append(p.time(ts, WritePrecision.S))
+            if st is not None and (p := await self._evaluate_update(r, st, force)):
+                pts.append(p.time(ts, WritePrecision.S))
         if pts:
             await self._write(pts)
             self._save_state()
+
+    async def _evaluate_update(self, r, st, force: bool) -> Optional[Point]:
+        """Re-check one node's update; returns its Influx point when the result changed."""
+        if not st.ota.get("base_hash"):
+            return None
+        result = await self.updates.check(st.ota, None if force else st.update)
+        if result is None or result is st.update:
+            return None
+        if result.get("status") != st.update.get("status") or result.get("latest_tag") != st.update.get("latest_tag"):
+            log.log(logging.WARNING if result["status"] in ("needs_dfu", "error", "unknown_base") else logging.INFO,
+                    "%s: update %s%s%s", r.name, result["status"],
+                    f" {result['latest_version']} ({result['latest_tag']})" if result.get("latest_tag") else "",
+                    f": {result['message']}" if result.get("message") else
+                    (f", delta {result['delta_bytes']} B" if result.get("delta_bytes") else ""))
+        st.update = result
+        p = (Point("meshcore_repeater_update").tag("repeater", r.name)
+             .field("status", result["status"]).field("base_hash", result["base_hash"])
+             .field("ready", int(result["status"] == "ready"))
+             .field("needs_dfu", int(result["status"] == "needs_dfu"))
+             .field("up_to_date", int(result["status"] == "up_to_date")))
+        if result.get("latest_tag"):
+            p = p.field("latest_tag", result["latest_tag"]).field("latest_version", result["latest_version"])
+        if result.get("delta_bytes"):
+            p = p.field("delta_bytes", int(result["delta_bytes"]))
+        return p
 
     def stop(self) -> None:
         self.stopping = True
