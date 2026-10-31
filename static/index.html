@@ -733,8 +733,8 @@ const RO_DETAIL = [
 ];
 function roLineClass(text) {
   if (/^ERROR|failed after|Interrupted|\bFAIL\b/.test(text)) return "e";
-  if (/retry \d+\/\d+|^warning:|reply was lost|\] ERR /.test(text)) return "w";
-  if (/\bPASS\b|^\[verified\]|accepted the image|is ready$|verified on the normal channel/.test(text)) return "ok";
+  if (/retry \d+\/\d+|^warning:|reply was lost|\] ERR |closed the seeder link/.test(text)) return "w";
+  if (/\bPASS\b|^\[verified\]|accepted the image|is ready$|verified on the normal channel|^\[seeder\] reconnected/.test(text)) return "ok";
   return text.startsWith("[collector]") ? "c" : "";
 }
 const RO_TAGS = {source: "OTA radio", controller: "OTA radio", transmission: "radio"};
