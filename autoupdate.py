@@ -39,6 +39,7 @@ class Schedule:
                                      # be assigned here too, ahead of the others
     nodes: tuple[tuple[str, str], ...] = ()   # (node, relay or "") in install order
     release: str = ""                # pinned release tag ("" = follow the newest release)
+    method: str = ""                 # "tempradio"/"tempradio2" ("" = the [rollout] default)
 
     def _times(self) -> tuple[dt.time, dt.time]:
         return tuple(dt.time(*map(int, t.split(":"))) for t in (self.start, self.end))
@@ -86,7 +87,7 @@ class AutoUpdateCfg:
             if name.lower() in names:
                 raise ValueError(f"[auto_update]: two schedules are named {name!r}")
             names.add(name.lower())
-            if unknown := set(s) - {"name", "days", "start", "end", "soak_hours", "canary", "nodes", "release"}:
+            if unknown := set(s) - {"name", "days", "start", "end", "soak_hours", "canary", "nodes", "release", "method"}:
                 raise ValueError(f"{where}: unknown setting(s) {', '.join(sorted(unknown))}")
             days = tuple(d for d in DAYS if d in {str(x).lower()[:3] for x in s.get("days", [])})
             if not days:
@@ -117,7 +118,10 @@ class AutoUpdateCfg:
             release = str(s.get("release", "") or "").strip()
             if release and not re.fullmatch(r"[\w.\-+]{1,100}", release):
                 raise ValueError(f"{where}: release must be a release tag, e.g. build-1f209f84")
-            schedules.append(Schedule(name, days, start, end, soak, canary, tuple(nodes), release))
+            method = str(s.get("method", "") or "")
+            if method not in ("", "tempradio", "tempradio2"):
+                raise ValueError(f'{where}: method must be "tempradio" or "tempradio2"')
+            schedules.append(Schedule(name, days, start, end, soak, canary, tuple(nodes), release, method))
         return cls(enabled=bool(raw.get("enabled", False)), schedules=tuple(schedules))
 
     def schedule_of(self, node: str) -> Optional[tuple[Schedule, str]]:

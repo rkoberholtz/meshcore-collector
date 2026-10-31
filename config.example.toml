@@ -76,6 +76,10 @@ ota_radio = "192.168.1.50"      # the OTA Full Companion's host
 # work_dir = "/var/lib/meshcore-ota/runs"
 temp_radio = "909.5,500,5,5"    # default temporary OTA channel (frequency,bw,sf,cr); editable per run
 temp_radio_minutes = 155        # OTA window; lora_ota.py warns below 155 (its worst-case setup + transfer)
+# method = "tempradio"          # default method: "tempradio" (the node moves to temp_radio for the window)
+#                               # or "tempradio2" (it keeps its normal channel and adds temp_radio2 as a
+#                               # second profile; tempradio2_ota.py, direct nodes only); per run/schedule too
+# temp_radio2 = "909.5,500,7,5" # OTA channel for the tempradio2 method
 
 # Automatic updates (needs [rollout] enabled). Usually edited in the web UI (OTA updates tab).
 # [auto_update]
@@ -89,6 +93,7 @@ temp_radio_minutes = 155        # OTA window; lora_ota.py warns below 155 (its w
 # soak_hours = 24                # install a release only once it is this old
 # canary = "KM-Test"             # others wait until this node runs the release (optional)
 # release = "build-1f209f84"     # pin this release instead of following the newest (optional)
+# method = "tempradio2"          # this schedule's method; default: [rollout] method (relays: tempradio)
 # nodes = [{ name = "KM-Test" }, { name = "Treebeard", relay = "KM-Test" }]   # in install order
 
 [web]

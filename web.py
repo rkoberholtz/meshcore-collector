@@ -49,7 +49,7 @@ ADVERT_KEYS = {"interval_hours": int, "flood": bool}
 # password must not be enough to make the collector run something else.
 UPDATES_KEYS = {"enabled": bool, "provider": str, "url": str, "repo": str, "token": str, "interval_hours": int}
 ROLLOUT_KEYS = {"enabled": bool, "ota_radio": str, "connection": str, "usb_port": str,
-                "temp_radio": str, "temp_radio_minutes": int}
+                "temp_radio": str, "temp_radio_minutes": int, "method": str, "temp_radio2": str}
 SECRET_KEYS = {"token", "password", "pin"}
 
 
@@ -211,6 +211,8 @@ class Api:
                                                    "attempts": fr.get("attempts", 0)}
                                                for n, fr in col.forwarding_restore.items()},
                         "default_temp_radio": col.cfg.rollout.temp_radio,
+                        "default_temp_radio2": col.cfg.rollout.temp_radio2,
+                        "default_method": col.cfg.rollout.method,
                         "temp_radio_minutes": col.cfg.rollout.temp_radio_minutes},
             "auto_update": {"enabled": col.cfg.auto_update.enabled, "tz": time.strftime("%Z"),
                             "schedules": [{"name": s.name, "window_open": s.window_at(
@@ -297,6 +299,7 @@ class Api:
                 "soak_hours": int(s.get("soak_hours", 24)),
                 **({"canary": str(s["canary"])} if s.get("canary") else {}),
                 **({"release": str(s["release"]).strip()} if s.get("release") else {}),
+                **({"method": str(s["method"])} if s.get("method") else {}),
                 "nodes": [{"name": str(n.get("name", "")), **({"relay": str(n["relay"])} if n.get("relay") else {})}
                           for n in s.get("nodes", [])],
             } for s in body.get("schedules", [])]
@@ -416,7 +419,8 @@ class Api:
                     enabled_fwd = True
                     await self.col.enable_forwarding_for_update(relay)
             self.col.start_rollout(request.match_info["name"], str(body.get("temp_radio", "")),
-                                   bool(body.get("allow_non_upgrade", False)), minutes, relay)
+                                   bool(body.get("allow_non_upgrade", False)), minutes, relay,
+                                   method=str(body.get("method", "") or ""))
         except (ValueError, RuntimeError, asyncio.TimeoutError) as e:
             if enabled_fwd and relay in self.col.forwarding_restore:
                 self.col.forwarding_restore[relay]["next_try"] = 0     # nothing started: put it back now

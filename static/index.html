@@ -447,7 +447,11 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
             <select name="usbSelect"></select>
             <input type="text" name="usb_port" placeholder="/dev/serial/by-id/…">
             <span class="hint">Prefer /dev/serial/by-id. Opening it may reset an ESP32.</span></label>
-          <label class="f">Temporary OTA channel <input type="text" name="temp_radio" placeholder="909.5,500,5,5" pattern="\d+(\.\d+)?,\d+(\.\d+)?,\d+,\d+"><span class="hint">frequency,bw,sf,cr</span></label>
+          <label class="f">Method <select name="method"><option value="tempradio">Temporary channel (tempradio)</option><option value="tempradio2">Second radio profile (tempradio2)</option></select>
+            <span class="hint" data-method="tempradio">The node moves to the OTA channel for the window.</span>
+            <span class="hint" data-method="tempradio2">The node keeps its normal channel. Direct nodes only.</span></label>
+          <label class="f" data-method="tempradio">Temporary OTA channel <input type="text" name="temp_radio" placeholder="909.5,500,5,5" pattern="\d+(\.\d+)?,\d+(\.\d+)?,\d+,\d+"><span class="hint">frequency,bw,sf,cr</span></label>
+          <label class="f" data-method="tempradio2">OTA channel <input type="text" name="temp_radio2" placeholder="909.5,500,7,5" pattern="\d+(\.\d+)?,\d+(\.\d+)?,\d+,\d+"><span class="hint">frequency,bw,sf,cr</span></label>
           <label class="f">Window (minutes) <input type="number" name="temp_radio_minutes" min="20" max="720" placeholder="155"><span class="hint">20–720; must cover the whole transfer.</span></label>
         </div>
         <div class="formfoot"><button class="btn primary" type="submit">Save</button><span class="msg" id="rollMsg"></span></div>
@@ -683,8 +687,16 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <dt>OTA radio status</dt><dd>Every minute the collector checks that the OTA radio is reachable on the network,
           without using its companion ports, so it never takes the radio's connection from the updater. It is also the
           <b>OTA</b> pill in the header.</dd>
-        <dt>Rehearsal</dt><dd>Every update first tests the link on the OTA channel for 3 minutes. If it doesn't hold,
-          everything returns to normal and nothing is transferred.</dd>
+        <dt>Method</dt><dd><b>Temporary channel</b> (tempradio) moves the node itself to the OTA channel for the window:
+          it is off the normal mesh until the update ends, and a failure can leave a long wait before it is back.
+          <b>Second radio profile</b> (tempradio2) keeps the node on its normal channel and adds the OTA channel as a
+          temporary second profile, so it keeps repeating mesh traffic and stays reachable if anything goes wrong. It
+          needs firmware with tempradio2 and a node the OTA radio reaches directly; relayed updates use the temporary
+          channel. Its OTA channel has its own default (SF7, where the node can switch between both channels in time).
+          Set the default here; the Install dialog and each schedule can choose otherwise.</dd>
+        <dt>Rehearsal, link check</dt><dd>A temporary-channel update first tests the link on the OTA channel for 3
+          minutes. A second-profile update instead checks that the node sees the update offered on its second profile.
+          If either fails, everything returns to normal and nothing is transferred.</dd>
         <dt>Install anyway</dt><dd>Shown when both builds predate the <code>-hz.U.L</code> version scheme, so the collector
           can't tell which is newer.</dd>
       </dl>
@@ -722,6 +734,8 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <dt>Canary</dt><dd>A node that must run the release before the others get it. It can be on the same schedule; it then
           updates first and the rest follow in the same window.</dd>
         <dt>Nodes</dt><dd>The repeaters on the schedule, each direct or via a relay. A node can be on one schedule only.</dd>
+        <dt>Method</dt><dd>How the schedule's updates are sent: the Installing default, or a method of its own (see
+          <a href="#help/help-ota-install">Installing updates</a>). Relayed nodes always use the temporary channel.</dd>
         <dt>Failures</dt><dd>Each node gets one try per window. A failed or cancelled automatic update is retried in the next
           window; after two in a row the node is <b>Paused</b> until you press <b>Resume</b> or install it by hand.</dd>
         <dt>Statuses</dt><dd><b>Waiting</b>: for the next window. <b>Release too new</b>: still within the release age.
@@ -840,17 +854,22 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
     <form id="instForm">
       <dl class="kv" id="instInfo"></dl>
       <div class="grid" style="margin-top:16px">
-        <label class="f">Temporary OTA channel <input type="text" name="temp_radio" pattern="\d+(\.\d+)?,\d+(\.\d+)?,\d+,\d+" required>
+        <label class="f">Method <select name="method"><option value="tempradio">Temporary channel (tempradio)</option><option value="tempradio2">Second radio profile (tempradio2)</option></select>
+          <span class="hint" data-method="tempradio">The node moves to the OTA channel for the window.</span>
+          <span class="hint" data-method="tempradio2">The node keeps its normal channel.</span></label>
+        <label class="f"><span><span data-method="tempradio">Temporary </span>OTA channel</span> <input type="text" name="temp_radio" pattern="\d+(\.\d+)?,\d+(\.\d+)?,\d+,\d+" required>
           <span class="hint">frequency,bw,sf,cr</span></label>
         <label class="f">Window (minutes) <input type="number" name="temp_radio_minutes" min="20" max="720" required>
           <span class="hint">20–720</span></label>
         <label class="f">Relay <select name="relay"></select>
-          <span class="hint">Also leaves the normal mesh for the window. Needs the same admin password.</span></label>
+          <span class="hint" data-method="tempradio">Also leaves the normal mesh for the window. Needs the same admin password.</span>
+          <span class="hint" data-method="tempradio2">Relays need the temporary-channel method.</span></label>
       </div>
       <div class="small hidden" id="instFwd" style="margin-top:12px"></div>
       <label class="cb hidden" id="instFwdWrap" style="margin-top:8px"><input type="checkbox" name="relay_enable_forwarding">
         Turn forwarding on for this update; it is set back to off when the update ends</label>
-      <p class="small muted" style="margin:14px 0 0">A 3-minute rehearsal runs first. If the link doesn't hold, nothing is transferred.</p>
+      <p class="small muted" style="margin:14px 0 0" data-method="tempradio">A 3-minute rehearsal runs first. If the link doesn't hold, nothing is transferred.</p>
+      <p class="small muted" style="margin:14px 0 0" data-method="tempradio2">A link check runs first: the node must see the update on its second profile. It stays on the mesh throughout.</p>
       <label class="cb hidden" id="instAllowWrap" style="margin-top:12px"><input type="checkbox" name="allow_non_upgrade">
         Install anyway: the version identifiers can't show this is newer (both builds predate the -hz.U.L scheme)</label>
       <div class="formfoot">
@@ -894,6 +913,9 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
           <span class="hint">Nodes on a newer build are never downgraded.</span></label>
         <label class="f">Canary <select name="canary"></select>
           <span class="hint">Other nodes wait until this one runs the release.</span></label>
+        <label class="f">Method <select name="method"><option value="">Installing default</option>
+            <option value="tempradio">Temporary channel (tempradio)</option><option value="tempradio2">Second radio profile (tempradio2)</option></select>
+          <span class="hint">Relayed nodes always use the temporary channel.</span></label>
       </div>
       <div style="margin-top:14px"><div class="small" style="font-weight:550;margin-bottom:6px">Days</div><div class="days" id="schedDays"></div></div>
       <div style="margin-top:14px"><div class="small" style="font-weight:550">Nodes</div>
@@ -1236,7 +1258,7 @@ function renderAuto() {
       <div class="row"><h3>${esc(s.name)}</h3>${open}<span class="spacer"></span>
         <button class="btn sm" data-act="edit-sched" data-i="${i}">Edit</button></div>
       <div class="muted small" style="margin-top:4px">${esc(days)} · may start ${esc(s.start)}–${esc(s.end)}${s.end < s.start ? " (next day)" : ""}
-        · ${s.release ? `<b>pinned to ${esc(s.release)}</b>` : "newest release"}, at least ${s.soak_hours ?? 24} h old${s.canary ? ` · after ${esc(s.canary)}` : ""}${lv.next_window && !lv.window_open ? ` · next window ${when(lv.next_window)}` : ""}</div>
+        · ${s.release ? `<b>pinned to ${esc(s.release)}</b>` : "newest release"}, at least ${s.soak_hours ?? 24} h old${s.canary ? ` · after ${esc(s.canary)}` : ""}${s.method ? ` · ${METHOD_LABEL[s.method] || esc(s.method)}` : ""}${lv.next_window && !lv.window_open ? ` · next window ${when(lv.next_window)}` : ""}</div>
       ${rows ? `<table class="rtable"><thead><tr><th>Node</th><th>Reached</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>`
              : '<div class="muted small" style="margin-top:8px">No nodes on this schedule yet.</div>'}
     </div>`;
@@ -1277,6 +1299,7 @@ function openSchedule(i) {
   $("#schedTitle").textContent = i >= 0 ? `Edit ${s.name}` : "Add schedule";
   schedForm.name.value = s.name; schedForm.start.value = s.start; schedForm.end.value = s.end;
   schedForm.soak_hours.value = s.soak_hours ?? 24;
+  schedForm.method.value = s.method || "";
   const reps = status.nodes.filter(n => n.type === "repeater").map(n => n.name);
   const rels = status.updates?.release_list || [];
   const relDate = r => r.published ? new Date(r.published).toLocaleDateString([], {month: "short", day: "numeric"}) : "";
@@ -1310,7 +1333,8 @@ schedForm.addEventListener("submit", async e => {
     return relay ? {name: cb.dataset.node, relay} : {name: cb.dataset.node};
   });
   nodes = [...nodes.filter(n => n.name === canary), ...nodes.filter(n => n.name !== canary)];   // canary first
-  const s = {name: f.name.value.trim(), days: $$("#schedDays input:checked").map(cb => cb.value),
+  const s = {...(f.method.value ? {method: f.method.value} : {}),
+             name: f.name.value.trim(), days: $$("#schedDays input:checked").map(cb => cb.value),
              start: f.start.value, end: f.end.value, soak_hours: num(f.soak_hours.value) ?? 24,
              ...(canary ? {canary} : {}), ...(f.release.value ? {release: f.release.value} : {}), nodes};
   const scheds = [...(config.auto_update?.schedules || [])];
@@ -1359,7 +1383,7 @@ function renderHistory() {
       <td data-l="Update" class="nw"><div class="c" title="${esc(r.from_version || "")} → ${esc(r.to_version || "")}">${r.to_version ? `${esc(shortVer(r.from_version))} → ${esc(shortVer(r.to_version))}` : "—"}
         ${r.to_tag ? `<div class="muted small">${esc(r.to_tag)}</div>` : ""}</div></td>
       <td data-l="Started by"><div class="c">${r.auto ? `Automatic<div class="muted small">${esc(r.auto)}</div>` : "Manual"}
-        ${r.relay ? `<div class="muted small">via ${esc(r.relay)}</div>` : ""}</div></td>
+        ${r.relay ? `<div class="muted small">via ${esc(r.relay)}</div>` : ""}${r.method === "tempradio2" ? '<div class="muted small">second radio profile</div>' : ""}</div></td>
       <td data-l="Result"><div class="c"><span class="pill ${cls}">${label}</span>${where}${err}</div></td>
       <td data-l="Took" class="num nw"><div class="c">${took}</div></td>
       <td class="act"><div class="actions">${r.has_log ? `<button class="btn sm" data-log="${esc(r.id)}">Log</button>` : ""}</div></td>
@@ -1417,6 +1441,7 @@ function renderRollout() {
   $("#roInfo").innerHTML = [
     ["From", `${esc(ro.from_version || "?")} <span class="muted">${esc(ro.from_hash || "")}</span>`],
     ["To", `${esc(ro.to_version || "?")} <span class="muted">(${esc(ro.to_tag || "")}) ${esc(ro.to_hash || "")}</span>${kb}`],
+    ["Method", esc(METHOD_LABEL[ro.method || "tempradio"])],
     ["OTA channel", esc(ro.temp_radio || "")],
     ...(ro.ota_link ? [["OTA radio", esc(ro.ota_link)]] : []),
     ...(ro.relay ? [["Relay", esc(ro.relay) +
@@ -1545,6 +1570,7 @@ function roStepProgress(ro, label) {
     return {frac: (i + 0.5) / subs.length, text: `step ${i + 1} of ${subs.length}: ${ro.phase.toLowerCase()}`};
   }
   if (label === "Rehearsal") {
+    if (ro.method === "tempradio2") return {frac: null, text: "checking the node sees the update on its second profile"};
     if (!t?.end) return {frac: null, text: "arming the nodes for a 3-minute test on the OTA channel"};
     const left = t.end - now;
     return {frac: clamp((now - t.start) / (t.end - t.start)),
@@ -1572,14 +1598,15 @@ function renderSteps(ro) {
   const box = $("#roSteps");
   if (box.children.length !== RO_STEPS.length)
     box.innerHTML = RO_STEPS.map(([label]) =>
-      `<div class="step" role="listitem"><div class="seg"><i></i></div><div class="lbl">${label}</div></div>`).join("");
+      `<div class="step" role="listitem"><div class="seg"><i></i></div><div class="lbl"></div></div>`).join("");
+  const stepName = label => label === "Rehearsal" && ro.method === "tempradio2" ? "Link check" : label;
   RO_STEPS.forEach(([label], i) => {
     let cls = i < cur ? "done" : "", width = "";
     if (i === cur) {
       cls = ended ? (ro.status === "failed" ? "bad" : "stop") : roWaiting(ro) ? "wait" : "cur";
       if (cls === "cur" && ro.status !== "cancelling") {
         const sp = roStepProgress(ro, label);
-        detail = `${label}: ${sp.text}`;
+        detail = `${stepName(label)}: ${sp.text}`;
         if (sp.frac == null) cls += " indet";
         else width = `${(100 * sp.frac).toFixed(1)}%`;
       } else if (cls === "cur") cls += " indet";
@@ -1589,7 +1616,9 @@ function renderSteps(ro) {
     const el = box.children[i], bar = el.querySelector("i"), className = `step ${cls}`.trim();
     if (el.className !== className) el.className = className;
     if (bar.style.width !== width) bar.style.width = width;
-    el.setAttribute("aria-label", `${label}: ${state}`);
+    el.setAttribute("aria-label", `${stepName(label)}: ${state}`);
+    const lbl = el.querySelector(".lbl");
+    if (lbl.textContent !== stepName(label)) lbl.textContent = stepName(label);
   });
   $("#roDetail").textContent = detail;
 }
@@ -1670,12 +1699,13 @@ function openInstall(name) {
     ["Delta", u.delta_bytes ? `${(u.delta_bytes / 1024).toFixed(0)} KB, in place` : "?"],
     ["Hops", r.ota?.hops ?? "?"],
   ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
-  instForm.temp_radio.value = ro.default_temp_radio || "";
+  instForm.method.value = ro.default_method || "tempradio";
+  instForm.temp_radio.value = (instForm.method.value === "tempradio2" ? ro.default_temp_radio2 : ro.default_temp_radio) || "";
   instForm.temp_radio_minutes.value = ro.temp_radio_minutes || "";
   instForm.relay.innerHTML = `<option value="">None (direct from the OTA radio)</option>` +
     status.nodes.filter(n => n.type === "repeater" && n.enabled && n.name !== name)
       .map(n => `<option value="${esc(n.name)}">${esc(n.name)}</option>`).join("");
-  showRelayForwarding();
+  showMethod(instForm); showRelayForwarding();
   $("#instAllowWrap").classList.toggle("hidden", r.upgrade !== null);
   instForm.allow_non_upgrade.checked = false;
   $("#instMsg").textContent = "";
@@ -1709,6 +1739,22 @@ async function showRelayForwarding() {
   }
 }
 instForm.relay.addEventListener("change", showRelayForwarding);
+// Update method: show the matching hints and fields; tempradio2 has no relay.
+function showMethod(form) {
+  const m = form.method.value;
+  form.querySelectorAll("[data-method]").forEach(el => el.classList.toggle("hidden", el.dataset.method !== m));
+  if (form === instForm) {
+    form.relay.disabled = m === "tempradio2";
+    if (m === "tempradio2" && form.relay.value) { form.relay.value = ""; showRelayForwarding(); }
+  }
+}
+instForm.method.addEventListener("change", () => {
+  const ro = status.rollout || {};
+  instForm.temp_radio.value = (instForm.method.value === "tempradio2" ? ro.default_temp_radio2 : ro.default_temp_radio) || "";
+  showMethod(instForm);
+});
+$("#rollForm").method.addEventListener("change", () => showMethod($("#rollForm")));
+const METHOD_LABEL = {tempradio: "temporary channel", tempradio2: "second radio profile"};
 instForm.addEventListener("submit", async e => {
   e.preventDefault();
   const btn = instForm.querySelector("button[type=submit]");
@@ -1723,7 +1769,7 @@ instForm.addEventListener("submit", async e => {
   $("#instMsg").textContent = "";
   try {
     await api(`/api/nodes/${encodeURIComponent(installing)}/install`, {method: "POST",
-      body: {temp_radio: instForm.temp_radio.value, temp_radio_minutes: num(instForm.temp_radio_minutes.value),
+      body: {method: instForm.method.value, temp_radio: instForm.temp_radio.value, temp_radio_minutes: num(instForm.temp_radio_minutes.value),
              relay: instForm.relay.value, relay_enable_forwarding: instForm.relay_enable_forwarding.checked,
              allow_non_upgrade: instForm.allow_non_upgrade.checked}});
     instDlg.close();
@@ -1794,7 +1840,8 @@ function fillForms() {
   uf.provider.value = up.provider || "gitea"; uf.url.value = up.url ?? up.gitea_url ?? ""; showProvider();
   setSecret(uf.token, up.token);
   const rl = config.rollout || {}, rf = $("#rollForm");
-  rf.enabled.checked = !!rl.enabled; ["ota_radio", "usb_port", "temp_radio", "temp_radio_minutes"].forEach(k => rf[k].value = rl[k] ?? "");
+  rf.enabled.checked = !!rl.enabled; ["ota_radio", "usb_port", "temp_radio", "temp_radio2", "temp_radio_minutes"].forEach(k => rf[k].value = rl[k] ?? "");
+  rf.method.value = rl.method || "tempradio"; showMethod(rf);
   rf.connection.value = rl.connection || "tcp"; showUsbField();
   const op = config.ota_paths || {};
   $("#otaPaths").innerHTML = [["Runner", op.runner], ["Python", op.python], ["meshcli", op.meshcli], ["motatool", op.motatool],
@@ -1878,7 +1925,8 @@ $("#rollForm").usbSelect.addEventListener("change", e => { if (e.target.value) $
 $("#rollForm").addEventListener("submit", async e => {
   e.preventDefault(); const f = e.target;
   const body = {enabled: f.enabled.checked, ota_radio: f.ota_radio.value, connection: f.connection.value,
-                usb_port: f.usb_port.value, temp_radio: f.temp_radio.value, temp_radio_minutes: num(f.temp_radio_minutes.value)};
+                usb_port: f.usb_port.value, temp_radio: f.temp_radio.value, temp_radio_minutes: num(f.temp_radio_minutes.value),
+                method: f.method.value, temp_radio2: f.temp_radio2.value};
   try { await api("/api/config/rollout", {method: "PUT", body}); await loadConfig();
         setMsg($("#rollMsg"), RO_BUSY.includes(status?.rollout?.status) ? "Saved; the running update keeps its settings" : "Saved", true); refresh(); }
   catch (err) { setMsg($("#rollMsg"), err.message, false); }

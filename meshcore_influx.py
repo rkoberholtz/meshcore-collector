@@ -1308,7 +1308,7 @@ class Collector:
     # ---- LoRa OTA rollouts (rollout.py; through the OTA radio, not our companion) ----
     def start_rollout(self, name: str, temp_radio: str = "", allow_non_upgrade: bool = False,
                       temp_minutes: Optional[int] = None, relay_name: str = "",
-                      update: Optional[dict] = None) -> None:
+                      update: Optional[dict] = None, method: str = "") -> None:
         """Raises ValueError/RuntimeError with a user-readable message."""
         rpt = next((r for r in self.cfg.nodes if r.name == name), None)
         if rpt is None or rpt.kind != "repeater":
@@ -1329,7 +1329,7 @@ class Collector:
             relay = (relay_name, ((find_contact(self.mc, via) if self.mc else None) or {}).get("public_key", ""))
         st = self.states[name]
         self.rollout.start(name, (contact or {}).get("public_key", ""), rpt.password, update or st.update,
-                           st.firmware, temp_radio, allow_non_upgrade, temp_minutes, relay)
+                           st.firmware, temp_radio, allow_non_upgrade, temp_minutes, relay, method)
         self.wake.set()
 
     def _rollout_done(self, name: str, ok: bool) -> None:
@@ -1442,7 +1442,12 @@ class Collector:
             if relay and await self.get_forwarding(relay) == "off":
                 enabled_fwd = True
                 await self.enable_forwarding_for_update(relay)
-            self.start_rollout(name, relay_name=relay, update=upd)
+            # The schedule's method, else the default; a relay needs the temporary-channel method.
+            method = sched.method or self.cfg.rollout.method
+            if relay and method == "tempradio2":
+                log.warning("%s: relayed through %s, so the temporary-channel method is used", name, relay)
+                method = "tempradio"
+            self.start_rollout(name, relay_name=relay, update=upd, method=method)
         except (ValueError, RuntimeError, asyncio.TimeoutError) as e:
             if enabled_fwd and relay in self.forwarding_restore:
                 self.forwarding_restore[relay]["next_try"] = 0     # nothing started: put it back now

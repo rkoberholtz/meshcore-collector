@@ -324,6 +324,21 @@ the installed image hash, so nothing else can be installed. One rollout runs at 
 restarting the collector stops a running one (the node returns to its normal channel
 when the TempRadio window ends).
 
+**Two methods.** The *temporary channel* method (`tempradio`, above) moves the node itself
+to the OTA channel, so it is off the mesh for the window. The *second radio profile* method
+(`tempradio2`, `[rollout] method = "tempradio2"`, or per update and per schedule in the web UI)
+keeps the node on its normal channel and adds the OTA channel as a temporary second profile:
+it keeps repeating mesh traffic, and if anything fails it is still reachable, so there is no
+two-hour wait. Only the OTA radio moves. It is run by `tempradio2_ota.py` (installed next to
+the collector), which sets `tx.reply auto`, `radio2.cross auto` and
+`tempradio2 <temp_radio2>,rxtx,<minutes>,256` on the node, moves the OTA radio with
+`tempradio ...,256`, checks that the node sees the update (`ota ls`), pulls it, installs it,
+verifies the new image hash on the normal channel, and puts every setting back (also on
+Cancel). It needs firmware with `tempradio2` and a node the OTA radio reaches directly;
+relayed updates use the temporary channel. Its channel (`temp_radio2`, default
+`909.5,500,7,5`) is separate: at SF7 the node catches packets while it switches between both
+channels. On KM-Test (RAK4631) an 84 KB delta took about 6 minutes.
+
 ### Automatic updates
 
 In the OTA updates tab, **Add schedule** creates a weekly window (days, a start time and

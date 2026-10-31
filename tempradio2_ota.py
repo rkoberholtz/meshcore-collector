@@ -1,0 +1,370 @@
+#!/usr/bin/env python3
+"""
+LoRa OTA through a second radio profile (`tempradio2`), for the collector's rollouts.
+
+lora_ota.py moves the target node entirely to a temporary OTA channel (`tempradio`), so it
+is off the mesh for the whole window. Here the node keeps its normal channel and adds the
+OTA channel as a temporary second profile; only the OTA radio (a Full Companion) moves.
+The node keeps repeating mesh traffic between OTA packets, and if anything goes wrong it
+is still reachable on its normal channel.
+
+    node: set tx.reply auto, radio2.cross auto, tempradio2 <ota channel>,rxtx,<min>,256
+    OTA radio: tempradio <ota channel>,<min>,256  +  motatool serve (port 5001)
+    node: ota ls (link check) -> ota pull <mid> flash -> ota status ... ready -> ota install
+    OTA radio: normalradio; node reboots on the new image; `ota self` must show its hash
+
+Every temporary setting is a lease that ends by itself; on exit (also Ctrl-C/SIGINT) the
+runner still restores the OTA radio, turns the node's second profile off and puts back
+tx.reply and radio2.cross. Direct (0-hop) or flood contacts only: no relays.
+
+Output lines carry the tags rollout.py parses ([auth], [preflight], [download] passive
+source progress N/M, [install] ... accepted the image, [reboot] probing ..., ERROR: ...).
+The admin password comes from MESHCORE_ADMIN_PASSWORD.
+"""
+
+import argparse
+import asyncio
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+
+from meshcore import EventType, MeshCore
+
+PREAMBLE = 256            # symbols: the node catches OTA packets while it also listens on its normal channel
+LINK_CHECK_SECONDS = 120
+STATUS_EVERY = 45
+STALL_SECONDS = 600
+REBOOT_WINDOW = 300
+
+
+class Fail(Exception):
+    pass
+
+
+def say(text: str) -> None:
+    print(text, flush=True)
+
+
+def split_host(value: str, port: int) -> tuple[str, int]:
+    host, _, p = value.rpartition(":") if ":" in value else (value, "", "")
+    return (host, int(p)) if p else (value, port)
+
+
+def console(addr: str, command: str, timeout: float = 30) -> str:
+    """One command on the OTA radio's terminal (TCP 5002): wait for the prompt, send,
+    read up to the next prompt."""
+    host, port = split_host(addr, 5002)
+    with socket.create_connection((host, port), timeout=timeout) as c:
+        buf = b""
+        while b"\r\n> " not in buf:
+            chunk = c.recv(512)
+            if not chunk:
+                raise Fail(f"OTA radio terminal closed before its prompt ({buf.decode(errors='replace').strip()!r})")
+            buf += chunk
+        c.sendall(command.encode() + b"\r\n")
+        out = b""
+        while b"\r\n> " not in out:
+            chunk = c.recv(512)
+            if not chunk:
+                break
+            out += chunk
+    text = out.decode("utf-8", "replace")
+    m = re.search(r"(?:^|\r?\n)[ \t]*(?:->[ \t]*)?(.*?)\r?\n>[ \t]*$", text, re.S)
+    return (m.group(1) if m else text).strip()
+
+
+def inspect(motatool: str, mota: str) -> dict:
+    out = subprocess.run([motatool, "inspect", mota], capture_output=True, text=True, timeout=60)
+    out = out.stdout + out.stderr
+    fields = dict(re.findall(r"^(\w+)\s*:\s*(\S+)", out, re.M))
+    if "merkle_root" not in fields or "base_hash" not in fields:
+        raise Fail(f"motatool could not read {mota}: {out.strip()[-200:]}")
+    return {"mid": fields["merkle_root"][:8].upper(), "base": fields["base_hash"].upper(),
+            "blocks": re.search(r"block_count=(\d+)", out).group(1) if "block_count=" in out else "?"}
+
+
+class Node:
+    """CLI to the target through the controller, as the trial did: send, then read the
+    controller's queue until the node's reply (txt_type 1) arrives."""
+
+    def __init__(self, mc: MeshCore, contact: dict, password: str):
+        self.mc, self.c, self.password = mc, contact, password
+        self.prefix = contact["public_key"][:12]
+
+    async def login(self, tries: int = 3) -> bool:
+        for _ in range(tries):
+            ev = await self.mc.commands.send_login_sync(self.c, self.password, timeout=40, min_timeout=20)
+            if getattr(ev, "type", None) == EventType.LOGIN_SUCCESS:
+                return True
+            await asyncio.sleep(5)
+        return False
+
+    async def cli(self, cmd: str, timeout: float = 30, tries: int = 2) -> str | None:
+        for _ in range(tries):
+            t0 = time.monotonic()
+            res = await self.mc.commands.send_cmd(self.c, cmd, timestamp=int(time.time()))
+            if res is None or res.type == EventType.ERROR:
+                await asyncio.sleep(2)
+                continue
+            while time.monotonic() - t0 < timeout:
+                while True:
+                    ev = await self.mc.commands.get_msg()
+                    if ev is None or ev.type in (EventType.NO_MORE_MSGS, EventType.ERROR):
+                        break
+                    p = ev.payload
+                    if (ev.type == EventType.CONTACT_MSG_RECV and p.get("pubkey_prefix") == self.prefix
+                            and p.get("txt_type") == 1):
+                        return p.get("text", "")
+                await asyncio.sleep(0.5)
+        return None
+
+    async def restore(self, key: str, value: str, tries: int = 4) -> bool:
+        """Set a saved setting and read it back; a set right after a radio change can be lost."""
+        for _ in range(tries):
+            r = await self.cli(f"set {key} {value}")
+            now = await self.cli(f"get {key}")
+            say(f"[cleanup] set {key} {value}: {r!r}; now {now!r}")
+            if now and re.match(rf">\s*{re.escape(value)}\b", now):
+                return True
+            await asyncio.sleep(5)
+        return False
+
+    async def must(self, cmd: str, ok=lambda r: not re.match(r"\s*(err|error|\(err)", r, re.I),
+                   tag: str = "auth", timeout: float = 30) -> str:
+        r = await self.cli(cmd, timeout=timeout)
+        say(f"[{tag}] {cmd}: {r!r}")
+        if r is None or not ok(r):
+            raise Fail(f"{cmd!r} on the node: {r!r}" if r is not None else f"no reply to {cmd!r} from the node")
+        return r
+
+
+async def run(a: argparse.Namespace) -> int:
+    # Cancel (SIGINT from the collector, or SIGTERM) stops the transfer once; any further
+    # signal is ignored so the cleanup below always runs to the end.
+    loop, me, stopping = asyncio.get_running_loop(), asyncio.current_task(), []
+
+    def stop() -> None:
+        if not stopping:
+            stopping.append(True)
+            say("[cleanup] cancel requested: restoring the radios")
+            me.cancel()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, stop)
+    password = os.environ.get("MESHCORE_ADMIN_PASSWORD", "")
+    if not password:
+        raise Fail("MESHCORE_ADMIN_PASSWORD is not set")
+    parts = a.temp_radio.split(",")
+    if len(parts) != 5:
+        raise Fail("--temp-radio must be frequency,bw,sf,cr,minutes")
+    channel, minutes = ",".join(parts[:4]), int(parts[4])
+    deadline = time.monotonic() + minutes * 60 - 120          # leave the lease time to clean up
+
+    pkg = inspect(a.motatool, a.mota)
+    say(f"[package] {os.path.basename(a.mota)}: mid={pkg['mid']} base={pkg['base']} blocks={pkg['blocks']}")
+    os.makedirs(a.work_dir, exist_ok=True)
+    serve_dir = os.path.join(a.work_dir, "serve")
+    os.makedirs(serve_dir, exist_ok=True)
+    shutil.copy(a.mota, serve_dir)
+
+    say(f"[source] {console(a.source_cli_tcp, 'ver')}")
+    status = console(a.source_cli_tcp, "ota status")
+    say(f"[source] ota status: {status}")
+    if "tempradio active" in console(a.source_cli_tcp, "get tempradio").lower():
+        raise Fail("the OTA radio already has a temporary radio window open")
+
+    if a.controller_serial:
+        # The library's default line states, as lora_ota.py gets through `meshcli -s`.
+        mc = await MeshCore.create_serial(a.controller_serial, 115200)
+    else:
+        host, port = split_host(a.controller_tcp, 5000)
+        mc = await MeshCore.create_tcp(host, port)
+    if mc is None:
+        raise Fail("could not connect to the OTA radio's controller")
+    await mc.ensure_contacts()
+    contact = mc.get_contact_by_key_prefix(a.pubkey[:12])
+    if not contact or contact.get("public_key", "").lower() != a.pubkey.lower():
+        raise Fail("the target is not in the OTA radio's contacts")
+    say(f"[contact] {a.pubkey} -> {contact.get('adv_name', '?')} [{a.pubkey}]")
+    path_len = contact.get("out_path_len", -1)
+    if path_len not in (0, -1, 255):
+        raise Fail(f"the OTA radio reaches the target through {path_len} hop(s); the second-profile method needs a "
+                   "direct contact (use the temporary-channel method with a relay)")
+    node = Node(mc, contact, password)
+
+    seeder = None
+    moved_radio = node_temp = pulled = installed = False
+    changed: dict[str, str] = {}
+    try:
+        if not await node.login():
+            raise Fail("could not log in to the node (admin password?)")
+        say("[auth] logged in")
+        selfinfo = await node.must("ota self")
+        if (m := re.search(r"base_hash=([0-9A-Fa-f]{16})", selfinfo)) and m.group(1).upper() != pkg["base"]:
+            raise Fail(f"the node runs image {m.group(1).upper()}, but the delta is for {pkg['base']}")
+        st = await node.must("ota status")
+        if "no download" not in st.lower():
+            raise Fail(f"the node already has an OTA download in progress: {st}")
+        t2 = await node.must("get tempradio2")
+        if not t2.strip().startswith(">") or "unknown" in t2.lower():
+            raise Fail(f"the node's firmware has no second radio profile (tempradio2): {t2!r}")
+        if "off" not in t2.lower():
+            raise Fail(f"the node already has a second radio profile active: {t2!r}")
+        saved = {}
+        for key in ("tx.reply", "radio2.cross"):
+            r = await node.must(f"get {key}")
+            saved[key] = re.match(r">\s*([^;\s]+)", r).group(1)
+
+        say(f"[preflight] starting: second profile {channel} for {minutes} min")
+        for key in ("tx.reply", "radio2.cross"):
+            if saved[key] != "auto":
+                await node.must(f"set {key} auto", tag="preflight")
+                changed[key] = saved[key]
+        await node.must(f"set tempradio2 {channel},rxtx,{minutes},{PREAMBLE}", tag="preflight",
+                        ok=lambda r: r.lower().startswith("ok"))
+        node_temp = True
+        r = console(a.source_cli_tcp, f"tempradio {channel},{minutes},{PREAMBLE}")
+        say(f"[source] tempradio: {r}")
+        if "ok - temp params" not in r.lower():
+            raise Fail(f"the OTA radio refused tempradio: {r}")
+        moved_radio = True
+        await asyncio.sleep(3)
+        r = console(a.source_cli_tcp, "get tempradio")
+        say(f"[source] {r}")
+        if f"preamble={PREAMBLE}" not in r:
+            raise Fail(f"the OTA radio's temporary radio is not as requested: {r}")
+
+        serve_log = os.path.join(a.work_dir, "serve.log")
+        # The seeder starts before the link check here (lora_ota.py: after its rehearsal), so its
+        # lines are [preflight] ones and the UI stays on that milestone until the transfer.
+        seeder_host, seeder_port = split_host(a.source_tcp, 5001)
+        with open(serve_log, "w") as out:
+            seeder = await asyncio.create_subprocess_exec(
+                a.motatool, "serve", "--dir", serve_dir, "--tcp", f"{seeder_host}:{seeder_port}", "-v",
+                stdout=out, stderr=asyncio.subprocess.STDOUT)
+        say("[preflight] starting motatool serve")
+        t0 = time.monotonic()
+        while "serving on" not in (text := open(serve_log).read()):
+            if seeder.returncode is not None or time.monotonic() - t0 > 180:
+                raise Fail(f"motatool serve did not start: {text.strip()[-300:]}")
+            await asyncio.sleep(1)
+        say(f"[preflight] serving {pkg['mid']} on the OTA channel")
+
+        t0 = time.monotonic()
+        while True:
+            r = await node.cli("ota ls")
+            say(f"[preflight] ota ls: {r!r}")
+            if r and pkg["mid"] in r.upper():
+                break
+            if time.monotonic() - t0 > LINK_CHECK_SECONDS:
+                raise Fail("link check failed: the node did not see the update on the OTA channel")
+            await asyncio.sleep(10)
+        say("[preflight] PASS: the node sees the update on its second profile")
+
+        await node.must(f"ota pull {pkg['mid']} flash", tag="download",
+                        ok=lambda r: r.lower().startswith(("ok pulling", "ok resuming")))
+        pulled = True
+        last, last_change, started = None, time.monotonic(), time.monotonic()
+        while True:
+            await asyncio.sleep(STATUS_EVERY)
+            r = await node.cli("ota status", timeout=40)
+            if r and (m := re.search(r"(?:downloading|ready to install) (\d+)/(\d+)", r)):
+                done = (int(m.group(1)), int(m.group(2)))
+                say(f"[download] passive source progress {done[0]}/{done[1]}")
+                if done != last:
+                    last, last_change = done, time.monotonic()
+                if "ready to install" in r.lower():
+                    break
+            elif r and re.search(r"\b(fail|error|abort)", r, re.I):
+                raise Fail(f"the download failed: {r}")
+            else:
+                say(f"[download] ota status: {r!r}")
+            if time.monotonic() - last_change > STALL_SECONDS:
+                raise Fail(f"no download progress for {STALL_SECONDS // 60} min")
+            if time.monotonic() > deadline:
+                raise Fail("the OTA window ran out before the download finished")
+        say(f"[staged] downloaded in {(time.monotonic() - started) / 60:.1f} min; ready to install")
+        seeder.terminate()
+
+        if a.no_install:
+            say("[staged] --no-install: dropping the staged download")
+            return 0
+        await node.must("ota install", tag="install", timeout=40, ok=lambda r: r.lower().startswith("ok |"))
+        installed = True
+        say("[install] the node accepted the image and is rebooting")
+        say(f"[source] normalradio: {console(a.source_cli_tcp, 'normalradio')}")
+        moved_radio = False
+        reboot = time.monotonic()
+        await asyncio.sleep(30)
+        while (waited := int(time.monotonic() - reboot)) <= REBOOT_WINDOW:
+            say(f"[reboot] probing `ota self` at {waited}s (window {REBOOT_WINDOW}s)")
+            if await node.login(tries=1):
+                r = await node.cli("ota self")
+                if r and (m := re.search(r"base_hash=([0-9A-Fa-f]{16})", r)):
+                    if m.group(1).upper() == a.expected_installed_body_hash.upper():
+                        say(f"[verified] the node runs {m.group(1).upper()}")
+                        return 0
+                    raise Fail(f"the node came back with image {m.group(1).upper()}, "
+                               f"not {a.expected_installed_body_hash.upper()}")
+            await asyncio.sleep(15)
+        raise Fail("the node did not answer on its normal channel after the install")
+    finally:
+        if seeder and seeder.returncode is None:
+            seeder.terminate()
+            try:
+                await asyncio.wait_for(seeder.wait(), 10)
+            except asyncio.TimeoutError:
+                seeder.kill()
+        if moved_radio:
+            try:
+                say(f"[source] normalradio: {console(a.source_cli_tcp, 'normalradio')}")
+                await asyncio.sleep(5)
+            except (OSError, Fail) as e:
+                say(f"warning: could not restore the OTA radio's normal channel ({e}); its window ends by itself")
+        if node_temp or changed or pulled:
+            try:
+                await node.login()
+                if pulled and not installed:
+                    say(f"[cleanup] ota cancel: {await node.cli('ota cancel')!r}")
+                if node_temp and not installed:
+                    say(f"[cleanup] set tempradio2 off: {await node.cli('set tempradio2 off')!r}")
+                    await asyncio.sleep(5)        # the node switches back to one profile after that reply
+                for key, value in changed.items():
+                    if not await node.restore(key, value):
+                        say(f"warning: could not put {key} back to {value} on the node; set it by hand")
+            except Exception as e:  # noqa: BLE001 - best effort; the leases end by themselves
+                say(f"warning: cleanup on the node failed ({e}); its second profile ends with its lease")
+        await mc.disconnect()
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ctl = ap.add_mutually_exclusive_group(required=True)
+    ctl.add_argument("--controller-tcp", help="OTA radio controller host[:5000]")
+    ctl.add_argument("--controller-serial", help="OTA radio controller serial device")
+    ap.add_argument("--source-tcp", required=True, help="OTA radio seeder host[:5001]")
+    ap.add_argument("--source-cli-tcp", required=True, help="OTA radio terminal host[:5002]")
+    ap.add_argument("--motatool", default="motatool")
+    ap.add_argument("--work-dir", required=True)
+    ap.add_argument("--temp-radio", required=True, help="frequency,bw,sf,cr,minutes of the OTA channel")
+    ap.add_argument("--expected-installed-body-hash", required=True)
+    ap.add_argument("--no-install", action="store_true", help="download and stage, then drop it (for testing)")
+    ap.add_argument("mota")
+    ap.add_argument("pubkey")
+    a = ap.parse_args()
+    try:
+        return asyncio.run(run(a))
+    except Fail as e:
+        say(f"ERROR: {e}")
+        return 1
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        say("Interrupted: radios restored")
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())

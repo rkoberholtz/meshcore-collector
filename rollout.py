@@ -10,6 +10,11 @@ the runner retunes its controller to the temporary OTA channel for the whole run
                                               |
                           exit 0 --> re-poll the node (ota self confirms the new image)
 
+Two methods. "tempradio" (lora_ota.py) moves the node itself to a temporary OTA channel for
+the window. "tempradio2" (tempradio2_ota.py, next to this file) keeps the node on its normal
+channel and adds the OTA channel as a temporary second profile; it prints the same tagged
+lines, so the parsing below serves both. Relays need lora_ota.py.
+
 The runner compares only vX.Y.Z.W, and Hazelwood builds share the upstream tag, so
 `--allow-non-upgrade` is passed when the -hz.U.L identifier says the release is newer
 (or the user confirms). The delta only applies to the exact running image and
@@ -29,6 +34,8 @@ from dataclasses import dataclass
 from typing import Callable, Optional
 
 log = logging.getLogger("meshcore_influx.rollout")
+
+METHODS = ("tempradio", "tempradio2")
 
 TEMP_RADIO = re.compile(r"^\d+(\.\d+)?,\d+(\.\d+)?,([5-9]|1[0-2]),[5-8]$")
 PROGRESS = re.compile(r"\[download\] passive source progress (\d+)/(\d+)")
@@ -128,9 +135,12 @@ class RolloutCfg:
     usb_port: str = ""                  # the OTA radio's serial device when connection = "usb"
     temp_radio: str = "909.5,500,5,5"   # frequency,bw,sf,cr of the temporary OTA channel
     temp_radio_minutes: int = 155
+    method: str = "tempradio"           # default update method (see the module docstring)
+    temp_radio2: str = "909.5,500,7,5"  # OTA channel for the second-profile method
+    runner2: str = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tempradio2_ota.py")
 
     KEYS = ("enabled", "runner", "python", "meshcli", "motatool", "work_dir", "ota_radio",
-            "connection", "usb_port", "temp_radio", "temp_radio_minutes")
+            "connection", "usb_port", "temp_radio", "temp_radio_minutes", "method", "temp_radio2", "runner2")
 
     @classmethod
     def from_raw(cls, raw: dict, motatool: str) -> "RolloutCfg":
@@ -148,6 +158,10 @@ class RolloutCfg:
             raise ValueError("[rollout]: usb_port must be the OTA radio's /dev/... serial device")
         if not TEMP_RADIO.match(cfg.temp_radio):
             raise ValueError("[rollout]: temp_radio must be frequency,bw,sf,cr (e.g. 909.5,500,5,5)")
+        if cfg.method not in METHODS:
+            raise ValueError('[rollout]: method must be "tempradio" or "tempradio2"')
+        if not TEMP_RADIO.match(cfg.temp_radio2):
+            raise ValueError("[rollout]: temp_radio2 must be frequency,bw,sf,cr (e.g. 909.5,500,7,5)")
         if not WINDOW_MINUTES[0] <= cfg.temp_radio_minutes <= WINDOW_MINUTES[1]:
             raise ValueError("[rollout]: temp_radio_minutes must be %d-%d" % WINDOW_MINUTES)
         return cfg
@@ -190,10 +204,12 @@ class Rollout:
 
     def start(self, node: str, pubkey: str, password: str, update: dict, running_fw: str,
               temp_radio: str = "", allow_non_upgrade: bool = False,
-              temp_minutes: Optional[int] = None, relay: Optional[tuple] = None) -> None:
+              temp_minutes: Optional[int] = None, relay: Optional[tuple] = None,
+              method: str = "") -> None:
         """relay: (name, full public key) of a repeater that forwards the transfer. It
         must share the target's admin password, which the runner takes from the
-        environment; a different one would have to go on its command line."""
+        environment; a different one would have to go on its command line.
+        method: "tempradio" or "tempradio2" ("" = the configured default)."""
         if not self.cfg.enabled:
             raise ValueError("rollouts are not enabled ([rollout] in the config)")
         if self.running:
@@ -204,7 +220,13 @@ class Rollout:
             raise ValueError("the node's full public key is not known yet (poll it first)")
         if not password:
             raise ValueError("the node has no admin password configured")
-        temp_radio = temp_radio.strip() or self.cfg.temp_radio
+        method = method or self.cfg.method
+        if method not in METHODS:
+            raise ValueError(f"unknown update method {method!r}")
+        if method == "tempradio2" and relay:
+            raise ValueError("the second-profile method (tempradio2) can't use a relay; "
+                             "relayed updates use the temporary-channel method")
+        temp_radio = temp_radio.strip() or (self.cfg.temp_radio2 if method == "tempradio2" else self.cfg.temp_radio)
         if not TEMP_RADIO.match(temp_radio):
             raise ValueError("temp radio must be frequency,bw,sf,cr (e.g. 909.5,500,5,5)")
         minutes = self.cfg.temp_radio_minutes if temp_minutes is None else temp_minutes
@@ -227,7 +249,15 @@ class Rollout:
         # its terminal (5002) on WiFi only. --source-shares-controller covers both layouts.
         control = (["--controller-serial", self.cfg.usb_port] if self.cfg.connection == "usb"
                    else ["--controller-tcp", f"{host}:5000"])
-        args = [
+        if method == "tempradio2":
+            args = [
+                self.cfg.python, self.cfg.runner2, *control, "--source-tcp", f"{host}:5001",
+                "--source-cli-tcp", f"{host}:5002", "--motatool", self.cfg.motatool,
+                "--work-dir", work, "--temp-radio", f"{temp_radio},{minutes}",
+                "--expected-installed-body-hash", target_hash, mota, pubkey,
+            ]
+        else:
+          args = [
             self.cfg.python, self.cfg.runner, *control, "--source-tcp", f"{host}:5001",
             "--source-cli-tcp", f"{host}:5002", "--source-shares-controller",
             "--meshcli", self.cfg.meshcli, "--motatool", self.cfg.motatool,
@@ -246,7 +276,7 @@ class Rollout:
             "from_hash": update.get("base_hash"), "to_hash": target_hash,
             "from_version": running_fw, "to_version": update.get("latest_version"),
             "to_tag": update.get("latest_tag"), "delta_bytes": update.get("delta_bytes"),
-            "temp_radio": f"{temp_radio},{minutes}", "work_dir": work,
+            "temp_radio": f"{temp_radio},{minutes}", "work_dir": work, "method": method,
             "upgrade": upgrade, "last_output": None, "waiting_until": None,
             "relay": relay[0] if relay else None,
             "names": names,
@@ -256,15 +286,15 @@ class Rollout:
             "timer": None,
             "ota_link": f"USB {self.cfg.usb_port} + WiFi {host}" if self.cfg.connection == "usb" else f"WiFi {host}",
         }
-        log.warning("rollout: %s %s -> %s (%s) on %s", node, update.get("base_hash"), target_hash,
-                    update.get("latest_tag"), temp_radio)
+        log.warning("rollout: %s %s -> %s (%s) on %s via %s", node, update.get("base_hash"), target_hash,
+                    update.get("latest_tag"), temp_radio, method)
         self._task = asyncio.create_task(self._run(args, password, work))
 
     # ---- history: one <stamp>-<node>.json (final state) and .log per run in work_dir ----
     RUN_ID = re.compile(r"^\d{8}-\d{6}-[A-Za-z0-9-]+$")
     HISTORY_KEYS = ("node", "status", "started", "finished", "error", "stopped_in", "from_version",
                     "to_version", "to_tag", "from_hash", "to_hash", "delta_bytes", "relay", "auto",
-                    "temp_radio", "rehearsal_passed", "names")
+                    "temp_radio", "rehearsal_passed", "names", "method")
 
     def history(self, nodes: tuple = (), limit: int = 500) -> list[dict]:
         """Every run, newest first, manual and automatic. A run without its .json was cut
