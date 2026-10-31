@@ -423,9 +423,10 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <form id="updForm" style="margin-top:16px">
         <label class="cb"><input type="checkbox" name="enabled"> Check for new releases</label>
         <div class="grid" style="margin-top:12px">
-          <label class="f">Provider <select name="provider"><option value="gitea">Gitea / Forgejo</option><option value="github">GitHub</option></select></label>
-          <label class="f">Server URL <input type="url" name="url"><span class="hint" id="updUrlHint"></span></label>
-          <label class="f">Repository <input type="text" name="repo" placeholder="owner/name" pattern="[^\/\s]+\/[^\/\s]+"></label>
+          <label class="f" style="grid-column: 1 / -1">Repository URL <input type="url" name="repo" placeholder="https://github.com/owner/name"
+              pattern="https?://[^/\s]+(/[^/\s]+)*/[^/\s]+/[^/\s]+/?"><span class="hint">As in your browser's address bar</span></label>
+          <label class="f">Provider <select name="provider"><option value="gitea">Gitea / Forgejo</option><option value="github">GitHub</option></select>
+            <span class="hint">Set from the URL for github.com</span></label>
           <label class="f">Token <input type="password" name="token" autocomplete="off"><span class="hint">Only for a private repository</span></label>
           <label class="f">Check every (hours) <input type="number" name="interval_hours" min="1" placeholder="6"></label>
         </div>
@@ -659,10 +660,11 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <dt>No delta support</dt><dd>The node's bootloader can't apply deltas (or its OTA storage wasn't checked yet).</dd>
         <dt>No release, Update check failed</dt><dd>Nothing to compare with, or a download or delta-build error; the message
           says which.</dd>
-        <dt>Provider, Server URL</dt><dd>Where the firmware builds are published: Gitea or Forgejo (your server's address),
-          or GitHub (blank for github.com, or your GitHub Enterprise server). Each release must carry the build's
-          <code>manifest.json</code>.</dd>
-        <dt>Repository</dt><dd><code>owner/name</code>.</dd>
+        <dt>Repository URL</dt><dd>The firmware build repository's address as your browser shows it, e.g.
+          <code>https://github.com/owner/name</code> or <code>http://git.example.com:3000/owner/name</code>. Each
+          release must carry the build's <code>manifest.json</code>.</dd>
+        <dt>Provider</dt><dd>What serves it: GitHub (set automatically for github.com; choose it for GitHub
+          Enterprise) or Gitea / Forgejo.</dd>
         <dt>Token</dt><dd>Only needed for a private repository; read access to its releases is enough.</dd>
       </dl>
     </div>
@@ -1839,7 +1841,10 @@ function fillForms() {
   // OTA updates
   const up = config.updates || {}, uf = $("#updForm");
   uf.enabled.checked = !!up.enabled; ["repo", "interval_hours"].forEach(k => uf[k].value = up[k] ?? "");
-  uf.provider.value = up.provider || "gitea"; uf.url.value = up.url ?? up.gitea_url ?? ""; showProvider();
+  // One URL for the repository; older configs keep the server (url/gitea_url) and owner/name apart.
+  const repo = up.repo || "", server = up.url || up.gitea_url || (up.provider === "github" ? "https://github.com" : "");
+  uf.repo.value = repo.includes("://") || !repo ? repo : server ? `${server}/${repo}` : repo;
+  uf.provider.value = up.provider || "gitea"; showProvider();
   setSecret(uf.token, up.token);
   const rl = config.rollout || {}, rf = $("#rollForm");
   rf.enabled.checked = !!rl.enabled; ["ota_radio", "usb_port", "temp_radio", "temp_radio2", "temp_radio_minutes"].forEach(k => rf[k].value = rl[k] ?? "");
@@ -1896,18 +1901,20 @@ $("#influxTestBtn").onclick = async () => {
 
 $("#updForm").addEventListener("submit", async e => {
   e.preventDefault(); const f = e.target;
-  const body = {enabled: f.enabled.checked, provider: f.provider.value, url: f.url.value, repo: f.repo.value,
+  const body = {enabled: f.enabled.checked, provider: f.provider.value, repo: f.repo.value.trim(),
                 token: secretVal(f.token), interval_hours: num(f.interval_hours.value)};
   try { await api("/api/config/updates", {method: "PUT", body}); await loadConfig(); setMsg($("#updMsg"), "Saved", true); refresh(); }
   catch (err) { setMsg($("#updMsg"), err.message, false); }
 });
+// github.com is always GitHub; another server can be Gitea/Forgejo or GitHub Enterprise.
 function showProvider() {
-  const f = $("#updForm"), gh = f.provider.value === "github";
-  f.url.placeholder = gh ? "https://github.com" : "https://git.example.com";
-  f.url.required = !gh;
-  $("#updUrlHint").textContent = gh ? "Blank for github.com; your server for GitHub Enterprise" : "";
+  const f = $("#updForm");
+  let host = ""; try { host = new URL(f.repo.value.trim()).hostname; } catch {}
+  const gh = host === "github.com" || host === "www.github.com";
+  if (gh) f.provider.value = "github";
+  f.provider.disabled = gh;
 }
-$("#updForm").provider.addEventListener("change", showProvider);
+$("#updForm").repo.addEventListener("input", showProvider);
 function showUsbField() {
   const f = $("#rollForm"), usb = f.connection.value === "usb";
   f.querySelector("[data-usb]").classList.toggle("hidden", !usb);

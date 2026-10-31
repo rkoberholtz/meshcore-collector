@@ -48,12 +48,30 @@ class Image:
     published: str = ""   # release publish time (ISO 8601), for ordering
 
 
+GITHUB_HOSTS = ("github.com", "www.github.com")
+
+
+def split_repo_url(value: str) -> tuple[str, str]:
+    """("https://server[/prefix]", "owner/name") from a repository URL such as
+    https://github.com/owner/name or http://gitea:3000/owner/name(.git). A bare
+    "owner/name" (older configs, with a separate url) gives ("", "owner/name")."""
+    value = value.strip().rstrip("/")
+    if "://" not in value:
+        return "", value.strip("/")
+    parts = urlsplit(value)
+    path = [p for p in parts.path.split("/") if p]
+    if len(path) < 2:
+        raise ValueError(f"[updates]: {value!r} is not a repository URL (https://server/owner/name)")
+    owner, name = path[-2], path[-1].removesuffix(".git")
+    return f"{parts.scheme}://{parts.netloc}" + "".join("/" + p for p in path[:-2]), f"{owner}/{name}"
+
+
 @dataclass
 class UpdatesCfg:
     enabled: bool = False
     provider: str = "gitea"           # "gitea" (also Forgejo) or "github"
     url: str = ""                     # server; "" with github = github.com
-    repo: str = ""                    # owner/name
+    repo: str = ""                    # owner/name (in the config also the repository's URL)
     token: str = ""                   # only needed for private repos
     interval_hours: int = 6           # release check interval
     motatool: str = "motatool"
@@ -66,11 +84,13 @@ class UpdatesCfg:
                               "motatool", "cache_dir", "archive_dirs"}
         if unknown:
             raise ValueError(f"[updates]: unknown setting(s) {', '.join(sorted(unknown))}")
+        url, repo = split_repo_url(str(raw.get("repo", "")))
         cfg = cls(
             enabled=bool(raw.get("enabled", False)),
-            provider=str(raw.get("provider", "gitea") or "gitea").lower(),
-            url=str(raw.get("url") or raw.get("gitea_url", "")).rstrip("/"),   # gitea_url: older configs
-            repo=str(raw.get("repo", "")).strip("/"),
+            # A github.com repository URL needs no provider setting.
+            provider=str(raw.get("provider") or ("github" if urlsplit(url).hostname in GITHUB_HOSTS else "gitea")).lower(),
+            url=url or str(raw.get("url") or raw.get("gitea_url", "")).rstrip("/"),   # url/gitea_url: older configs
+            repo=repo,
             token=str(raw.get("token", "")),
             interval_hours=int(raw.get("interval_hours", 6)),
             motatool=str(raw.get("motatool", "motatool")),
@@ -80,7 +100,8 @@ class UpdatesCfg:
         if cfg.provider not in ("gitea", "github"):
             raise ValueError('[updates]: provider must be "gitea" or "github"')
         if cfg.enabled and not ((cfg.url or cfg.provider == "github") and cfg.repo.count("/") == 1):
-            raise ValueError("[updates]: url and repo (owner/name) are required when enabled")
+            raise ValueError("[updates]: repo (the repository's URL, e.g. https://github.com/owner/name) "
+                             "is required when enabled")
         if cfg.interval_hours < 1:
             raise ValueError("[updates]: interval_hours must be >= 1")
         return cfg

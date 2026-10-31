@@ -284,7 +284,9 @@ class Api:
         # keep keys we don't manage from the UI (e.g. poll.state_file)
         new.update({k: v for k, v in old.items() if k not in schema})
         if section == "updates":
-            new.pop("gitea_url", None)       # renamed to url
+            new.pop("gitea_url", None)       # older name of url
+            if "://" in str(new.get("repo", "")):
+                new.pop("url", None)         # repo is the whole repository URL now
         raw[section] = new
         return await self._apply(raw)
 
