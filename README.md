@@ -346,7 +346,7 @@ channels. On KM-Test (RAK4631) an 84 KB delta took about 6 minutes.
 In the OTA updates tab, **Add schedule** creates a weekly window (days, a start time and
 the latest start time, in the collector's local time) and assigns repeaters to it, each
 direct or through a relay. With **Install updates automatically** on, the collector starts
-the first assigned node whose update is ready, using the Installing defaults, when:
+the first assigned node whose update is ready, using the OTA radio defaults, when:
 
 - the window is open and no other update is running (a run may finish after the window);
 - the update is a real upgrade by its `-hz.U.L` identifier (unclear cases stay manual);

@@ -434,7 +434,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       </form>
     </div>
     <div class="card" id="installCard">
-      <h2>Installing <button class="qhelp" type="button" data-help="help-ota-install" aria-label="Help: Installing" title="Help">?</button></h2>
+      <h2>OTA radio <button class="qhelp" type="button" data-help="help-ota-install" aria-label="Help: OTA radio" title="Help">?</button></h2>
       <div class="small" id="otaRadioState" style="margin:-4px 0 12px"></div>
       <form id="rollForm">
         <label class="cb"><input type="checkbox" name="enabled"> Allow installs from the web UI</label>
@@ -462,10 +462,10 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Automatic updates</h2><button class="qhelp" type="button" data-help="help-ota-auto" aria-label="Help: Automatic updates" title="Help">?</button><span class="spacer"></span>
         <button class="btn sm" type="button" id="autoAdd">Add schedule</button></div>
       <p class="muted small" style="margin-top:0">Times are <span id="autoTz">collector time</span>. One node at a time,
-        with the Installing settings. Two failures in a row pause a node.</p>
+        with the OTA radio settings. Two failures in a row pause a node.</p>
       <label class="cb"><input type="checkbox" id="autoEnabled"> Install updates automatically</label>
       <span class="msg" id="autoMsg"></span>
-      <div class="small err hidden" id="autoWarn">Needs “Allow installs from the web UI” under Installing.</div>
+      <div class="small err hidden" id="autoWarn">Needs “Allow installs from the web UI” under OTA radio.</div>
       <div id="autoList"></div>
     </div>
     <div class="card" id="histCard">
@@ -697,7 +697,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
           needs firmware with tempradio2, and the OTA radio must hear the node directly on the OTA channel (any route
           it has learned through other repeaters is set aside for the run and put back afterwards); relayed updates use
           the temporary channel. Its OTA channel has its own default (SF7, where the node can switch between both channels in time).
-          Set the default here; the Install dialog and each schedule can choose otherwise.</dd>
+          Set the default in the OTA radio card; the Install dialog and each schedule can choose otherwise.</dd>
         <dt>Rehearsal, link check</dt><dd>A temporary-channel update first tests the link on the OTA channel for 3
           minutes. A second-profile update instead checks that the node sees the update offered on its second profile.
           If either fails, everything returns to normal and nothing is transferred.</dd>
@@ -727,7 +727,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <h2>Automatic updates</h2>
       <p>Schedules let repeaters update on their own. When <b>Install updates automatically</b> is on, the collector starts a
         node's update when all of these hold: its schedule's window is open, nothing else is updating, the update is a real
-        upgrade, the release is old enough, and the canary (if any) already runs it. It uses the Installing settings.</p>
+        upgrade, the release is old enough, and the canary (if any) already runs it. It uses the OTA radio settings.</p>
       <dl>
         <dt>Days, May start from, Until</dt><dd>The weekly window in the collector's time zone. An update may only start in
           the window, but it can finish after it. An end before the start means the next day.</dd>
@@ -738,7 +738,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <dt>Canary</dt><dd>A node that must run the release before the others get it. It can be on the same schedule; it then
           updates first and the rest follow in the same window.</dd>
         <dt>Nodes</dt><dd>The repeaters on the schedule, each direct or via a relay. A node can be on one schedule only.</dd>
-        <dt>Method</dt><dd>How the schedule's updates are sent: the Installing default, or a method of its own (see
+        <dt>Method</dt><dd>How the schedule's updates are sent: the OTA radio default, or a method of its own (see
           <a href="#help/help-ota-install">Installing updates</a>). Relayed nodes always use the temporary channel.</dd>
         <dt>Failures</dt><dd>Each node gets one try per window. A failed or cancelled automatic update is retried in the next
           window; after two in a row the node is <b>Paused</b> until you press <b>Resume</b> or install it by hand.</dd>
@@ -917,7 +917,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
           <span class="hint">Nodes on a newer build are never downgraded.</span></label>
         <label class="f">Canary <select name="canary"></select>
           <span class="hint">Other nodes wait until this one runs the release.</span></label>
-        <label class="f">Method <select name="method"><option value="">Installing default</option>
+        <label class="f">Method <select name="method"><option value="">OTA radio default</option>
             <option value="tempradio">Temporary channel (tempradio)</option><option value="tempradio2">Second radio profile (tempradio2)</option></select>
           <span class="hint">Relayed nodes always use the temporary channel.</span></label>
       </div>
