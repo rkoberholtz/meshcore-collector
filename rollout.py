@@ -2,7 +2,7 @@
 LoRa OTA rollouts from the web UI.
 
 Runs upstream MeshCore's tools/lora_ota/lora_ota.py for one node at a time, with the
-delta that updates.py built, through a separate OTA radio (a Full Companion on WiFi
+delta that updates.py built, through a separate OTA radio (a Full Companion on the network
 that is both controller and seeder). The collector's own companion is not involved:
 the runner retunes its controller to the temporary OTA channel for the whole run.
 
@@ -246,7 +246,7 @@ class Rollout:
         work = os.path.join(self.cfg.work_dir, f"{stamp}-{run_slug(node)}")
         host = self.cfg.ota_radio
         # Over USB only the Binary control link moves; the firmware seeds (5001) and serves
-        # its terminal (5002) on WiFi only. --source-shares-controller covers both layouts.
+        # its terminal (5002) over the network only. --source-shares-controller covers both layouts.
         control = (["--controller-serial", self.cfg.usb_port] if self.cfg.connection == "usb"
                    else ["--controller-tcp", f"{host}:5000"])
         if method == "tempradio2":
@@ -284,7 +284,7 @@ class Rollout:
             "waiting_since": None, "waiting_on": [], "no_reply": [], "rehearsal_passed": False,
             # Timed phase in progress: {"phase", "start", "end"} (end None until known).
             "timer": None,
-            "ota_link": f"USB {self.cfg.usb_port} + WiFi {host}" if self.cfg.connection == "usb" else f"WiFi {host}",
+            "ota_link": f"USB {self.cfg.usb_port} + IP {host}" if self.cfg.connection == "usb" else f"IP {host}",
         }
         log.warning("rollout: %s %s -> %s (%s) on %s via %s", node, update.get("base_hash"), target_hash,
                     update.get("latest_tag"), temp_radio, method)

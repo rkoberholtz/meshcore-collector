@@ -62,12 +62,12 @@ motatool = "motatool"           # path to the motatool binary
 
 [rollout]
 # Install button for "Update ready" nodes: runs MeshCore's tools/lora_ota/lora_ota.py through a
-# separate OTA radio (ESP32 companion_radio_full on WiFi, ports 5000/5001/5002), never through
+# separate OTA radio (companion_radio_full on the network, ports 5000/5001/5002), never through
 # the [connection] companion. Needs the repeater's admin password. See the README.
 enabled = false
 ota_radio = "192.168.1.50"      # the OTA Full Companion's host
 # connection = "tcp"            # control link: "tcp" (port 5000) or "usb" (usb_port below); the
-#                               # radio still needs WiFi, which carries the update (5001) and CLI (5002)
+#                               # radio still needs its IP address: the update (5001) and CLI (5002) go over the network
 # usb_port = "/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0"
 # runner = "/opt/meshcore-ota/MeshCore/tools/lora_ota/lora_ota.py"
 # python = "/opt/meshcore-ota/.venv/bin/python"     # Python 3.10+ with meshcore-cli >= 1.6

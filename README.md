@@ -1,7 +1,7 @@
 # meshcore-repeater-stat-influx
 
 Polls MeshCore nodes **over the mesh** through a companion radio attached to this
-machine (USB serial, TCP/WiFi or BLE), and writes the results to InfluxDB for Grafana:
+machine (USB serial, TCP over WiFi or Ethernet, or BLE), and writes the results to InfluxDB for Grafana:
 
 - **Repeaters**, any number: status counters, telemetry and the neighbour table.
 - **Remote companions** (other people's chat nodes): telemetry, but only if their owners share it.
@@ -274,16 +274,16 @@ Nothing is sent to the nodes beyond those queries unless you install an update (
 
 With a `[rollout]` block (see `config.example.toml`), an **Install** button appears next
 to "Update ready". It runs upstream MeshCore's `tools/lora_ota/lora_ota.py` with that
-node's delta, through a separate **OTA radio**: an ESP32 `companion_radio_full` on WiFi
+node's delta, through a separate **OTA radio**: a `companion_radio_full` on the network (WiFi or Ethernet)
 that is both controller and seeder (ports 5000/5001/5002). The collector's own companion
 isn't used, because the updater moves its controller to a temporary OTA channel for the
 whole run. You need:
 
 - the updater checkout and a Python 3.10+ venv with `meshcore-cli` >= 1.6
   (`runner`, `python`, `meshcli`), and `motatool`,
-- the OTA radio on the LAN with both repeaters in its contacts. Its control link can be WiFi
+- the OTA radio on the LAN with both repeaters in its contacts. Its control link can be the network
   (port 5000) or USB (`connection = "usb"`, `usb_port`); the update and its CLI always go
-  over WiFi (5001/5002), so it needs WiFi either way. On an ESP32 with auto-reset wiring,
+  over the network (5001/5002), so it needs an IP address either way. On an ESP32 with auto-reset wiring,
   opening the USB port may reset it,
 - a `work_dir` the service user can write (the installed unit allows `/var/lib/meshcore-ota`),
 - the repeater's **admin** password in its node settings (passed to the updater in

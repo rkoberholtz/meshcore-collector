@@ -333,7 +333,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <form id="connForm">
         <div class="grid">
           <label class="f">Type
-            <select name="type"><option value="serial">USB serial</option><option value="tcp">TCP / WiFi</option><option value="ble">Bluetooth LE</option></select>
+            <select name="type"><option value="serial">USB serial</option><option value="tcp">TCP (network)</option><option value="ble">Bluetooth LE</option></select>
           </label>
           <label class="f" data-for="serial">Serial port
             <select name="portSelect"></select>
@@ -438,11 +438,11 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <form id="rollForm">
         <label class="cb"><input type="checkbox" name="enabled"> Allow installs from the web UI</label>
         <div class="grid" style="margin-top:12px">
-          <label class="f">Control link <select name="connection"><option value="tcp">WiFi</option><option value="usb">USB</option></select>
+          <label class="f">Control link <select name="connection"><option value="tcp">Network (TCP)</option><option value="usb">USB</option></select>
             <span class="hint">A Full Companion, not the collector's companion.</span></label>
-          <label class="f">OTA radio WiFi address <input type="text" name="ota_radio" placeholder="10.3.0.152">
+          <label class="f">OTA radio IP address <input type="text" name="ota_radio" placeholder="10.3.0.152">
             <span class="hint" data-hint="tcp">Ports 5000 control, 5001 update, 5002 CLI.</span>
-            <span class="hint" data-hint="usb">Needed with USB too: updates (5001) and CLI (5002) go over WiFi.</span></label>
+            <span class="hint" data-hint="usb">Needed with USB too: updates (5001) and CLI (5002) go over the network.</span></label>
           <label class="f" data-usb>USB device
             <select name="usbSelect"></select>
             <input type="text" name="usb_port" placeholder="/dev/serial/by-id/…">
@@ -604,8 +604,8 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
           advert repeats one every 3–168 hours (repeaters default to 47 h). The QR code and link are this radio's contact card
           for the other owner to scan or paste. They must then allow telemetry for your contact.</dd>
         <dt id="help-companion-conn">Connection</dt><dd>How the collector reaches its radio. <b>USB serial</b>: prefer a
-          <code>/dev/serial/by-id/…</code> path, which survives reboots and re-plugging. <b>TCP / WiFi</b>: host and port of a
-          WiFi companion. <b>Bluetooth LE</b>: address and PIN. While the collector is connected, the phone app can't use the
+          <code>/dev/serial/by-id/…</code> path, which survives reboots and re-plugging. <b>TCP</b>: IP address and port of a
+          companion on the network (WiFi or Ethernet). <b>Bluetooth LE</b>: address and PIN. While the collector is connected, the phone app can't use the
           same radio.</dd>
         <dt>Heard contacts</dt><dd>Everything in the radio's contact list, with hops and when it last advertised. Use
           <b>Add</b> to start polling one.</dd>
@@ -669,13 +669,14 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
 
     <div class="card" id="help-ota-install">
       <h2>Installing updates</h2>
-      <p>An update is sent by a separate <b>OTA radio</b> (a WiFi Full Companion), not the collector's own radio, because the
+      <p>An update is sent by a separate <b>OTA radio</b> (a Full Companion on the network, over WiFi or Ethernet), not the collector's own radio, because the
         target node and the OTA radio both move to a temporary channel for the transfer. The node is off the normal mesh and
         not polled while it runs.</p>
       <dl>
         <dt>Allow installs from the web UI</dt><dd>Shows the <b>Install</b> buttons and allows automatic updates.</dd>
-        <dt>Control link, OTA radio address</dt><dd>How the updater controls the OTA radio: WiFi (port 5000) or USB. The
-          update itself (5001) and the radio's CLI (5002) always go over WiFi, so the address is needed either way. Opening a
+        <dt>Control link, OTA radio address</dt><dd>How the updater controls the OTA radio: over the network (port 5000) or USB.
+          The update itself (5001) and the radio's CLI (5002) always go over the network, so its IP address is needed
+          either way. Opening a
           USB port may reset an ESP32.</dd>
         <dt>Temporary OTA channel</dt><dd><code>frequency,bw,sf,cr</code>, e.g. <code>909.5,500,5,5</code>. A higher
           spreading factor (SF) is slower but reaches weaker links.</dd>
