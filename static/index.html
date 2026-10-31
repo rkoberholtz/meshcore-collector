@@ -66,12 +66,19 @@ body.nav-collapsed button.nav.collapse svg { transform: rotate(180deg); }
 .helpdoc dt { font-weight: 600; } .helpdoc dd { margin: 0; max-width: 80ch; }
 .helpdoc a { color: var(--info); }
 #relList a { color: var(--info); text-decoration: none; } #relList a:hover { text-decoration: underline; }
-.helpdoc .toc { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.helpdoc .card > h2 { font-size: 18px; }
+.helpdoc h3 { font-size: 15px; margin: 22px 0 10px; padding-top: 16px; border-top: 1px solid var(--line); }
+.helpdoc h2 + h3, .helpdoc h2 + p + h3 { margin-top: 8px; }
+.helpdoc h2 + h3 { border-top: 0; padding-top: 0; }
+.helpdoc .toc { display: grid; gap: 8px; margin-top: 4px; }
+.helpdoc .toc > div { display: grid; grid-template-columns: 150px 1fr; align-items: start; gap: 6px; }
+.helpdoc .toc > div > span { display: flex; flex-wrap: wrap; gap: 6px; }
+.helpdoc .toc a.sec { font-weight: 600; border-color: transparent; padding-left: 0; }
 .helpdoc .toc a { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; text-decoration: none; font-size: 12.5px; }
 .helpdoc .toc a:hover { border-color: var(--info); }
 .helpdoc :target, .helpdoc .flash { animation: flash 1.6s ease-out; }
 @keyframes flash { from { background: var(--info-bg); } to { background: transparent; } }
-@media (max-width: 560px) { .helpdoc dl { grid-template-columns: 1fr; gap: 2px; } .helpdoc dd { margin-bottom: 8px; } }
+@media (max-width: 560px) { .helpdoc .toc > div { grid-template-columns: 1fr; } .helpdoc dl { grid-template-columns: 1fr; gap: 2px; } .helpdoc dd { margin-bottom: 8px; } }
 .bar { max-width: 1180px; margin: 0 auto; padding: 12px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .brand { font-weight: 650; font-size: 16px; display: flex; align-items: center; gap: 8px; }
 .brand svg { width: 22px; height: 22px; }
@@ -354,7 +361,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       </form>
     </div>
     <div class="card">
-      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Heard contacts</h2><button class="qhelp" type="button" data-help="help-companion" aria-label="Help: Heard contacts" title="Help">?</button></div>
+      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Heard contacts</h2><button class="qhelp" type="button" data-help="help-companion-contacts" aria-label="Help: Heard contacts" title="Help">?</button></div>
       <table class="rtable">
         <thead><tr><th>Name</th><th>Type</th><th>Public key</th><th>Hops</th><th>Last advert</th><th></th></tr></thead>
         <tbody id="contactRows"></tbody>
@@ -422,6 +429,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <div id="relList"></div>
       <form id="updForm" style="margin-top:16px">
         <label class="cb"><input type="checkbox" name="enabled"> Check for new releases</label>
+        <label class="cb"><input type="checkbox" name="installs"> Allow installs from the web UI</label>
         <div class="grid" style="margin-top:12px">
           <label class="f" style="grid-column: 1 / -1">Repository URL <input type="url" name="repo" placeholder="https://github.com/owner/name"
               pattern="https?://[^/\s]+(/[^/\s]+)*/[^/\s]+/[^/\s]+/?"><span class="hint">As in your browser's address bar</span></label>
@@ -434,11 +442,10 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       </form>
     </div>
     <div class="card" id="installCard">
-      <h2>OTA radio <button class="qhelp" type="button" data-help="help-ota-install" aria-label="Help: OTA radio" title="Help">?</button></h2>
+      <h2>OTA radio <button class="qhelp" type="button" data-help="help-ota-radio" aria-label="Help: OTA radio" title="Help">?</button></h2>
       <div class="small" id="otaRadioState" style="margin:-4px 0 12px"></div>
       <form id="rollForm">
-        <label class="cb"><input type="checkbox" name="enabled"> Allow installs from the web UI</label>
-        <div class="grid" style="margin-top:12px">
+        <div class="grid">
           <label class="f">Control link <select name="connection"><option value="tcp">Network (TCP)</option><option value="usb">USB</option></select>
             <span class="hint">A Full Companion, not the collector's companion.</span></label>
           <label class="f">OTA radio IP address <input type="text" name="ota_radio" placeholder="10.3.0.152">
@@ -465,7 +472,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         with the OTA radio settings. Two failures in a row pause a node.</p>
       <label class="cb"><input type="checkbox" id="autoEnabled"> Install updates automatically</label>
       <span class="msg" id="autoMsg"></span>
-      <div class="small err hidden" id="autoWarn">Needs “Allow installs from the web UI” under OTA radio.</div>
+      <div class="small err hidden" id="autoWarn">Needs “Allow installs from the web UI” under Release checks.</div>
       <div id="autoList"></div>
     </div>
     <div class="card" id="histCard">
@@ -507,22 +514,23 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <p>The collector polls MeshCore repeaters and companions over the mesh through the companion radio attached to this
         server, and writes what it learns to InfluxDB for Grafana. It can also install firmware updates on LoRa OTA repeaters.
         Every <button class="qhelp" type="button" tabindex="-1" aria-hidden="true">?</button> in the app opens the matching
-        section here.</p>
+        section here. The sections follow the menu.</p>
       <nav class="toc" aria-label="Help contents">
-        <a href="#help/help-start">Getting started</a>
-        <a href="#help/help-nodes">Nodes</a>
-        <a href="#help/help-node-editor">Adding and editing nodes</a>
-        <a href="#help/help-companion">Companion radio</a>
-        <a href="#help/help-influx">InfluxDB</a>
-        <a href="#help/help-poll">Polling defaults</a>
-        <a href="#help/help-ota-releases">Release checks</a>
-        <a href="#help/help-ota-install">Installing updates</a>
-        <a href="#help/help-ota-progress">The update card</a>
-        <a href="#help/help-ota-auto">Automatic updates</a>
-        <a href="#help/help-ota-history">Update history</a>
-        <a href="#help/help-logs">Logs and account</a>
-        <a href="#help/help-grafana">Grafana</a>
-        <a href="#help/help-trouble">Troubleshooting</a>
+        <div><a class="sec" href="#help/help-start">Getting started</a></div>
+        <div><a class="sec" href="#help/help-sec-nodes">Nodes</a><span><a href="#help/help-nodes">Node list</a><a href="#help/help-nodes-groups">Groups</a>
+          <a href="#help/help-node-editor">Adding and editing nodes</a><a href="#help/help-ota-progress">Firmware update card</a></span></div>
+        <div><a class="sec" href="#help/help-sec-companion">Companion radio</a><span><a href="#help/help-companion">This companion</a>
+          <a href="#help/help-companion-share">Let others add this companion</a><a href="#help/help-companion-conn">Connection</a>
+          <a href="#help/help-companion-contacts">Heard contacts</a></span></div>
+        <div><a class="sec" href="#help/help-sec-influx">InfluxDB</a><span><a href="#help/help-influx">InfluxDB target</a><a href="#help/help-grafana">Grafana</a></span></div>
+        <div><a class="sec" href="#help/help-poll">Polling defaults</a></div>
+        <div><a class="sec" href="#help/help-sec-ota">OTA updates</a><span><a href="#help/help-ota-releases">Release checks</a>
+          <a href="#help/help-ota-radio">OTA radio</a><a href="#help/help-ota-install">Installing an update</a>
+          <a href="#help/help-ota-auto">Automatic updates</a><a href="#help/help-ota-history">Update history</a>
+          <a href="#help/help-ota-programs">Programs and folders</a></span></div>
+        <div><a class="sec" href="#help/help-logs">Logs</a></div>
+        <div><a class="sec" href="#help/help-account">Account</a></div>
+        <div><a class="sec" href="#help/help-trouble">Troubleshooting</a></div>
       </nav>
     </div>
 
@@ -544,8 +552,10 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         also be edited by hand; the collector reloads it.</p>
     </div>
 
-    <div class="card" id="help-nodes">
+    <div class="card" id="help-sec-nodes">
       <h2>Nodes</h2>
+
+      <h3 id="help-nodes">Node list</h3>
       <p>Every repeater and remote companion the collector polls.</p>
       <dl>
         <dt>Status</dt><dd><b>OK</b>: the last poll worked. <b>Failed</b>: it didn't; the reason is under the name.
@@ -558,16 +568,16 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <dt>Firmware line</dt><dd>Under a repeater's name: the firmware it reports and, when release checks are on, its update
           status. See <a href="#help/help-ota-releases">Release checks</a>.</dd>
         <dt>Auto line</dt><dd>For a repeater on an automatic-update schedule: what that schedule is waiting for.</dd>
-        <dt id="help-nodes-groups">Groups</dt><dd>Your own sections for the list, e.g. “My nodes” and “Neighbours”. Create,
-          rename, reorder and delete them with <b>Groups</b>; put a node in one from its <b>Edit</b> dialog. Click a group's
-          header to fold it. Ungrouped nodes come last. Deleting a group leaves its nodes ungrouped.
-          Grouped nodes' InfluxDB points carry a <code>group</code> tag with the group's name, from the time they were grouped
-          on; the Grafana dashboards have a matching <i>Group</i> dropdown.</dd>
       </dl>
-    </div>
 
-    <div class="card" id="help-node-editor">
-      <h2>Adding and editing nodes</h2>
+      <h3 id="help-nodes-groups">Groups</h3>
+      <p>Your own sections for the list, e.g. “My nodes” and “Neighbours”. Create, rename, reorder and delete them with
+        <b>Groups</b>; put a node in one from its <b>Edit</b> dialog. Click a group's header to fold it. Ungrouped nodes come
+        last. Deleting a group leaves its nodes ungrouped.</p>
+      <p>Grouped nodes' InfluxDB points carry a <code>group</code> tag with the group's name, from the time they were grouped
+        on; the Grafana dashboards have a matching <i>Group</i> dropdown.</p>
+
+      <h3 id="help-node-editor">Adding and editing nodes</h3>
       <dl>
         <dt>Repeater or Companion</dt><dd>A repeater gives status counters, telemetry and its neighbour list, after a login.
           A companion (someone's chat node) only answers telemetry requests.</dd>
@@ -591,30 +601,52 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <dt>Overrides</dt><dd>Per-node values for the polling interval and low-battery thresholds; blank uses the
           <a href="#help/help-poll">defaults</a>. Use low battery 0 for mains-powered nodes.</dd>
       </dl>
-    </div>
 
-    <div class="card" id="help-companion">
-      <h2>Companion radio</h2>
+      <h3 id="help-ota-progress">Firmware update card</h3>
+      <p>While an update runs, a card above the Nodes list shows it. One update runs at a time.</p>
       <dl>
-        <dt>This companion</dt><dd>Live statistics of the radio attached to this server, read over its local connection
-          (no airtime): battery, uptime, noise floor, last RSSI and SNR, packet and airtime counters (since the radio
-          booted), and how many contacts it heard in the last hour. Older firmware lacks some of them.</dd>
-        <dt id="help-companion-share">Let others add this companion</dt><dd>Other people's companions only answer contacts
-          they know. <b>Send advert</b> announces this radio: <i>zero-hop</i> reaches nodes in direct range and costs almost
-          nothing; <i>flood</i> is repeated across the whole mesh and uses everyone's airtime, so send it rarely. The automatic
-          advert repeats one every 3–168 hours (repeaters default to 47 h). The QR code and link are this radio's contact card
-          for the other owner to scan or paste. They must then allow telemetry for your contact.</dd>
-        <dt id="help-companion-conn">Connection</dt><dd>How the collector reaches its radio. <b>USB serial</b>: prefer a
-          <code>/dev/serial/by-id/…</code> path, which survives reboots and re-plugging. <b>TCP</b>: IP address and port of a
-          companion on the network (WiFi or Ethernet). <b>Bluetooth LE</b>: address and PIN. While the collector is connected, the phone app can't use the
-          same radio.</dd>
-        <dt>Heard contacts</dt><dd>Everything in the radio's contact list, with hops and when it last advertised. Use
-          <b>Add</b> to start polling one.</dd>
+        <dt>Milestones</dt><dd><b>Prepare</b> (checks and arming), <b>Rehearsal</b> or <b>Link check</b> (see
+          <a href="#help/help-ota-install">Installing an update</a>), <b>Transfer</b> (blocks sent / total), <b>Install</b>
+          (the node checks and applies the image) and <b>Verify</b> (the node reboots and confirms the new image on the
+          normal channel).</dd>
+        <dt>Waiting for queued radio commands</dt><dd>If a node didn't confirm the command that returns it to the normal
+          channel, a late copy of that command could still be sent and cut the next OTA window short. The updater then waits
+          about two hours before anything can use the OTA channel. Nothing needs doing.</dd>
+        <dt>Cancel</dt><dd>Returns the node and the OTA radio to their normal channel first. A partial transfer resumes
+          next time.</dd>
+        <dt>Updater output</dt><dd>Key steps, or everything with <i>Show all output</i>. The full log is kept in the run
+          folder and in <a href="#help/help-ota-history">Update history</a>.</dd>
       </dl>
     </div>
 
-    <div class="card" id="help-influx">
+    <div class="card" id="help-sec-companion">
+      <h2>Companion radio</h2>
+
+      <h3 id="help-companion">This companion</h3>
+      <p>Live statistics of the radio attached to this server, read over its local connection (no airtime): battery, uptime,
+        noise floor, last RSSI and SNR, packet and airtime counters (since the radio booted), and how many contacts it heard in
+        the last hour. Older firmware lacks some of them.</p>
+
+      <h3 id="help-companion-share">Let others add this companion</h3>
+      <p>Other people's companions only answer contacts they know. <b>Send advert</b> announces this radio: <i>zero-hop</i>
+        reaches nodes in direct range and costs almost nothing; <i>flood</i> is repeated across the whole mesh and uses
+        everyone's airtime, so send it rarely. The automatic advert repeats one every 3–168 hours (repeaters default to 47 h).
+        The QR code and link are this radio's contact card for the other owner to scan or paste. They must then allow
+        telemetry for your contact.</p>
+
+      <h3 id="help-companion-conn">Connection</h3>
+      <p>How the collector reaches its radio. <b>USB serial</b>: prefer a <code>/dev/serial/by-id/…</code> path, which
+        survives reboots and re-plugging. <b>TCP</b>: IP address and port of a companion on the network (WiFi or Ethernet).
+        <b>Bluetooth LE</b>: address and PIN. While the collector is connected, the phone app can't use the same radio.</p>
+
+      <h3 id="help-companion-contacts">Heard contacts</h3>
+      <p>Everything in the radio's contact list, with hops and when it last advertised. Use <b>Add</b> to start polling one.</p>
+    </div>
+
+    <div class="card" id="help-sec-influx">
       <h2>InfluxDB</h2>
+
+      <h3 id="help-influx">InfluxDB target</h3>
       <dl>
         <dt>URL</dt><dd>Where InfluxDB listens, e.g. <code>http://10.3.1.10:8086</code>.</dd>
         <dt>Organization, Bucket, Token</dt><dd>For InfluxDB 2.x and 3.x, as shown in its UI. For InfluxDB 1.8: organization
@@ -624,6 +656,12 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
           just connect.</dd>
         <dt>Tiles</dt><dd>When the last write happened, how many points were written, and the last error.</dd>
       </dl>
+
+      <h3 id="help-grafana">Grafana</h3>
+      <p>The collector ships two dashboards in its <code>grafana/</code> folder; import each under Dashboards → New → Import,
+        and import them again after an update. <b>MeshCore Mesh</b> shows one repeater in detail plus the companions;
+        <b>MeshCore Node Map</b> shows node positions. In both, <b>Group</b> limits the lists to your groups (<i>All</i>
+        includes ungrouped nodes).</p>
     </div>
 
     <div class="card" id="help-poll">
@@ -644,11 +682,15 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       </dl>
     </div>
 
-    <div class="card" id="help-ota-releases">
-      <h2>Release checks</h2>
-      <p>For repeaters with LoRa OTA firmware. The collector reads the CI releases from your repository, finds the image each repeater
-        runs (using its admin login), and builds a small <i>delta</i> from that image to the newest release. Nothing is sent to
-        the nodes until you install.</p>
+    <div class="card" id="help-sec-ota">
+      <h2>OTA updates</h2>
+      <p>For repeaters with LoRa OTA firmware. The collector finds new builds in your firmware repository and sends them to
+        the nodes through a separate OTA radio, by hand or on a schedule.</p>
+
+      <h3 id="help-ota-releases">Release checks</h3>
+      <p>The collector reads the CI releases from your repository, finds the image each repeater runs (using its admin
+        login), and builds a small <i>delta</i> from that image to the newest release. Nothing is sent to the nodes until
+        you install.</p>
       <dl>
         <dt>Release list</dt><dd>The releases in your repository that carry a <code>manifest.json</code>, newest first:
           the version, when it was published, and which of your nodes run it. A release a schedule is pinned to is marked.
@@ -660,6 +702,8 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <dt>No delta support</dt><dd>The node's bootloader can't apply deltas (or its OTA storage wasn't checked yet).</dd>
         <dt>No release, Update check failed</dt><dd>Nothing to compare with, or a download or delta-build error; the message
           says which.</dd>
+        <dt>Allow installs from the web UI</dt><dd>Shows the <b>Install</b> buttons and allows automatic updates. With it
+          off, the collector only reports what is available.</dd>
         <dt>Repository URL</dt><dd>The firmware build repository's address as your browser shows it, e.g.
           <code>https://github.com/owner/name</code> or <code>http://git.example.com:3000/owner/name</code>. Each
           release must carry the build's <code>manifest.json</code>.</dd>
@@ -667,64 +711,46 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
           Enterprise) or Gitea / Forgejo.</dd>
         <dt>Token</dt><dd>Only needed for a private repository; read access to its releases is enough.</dd>
       </dl>
-    </div>
 
-    <div class="card" id="help-ota-install">
-      <h2>Installing updates</h2>
-      <p>An update is sent by a separate <b>OTA radio</b> (a Full Companion on the network, over WiFi or Ethernet), not the collector's own radio, because the
-        target node and the OTA radio both move to a temporary channel for the transfer. The node is off the normal mesh and
-        not polled while it runs.</p>
+      <h3 id="help-ota-radio">OTA radio</h3>
+      <p>Updates are sent by a separate <b>OTA radio</b> (a Full Companion on the network, over WiFi or Ethernet), not the
+        collector's own radio, so polling carries on. The node being updated isn't polled while its update runs.</p>
       <dl>
-        <dt>Allow installs from the web UI</dt><dd>Shows the <b>Install</b> buttons and allows automatic updates.</dd>
-        <dt>Control link, OTA radio address</dt><dd>How the updater controls the OTA radio: over the network (port 5000) or USB.
-          The update itself (5001) and the radio's CLI (5002) always go over the network, so its IP address is needed
-          either way. Opening a
-          USB port may reset an ESP32.</dd>
-        <dt>Temporary OTA channel</dt><dd><code>frequency,bw,sf,cr</code>, e.g. <code>909.5,500,5,5</code>. A higher
-          spreading factor (SF) is slower but reaches weaker links.</dd>
-        <dt>Window</dt><dd>How long (20–720 minutes) the nodes stay on that channel. It must cover the whole transfer; they
-          return on their own when it ends.</dd>
-        <dt>Relay</dt><dd>For a node the OTA radio barely reaches: a repeater that hears both well forwards the transfer. It
-          also moves to the OTA channel, needs the same admin password, and must have forwarding on. If it is off, the dialog
-          offers to turn it on for the update; it is set back afterwards.</dd>
-        <dt>OTA radio status</dt><dd>Every minute the collector checks that the OTA radio is reachable on the network,
-          without using its companion ports, so it never takes the radio's connection from the updater. It is also the
-          <b>OTA</b> pill in the header.</dd>
+        <dt>Status</dt><dd>Every minute the collector checks that the OTA radio is reachable on the network, without using
+          its companion ports, so it never takes the radio's connection from the updater. It is also the <b>OTA</b> pill in
+          the header.</dd>
+        <dt>Control link, OTA radio IP address</dt><dd>How the updater controls the OTA radio: over the network (port 5000)
+          or USB. The update itself (5001) and the radio's CLI (5002) always go over the network, so its IP address is
+          needed either way. Opening a USB port may reset an ESP32.</dd>
         <dt>Method</dt><dd><b>Temporary channel</b> (tempradio) moves the node itself to the OTA channel for the window:
           it is off the normal mesh until the update ends, and a failure can leave a long wait before it is back.
           <b>Second radio profile</b> (tempradio2) keeps the node on its normal channel and adds the OTA channel as a
           temporary second profile, so it keeps repeating mesh traffic and stays reachable if anything goes wrong. It
           needs firmware with tempradio2, and the OTA radio must hear the node directly on the OTA channel (any route
           it has learned through other repeaters is set aside for the run and put back afterwards); relayed updates use
-          the temporary channel. Its OTA channel has its own default (SF7, where the node can switch between both channels in time).
-          Set the default in the OTA radio card; the Install dialog and each schedule can choose otherwise.</dd>
-        <dt>Rehearsal, link check</dt><dd>A temporary-channel update first tests the link on the OTA channel for 3
+          the temporary channel. This sets the default; the Install dialog and each schedule can choose otherwise.</dd>
+        <dt>OTA channel</dt><dd><code>frequency,bw,sf,cr</code>, e.g. <code>909.5,500,5,5</code>. Each method has its own;
+          a higher spreading factor (SF) is slower but reaches weaker links. The second-profile default is SF7, where the
+          node can switch between both channels in time.</dd>
+        <dt>Window</dt><dd>How long (20–720 minutes) the OTA channel stays in use. It must cover the whole transfer; the
+          radios return to normal on their own when it ends.</dd>
+      </dl>
+
+      <h3 id="help-ota-install">Installing an update</h3>
+      <p><b>Install</b> on a node opens a dialog with the OTA radio's settings filled in; changes there apply to that run only.</p>
+      <dl>
+        <dt>Method</dt><dd>As under <a href="#help/help-ota-radio">OTA radio</a>.</dd>
+        <dt>Relay</dt><dd>For a node the OTA radio barely reaches: a repeater that hears both well forwards the transfer. It
+          also moves to the OTA channel, needs the same admin password, and must have forwarding on. If it is off, the dialog
+          offers to turn it on for the update; it is set back afterwards. Temporary channel only.</dd>
+        <dt>Rehearsal, Link check</dt><dd>A temporary-channel update first tests the link on the OTA channel for 3
           minutes. A second-profile update instead checks that the node sees the update offered on its second profile.
           If either fails, everything returns to normal and nothing is transferred.</dd>
         <dt>Install anyway</dt><dd>Shown when both builds predate the <code>-hz.U.L</code> version scheme, so the collector
           can't tell which is newer.</dd>
       </dl>
-    </div>
 
-    <div class="card" id="help-ota-progress">
-      <h2>The update card</h2>
-      <p>While an update runs, a card above the Nodes list shows it. One update runs at a time.</p>
-      <dl>
-        <dt>Milestones</dt><dd><b>Prepare</b> (checks and arming), <b>Rehearsal</b> (the 3-minute link test),
-          <b>Transfer</b> (blocks sent / total), <b>Install</b> (the node checks and applies the image) and <b>Verify</b>
-          (the node reboots and confirms the new image on the normal channel).</dd>
-        <dt>Waiting for queued radio commands</dt><dd>If a node didn't confirm the command that returns it to the normal
-          channel, a late copy of that command could still be sent and cut the next OTA window short. The updater then waits
-          about two hours before anything can use the OTA channel. Nothing needs doing.</dd>
-        <dt>Cancel</dt><dd>Returns the node and the OTA radio to their normal channel first. A partial transfer resumes
-          next time.</dd>
-        <dt>Updater output</dt><dd>Key steps, or everything with <i>Show all output</i>. The full log is kept in the run
-          folder and in <a href="#help/help-ota-history">Update history</a>.</dd>
-      </dl>
-    </div>
-
-    <div class="card" id="help-ota-auto">
-      <h2>Automatic updates</h2>
+      <h3 id="help-ota-auto">Automatic updates</h3>
       <p>Schedules let repeaters update on their own. When <b>Install updates automatically</b> is on, the collector starts a
         node's update when all of these hold: its schedule's window is open, nothing else is updating, the update is a real
         upgrade, the release is old enough, and the canary (if any) already runs it. It uses the OTA radio settings.</p>
@@ -739,41 +765,33 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
           updates first and the rest follow in the same window.</dd>
         <dt>Nodes</dt><dd>The repeaters on the schedule, each direct or via a relay. A node can be on one schedule only.</dd>
         <dt>Method</dt><dd>How the schedule's updates are sent: the OTA radio default, or a method of its own (see
-          <a href="#help/help-ota-install">Installing updates</a>). Relayed nodes always use the temporary channel.</dd>
+          <a href="#help/help-ota-radio">OTA radio</a>). Relayed nodes always use the temporary channel.</dd>
         <dt>Failures</dt><dd>Each node gets one try per window. A failed or cancelled automatic update is retried in the next
           window; after two in a row the node is <b>Paused</b> until you press <b>Resume</b> or install it by hand.</dd>
         <dt>Statuses</dt><dd><b>Waiting</b>: for the next window. <b>Release too new</b>: still within the release age.
           <b>Waiting for canary</b>. <b>Install by hand</b>: the collector can't confirm it is an upgrade.
           <b>Up to date</b> / <b>Nothing to do</b>. <b>Paused</b>.</dd>
       </dl>
-    </div>
 
-    <div class="card" id="help-ota-history">
-      <h2>Update history</h2>
+      <h3 id="help-ota-history">Update history</h3>
       <p>Every update the collector has run, manual and automatic, newest first: the build it went from and to, who started
-        it (and which schedule), the result and where it stopped, and how long it took. <b>Log</b> shows that run's full
-        output. A run cut short by a collector restart shows as <i>Interrupted</i>.</p>
-      <dl>
-        <dt id="help-ota-programs">Programs and folders</dt><dd>The updater, its Python and tools, and the run folder. They
-          can only be changed in the config file, so the web password alone can't change what the collector runs.</dd>
-      </dl>
+        it (and which schedule), the method, the result and where it stopped, and how long it took. <b>Log</b> shows that
+        run's full output. A run cut short by a collector restart shows as <i>Interrupted</i>.</p>
+
+      <h3 id="help-ota-programs">Programs and folders</h3>
+      <p>The updater, its Python and tools, and the run folder. They can only be changed in the config file, so the web
+        password alone can't change what the collector runs.</p>
     </div>
 
     <div class="card" id="help-logs">
-      <h2>Logs and account</h2>
-      <dl>
-        <dt>Logs</dt><dd>The collector's last 300 log lines, newest at the bottom, refreshed every 5 seconds.</dd>
-        <dt id="help-account">Account</dt><dd>Change the web password (at least 8 characters). If it is lost, run
-          <code>meshcore_influx.py --set-password</code> on the server.</dd>
-      </dl>
+      <h2>Logs</h2>
+      <p>The collector's last 300 log lines, newest at the bottom, refreshed every 5 seconds.</p>
     </div>
 
-    <div class="card" id="help-grafana">
-      <h2>Grafana</h2>
-      <p>The collector ships two dashboards in its <code>grafana/</code> folder; import each under Dashboards → New → Import,
-        and import them again after an update. <b>MeshCore Mesh</b> shows one repeater in detail plus the companions;
-        <b>MeshCore Node Map</b> shows node positions. In both, <b>Group</b> limits the lists to your groups (<i>All</i>
-        includes ungrouped nodes).</p>
+    <div class="card" id="help-account">
+      <h2>Account</h2>
+      <p>Change the web password (at least 8 characters). If it is lost, run <code>meshcore_influx.py --set-password</code>
+        on the server.</p>
     </div>
 
     <div class="card" id="help-trouble">
@@ -853,7 +871,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
 </dialog>
 
 <dialog id="instDlg">
-  <div class="head"><span id="instTitle">Install update</span><button class="qhelp" type="button" data-help="help-ota-install" aria-label="Help: Installing updates" title="Help">?</button><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
+  <div class="head"><span id="instTitle">Install update</span><button class="qhelp" type="button" data-help="help-ota-install" aria-label="Help: Installing an update" title="Help">?</button><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
   <div class="body">
     <form id="instForm">
       <dl class="kv" id="instInfo"></dl>
@@ -1079,7 +1097,8 @@ function renderHeader() {
   $("#hdrOta").dataset.target = busy ? "rolloutCard" : "installCard";
   const o = status.ota_radio || {};
   $("#otaRadioState").innerHTML = status.rollout?.enabled
-    ? `<span class="pill ${ocls}">${esc(otext.replace("OTA radio: ", ""))}</span>${o.ts ? ` <span class="muted">checked ${ago(o.ts, status.now)}</span>` : ""}` : "";
+    ? `<span class="pill ${ocls}">${esc(otext.replace("OTA radio: ", ""))}</span>${o.ts ? ` <span class="muted">checked ${ago(o.ts, status.now)}</span>` : ""}`
+    : '<span class="muted">Installs are off; turn them on under Release checks.</span>';
   headerPill($("#hdrInflux"), ...(status.dry_run ? ["warn", "InfluxDB: dry run (points are printed, not written)"]
     : !i.configured ? ["off", "InfluxDB: not set up"] : i.ok === false ? ["bad", `InfluxDB: error${i.error ? ` (${i.error})` : ""}`]
     : i.ok ? ["ok", "InfluxDB: writing"] : ["info", "InfluxDB: waiting for the first write"]));
@@ -1234,7 +1253,10 @@ function autoDescribe(r) {
 function autoLine(r) {
   const d = autoDescribe(r);
   if (!d || !status.auto_update?.enabled && !r.auto.paused) return "";
-  return `<div class="muted small" style="margin-top:3px">Auto (${esc(r.auto.schedule)}): ${esc(d[2])}</div>`;
+  // The node's update pill already says up to date / no package; keep only the next window then.
+  const a = r.auto, dup = a.state === "idle" && (a.reason === "up to date" || a.reason.startsWith("no update package ready"));
+  const why = dup ? (a.next_window ? `next window ${when(a.next_window)}` : "") : d[2];
+  return `<div class="muted small" style="margin-top:3px">Auto (${esc(a.schedule)})${why ? `: ${esc(why)}` : ""}</div>`;
 }
 function renderAuto() {
   const au = status.auto_update || {}, cfg = config.auto_update || {}, list = $("#autoList");
@@ -1847,7 +1869,8 @@ function fillForms() {
   uf.provider.value = up.provider || "gitea"; showProvider();
   setSecret(uf.token, up.token);
   const rl = config.rollout || {}, rf = $("#rollForm");
-  rf.enabled.checked = !!rl.enabled; ["ota_radio", "usb_port", "temp_radio", "temp_radio2", "temp_radio_minutes"].forEach(k => rf[k].value = rl[k] ?? "");
+  uf.installs.checked = !!rl.enabled;
+  ["ota_radio", "usb_port", "temp_radio", "temp_radio2", "temp_radio_minutes"].forEach(k => rf[k].value = rl[k] ?? "");
   rf.method.value = rl.method || "tempradio"; showMethod(rf);
   rf.connection.value = rl.connection || "tcp"; showUsbField();
   const op = config.ota_paths || {};
@@ -1903,7 +1926,8 @@ $("#updForm").addEventListener("submit", async e => {
   e.preventDefault(); const f = e.target;
   const body = {enabled: f.enabled.checked, provider: f.provider.value, repo: f.repo.value.trim(),
                 token: secretVal(f.token), interval_hours: num(f.interval_hours.value)};
-  try { await api("/api/config/updates", {method: "PUT", body}); await loadConfig(); setMsg($("#updMsg"), "Saved", true); refresh(); }
+  try { await api("/api/config/updates", {method: "PUT", body});
+        await api("/api/config/rollout", {method: "PUT", body: {enabled: f.installs.checked}}); await loadConfig(); setMsg($("#updMsg"), "Saved", true); refresh(); }
   catch (err) { setMsg($("#updMsg"), err.message, false); }
 });
 // github.com is always GitHub; another server can be Gitea/Forgejo or GitHub Enterprise.
@@ -1933,7 +1957,7 @@ $("#rollForm").connection.addEventListener("change", showUsbField);
 $("#rollForm").usbSelect.addEventListener("change", e => { if (e.target.value) $("#rollForm").usb_port.value = e.target.value; });
 $("#rollForm").addEventListener("submit", async e => {
   e.preventDefault(); const f = e.target;
-  const body = {enabled: f.enabled.checked, ota_radio: f.ota_radio.value, connection: f.connection.value,
+  const body = {ota_radio: f.ota_radio.value, connection: f.connection.value,
                 usb_port: f.usb_port.value, temp_radio: f.temp_radio.value, temp_radio_minutes: num(f.temp_radio_minutes.value),
                 method: f.method.value, temp_radio2: f.temp_radio2.value};
   try { await api("/api/config/rollout", {method: "PUT", body}); await loadConfig();
