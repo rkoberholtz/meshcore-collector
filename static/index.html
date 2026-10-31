@@ -91,7 +91,7 @@ dialog .body { padding: 16px 18px; overflow: auto; }
 .share .qr { background: #fff; border-radius: 10px; padding: 8px; border: 1px solid var(--line); align-self: start; }
 .share .qr img { width: 100%; display: block; }
 .uri { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; max-height: 5.6em; overflow: auto; }
-ol.steps { margin: 8px 0 0; padding-left: 20px; } ol.steps li { margin: 3px 0; }
+ol.howto { margin: 8px 0 0; padding-left: 20px; } ol.howto li { margin: 3px 0; }
 @media (max-width: 760px) { .share { grid-template-columns: 1fr; } .share .qr { max-width: 240px; } }
 .bar-track { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
 .bar-fill { height: 100%; background: var(--info); border-radius: 999px; transition: width .4s; }
@@ -211,7 +211,6 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <details id="roLogWrap" style="margin-top:10px"><summary class="small muted">Updater output</summary>
         <div class="logbar small muted">
           <label><input type="checkbox" id="roAll"> Show all output</label>
-          <span>Key steps by default; the full log is in the run folder.</span>
         </div>
         <div class="logs" id="rolloutLog"></div></details>
     </div>
@@ -236,7 +235,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <span class="muted small" id="localWhen"></span>
         <button class="btn sm" id="localRefresh">Refresh</button>
       </div>
-      <p class="muted small" style="margin-top:0">Read over the local connection, so it costs no mesh airtime. Counters are cumulative since the companion booted.</p>
+      <p class="muted small" style="margin-top:0">Counters are since the companion booted.</p>
       <div class="stats" id="localStats" style="margin-bottom:0"></div>
       <div class="muted small" id="localNote"></div>
     </div>
@@ -244,28 +243,26 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <h2>Let others add this companion</h2>
       <div class="share">
         <div>
-          <p class="small" style="margin-top:0">Other people's companions only share telemetry with contacts they know. Send an
-            advert so this radio (<b id="selfName">—</b>) appears in their contact list, or let them scan the QR code.</p>
+          <p class="small" style="margin-top:0">Send an advert or share the QR code so others can add this radio
+            (<b id="selfName">—</b>) as a contact.</p>
           <div class="row">
             <button class="btn" id="advZero">Send advert (zero-hop)</button>
             <button class="btn" id="advFlood">Send advert (flood)</button>
             <span class="msg" id="advMsg"></span>
           </div>
-          <p class="muted small">Zero-hop reaches only nodes in direct radio range. Flood is repeated across the whole mesh,
-            so it uses everyone's airtime; don't send it often.</p>
+          <p class="muted small">Zero-hop reaches direct range only; flood crosses the whole mesh, so use it sparingly.</p>
           <form id="advForm" class="row" style="margin-top:10px">
             <label class="f" style="width:170px">Automatic advert every (h) <input type="number" name="interval_hours" min="0" max="168" placeholder="0 = off"></label>
             <label class="cb" style="margin-top:20px"><input type="checkbox" name="flood"> flood</label>
             <button class="btn" type="submit" style="margin-top:20px">Save</button>
             <span class="msg" id="advCfgMsg" style="margin-top:20px"></span>
           </form>
-          <p class="muted small" style="margin:6px 0 0">0 turns it off; otherwise 3–168 hours (repeaters default to 47 h for flood adverts).</p>
+          <p class="muted small" style="margin:6px 0 0">3–168 h; 0 = off.</p>
           <div class="small" style="margin-top:14px"><b>Then ask the other owner to:</b>
-            <ol class="steps">
+            <ol class="howto">
               <li>Add this companion as a contact (from the advert, or by scanning the QR code).</li>
-              <li>Allow telemetry for it: either telemetry for all contacts, or telemetry permission on this contact.
-                Marking it as a <i>favourite</i> alone isn't enough; the firmware keeps telemetry permissions separate from the favourite flag.</li>
-              <li>Have this server's radio know <i>their</i> companion too (it appears under Heard contacts once it hears their advert).</li>
+              <li>Allow telemetry for it, for all contacts or for this one. Favouriting alone isn't enough.</li>
+              <li>Make sure this radio has heard their advert (it shows under Heard contacts).</li>
             </ol>
           </div>
         </div>
@@ -278,7 +275,6 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
     </div>
     <div class="card">
       <h2>Connection</h2>
-      <p class="muted small" style="margin-top:-6px">The companion radio attached to this server. It relays requests to the other nodes over the mesh.</p>
       <form id="connForm">
         <div class="grid">
           <label class="f">Type
@@ -303,7 +299,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       </form>
     </div>
     <div class="card">
-      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Heard contacts</h2><span class="spacer"></span><span class="muted small">from the companion's contact list</span></div>
+      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Heard contacts</h2></div>
       <table class="rtable">
         <thead><tr><th>Name</th><th>Type</th><th>Public key</th><th>Hops</th><th>Last advert</th><th></th></tr></thead>
         <tbody id="contactRows"></tbody>
@@ -328,7 +324,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
           <button class="btn" type="button" id="influxTestBtn">Test connection</button>
           <span class="msg" id="influxMsg"></span>
         </div>
-        <p class="muted small">Test writes one marker point (<code>meshcore_collector</code>) to check the token can write to the bucket.</p>
+        <p class="muted small">Test writes one <code>meshcore_collector</code> point.</p>
       </form>
     </div>
   </section>
@@ -337,14 +333,14 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
   <section data-panel="poll" class="hidden">
     <div class="card">
       <h2>Polling defaults</h2>
-      <p class="muted small" style="margin-top:-6px">Apply to every repeater unless overridden on the repeater itself.</p>
+      <p class="muted small" style="margin-top:-6px">Each node can override these.</p>
       <form id="pollForm">
         <div class="grid">
-          <label class="f">Poll interval (seconds) <input type="number" name="interval_seconds" min="60" placeholder="900"><span class="hint">15 min is a good default; each poll uses shared airtime.</span></label>
+          <label class="f">Poll interval (seconds) <input type="number" name="interval_seconds" min="60" placeholder="900"><span class="hint">Each poll uses airtime.</span></label>
           <label class="f">Retries per request <input type="number" name="retries" min="1" placeholder="3"></label>
           <label class="f">Timeout (seconds) <input type="number" name="timeout_seconds" min="0" step="any" placeholder="0"><span class="hint">0 = radio's suggestion (scales with hops)</span></label>
-          <label class="f">Local companion stats every (s) <input type="number" name="local_stats_interval_seconds" min="0" placeholder="60"><span class="hint">Stats of the attached companion; no airtime. 0 = off</span></label>
-          <label class="f">Node locations every (s) <input type="number" name="location_interval_seconds" min="0" placeholder="900"><span class="hint">Positions from heard adverts, for the map dashboard. No airtime. 0 = off</span></label>
+          <label class="f">Local companion stats every (s) <input type="number" name="local_stats_interval_seconds" min="0" placeholder="60"><span class="hint">No airtime. 0 = off</span></label>
+          <label class="f">Node locations every (s) <input type="number" name="location_interval_seconds" min="0" placeholder="900"><span class="hint">For the map dashboard. No airtime. 0 = off</span></label>
         </div>
         <fieldset><legend>Low-battery back-off</legend>
           <div class="grid">
@@ -367,8 +363,6 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
   <section data-panel="ota" class="hidden">
     <div class="card">
       <h2>Release checks</h2>
-      <p class="muted small" style="margin-top:-6px">Firmware releases from Gitea (CI builds). The collector builds a delta
-        for each node from its running image. No airtime.</p>
       <form id="updForm">
         <label class="cb"><input type="checkbox" name="enabled"> Check for new releases</label>
         <div class="grid" style="margin-top:12px">
@@ -382,22 +376,20 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
     </div>
     <div class="card">
       <h2>Installing</h2>
-      <p class="muted small" style="margin-top:-6px">Defaults for the Install button. The node and the OTA radio move to
-        the temporary channel for the window; each install can override both.</p>
       <form id="rollForm">
         <label class="cb"><input type="checkbox" name="enabled"> Allow installs from the web UI</label>
         <div class="grid" style="margin-top:12px">
           <label class="f">Control link <select name="connection"><option value="tcp">WiFi</option><option value="usb">USB</option></select>
-            <span class="hint">How the updater controls the OTA radio (a Full Companion, not the collector's own companion).</span></label>
+            <span class="hint">A Full Companion, not the collector's companion.</span></label>
           <label class="f">OTA radio WiFi address <input type="text" name="ota_radio" placeholder="10.3.0.152">
             <span class="hint" data-hint="tcp">Ports 5000 control, 5001 update, 5002 CLI.</span>
-            <span class="hint" data-hint="usb">Still needed with USB: the radio sends the update (5001) and serves its CLI (5002) over WiFi only.</span></label>
+            <span class="hint" data-hint="usb">Needed with USB too: updates (5001) and CLI (5002) go over WiFi.</span></label>
           <label class="f" data-usb>USB device
             <select name="usbSelect"></select>
             <input type="text" name="usb_port" placeholder="/dev/serial/by-id/…">
-            <span class="hint">Prefer a /dev/serial/by-id path. Opening the port may reset an ESP32 with auto-reset wiring.</span></label>
-          <label class="f">Temporary OTA channel <input type="text" name="temp_radio" placeholder="909.5,500,5,5" pattern="\d+(\.\d+)?,\d+(\.\d+)?,\d+,\d+"><span class="hint">frequency,bw,sf,cr. Higher SF is slower but reaches weaker links.</span></label>
-          <label class="f">Window (minutes) <input type="number" name="temp_radio_minutes" min="20" max="720" placeholder="155"><span class="hint">20–720. Must cover the whole transfer; the node is off the normal mesh meanwhile.</span></label>
+            <span class="hint">Prefer /dev/serial/by-id. Opening it may reset an ESP32.</span></label>
+          <label class="f">Temporary OTA channel <input type="text" name="temp_radio" placeholder="909.5,500,5,5" pattern="\d+(\.\d+)?,\d+(\.\d+)?,\d+,\d+"><span class="hint">frequency,bw,sf,cr</span></label>
+          <label class="f">Window (minutes) <input type="number" name="temp_radio_minutes" min="20" max="720" placeholder="155"><span class="hint">20–720; must cover the whole transfer.</span></label>
         </div>
         <div class="formfoot"><button class="btn primary" type="submit">Save</button><span class="msg" id="rollMsg"></span></div>
       </form>
@@ -405,10 +397,8 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
     <div class="card" id="autoCard">
       <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Automatic updates</h2><span class="spacer"></span>
         <button class="btn sm" type="button" id="autoAdd">Add schedule</button></div>
-      <p class="muted small" style="margin-top:0">Nodes on a schedule are updated on their own when a release is ready:
-        only inside the schedule's weekly window (<span id="autoTz">collector time</span>), one update at a time, with the
-        Installing defaults above. A run may finish after its window. A failed or cancelled automatic update is retried
-        in the next window; after two in a row the node is paused until you resume it.</p>
+      <p class="muted small" style="margin-top:0">Times are <span id="autoTz">collector time</span>. One node at a time,
+        with the Installing settings. Two failures in a row pause a node.</p>
       <label class="cb"><input type="checkbox" id="autoEnabled"> Install updates automatically</label>
       <span class="msg" id="autoMsg"></span>
       <div class="small err hidden" id="autoWarn">Needs “Allow installs from the web UI” under Installing.</div>
@@ -419,21 +409,18 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <select id="histNode" aria-label="Node"><option value="">All nodes</option></select>
         <select id="histHow" aria-label="Started by"><option value="">Manual and automatic</option>
           <option value="manual">Manual</option><option value="auto">Automatic</option></select></div>
-      <p class="muted small" style="margin-top:0">Every update the collector has run, newest first. The full output of each
-        is in the run folder; <b>Log</b> shows it here.</p>
       <div id="histList"></div>
     </div>
     <div class="card">
       <h2>Programs and folders</h2>
-      <p class="muted small" style="margin-top:-6px">Set in the config file only (<code>[rollout]</code> and <code>[updates]</code>),
-        so the web password alone can't change what the collector runs.</p>
+      <p class="muted small" style="margin-top:-6px">Set in the config file only.</p>
       <dl class="kv" id="otaPaths"></dl>
     </div>
   </section>
 
   <!-- Logs -->
   <section data-panel="logs" class="hidden">
-    <div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Recent log</h2><span class="spacer"></span><span class="muted small">newest at the bottom · refreshes every 5 s</span></div>
+    <div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Recent log</h2></div>
       <div class="logs" id="logBox"></div></div>
   </section>
 
@@ -464,14 +451,12 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <select name="pick"><option value="">— or type the details below —</option></select>
       </label>
       <p class="small hidden" id="compNote" style="background:var(--info-bg);color:var(--text);padding:10px 12px;border-radius:8px;margin:14px 0 0">
-        Companions only answer telemetry requests (battery, temperature, and any sensors), and only if their owner
-        allows it, either for everyone or for contacts they've marked. They must also have <b>this</b> companion in their contacts.
-        There is no login, so no password.</p>
+        Companions only answer telemetry requests, and only if the owner allows it and has this companion as a contact.</p>
       <div class="grid" style="margin-top:14px">
-        <label class="f">Name <input type="text" name="name" required><span class="hint">Must match the advert name unless a key prefix is set. Also the Grafana label, so renaming starts a new series.</span></label>
-        <label class="f" data-only="repeater">Password <input type="password" name="password" autocomplete="off"><span class="hint">Guest (or blank, if allowed) is enough; admin unlocks extra sensors</span></label>
+        <label class="f">Name <input type="text" name="name" required><span class="hint">Must match the advert name unless a key prefix is set. Renaming starts a new Grafana series.</span></label>
+        <label class="f" data-only="repeater">Password <input type="password" name="password" autocomplete="off"><span class="hint">Guest is enough; admin unlocks more sensors.</span></label>
         <label class="f">Public key prefix <input type="text" name="pubkey_prefix" placeholder="optional, e.g. a1b2c3d4"><span class="hint">Use if two nodes share a name</span></label>
-        <label class="f">Group <select name="group"></select><span class="hint">Your own grouping for the Nodes list; set them up with Groups.</span></label>
+        <label class="f">Group <select name="group"></select></label>
       </div>
       <div style="margin-top:14px">
         <label class="cb"><input type="checkbox" name="enabled" checked> Enabled</label>
@@ -514,18 +499,16 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <dl class="kv" id="instInfo"></dl>
       <div class="grid" style="margin-top:16px">
         <label class="f">Temporary OTA channel <input type="text" name="temp_radio" pattern="\d+(\.\d+)?,\d+(\.\d+)?,\d+,\d+" required>
-          <span class="hint">frequency,bw,sf,cr. A higher SF (7–10) is slower but reaches weaker links.</span></label>
+          <span class="hint">frequency,bw,sf,cr</span></label>
         <label class="f">Window (minutes) <input type="number" name="temp_radio_minutes" min="20" max="720" required>
-          <span class="hint">20–720. Longer for slow channels or weak links.</span></label>
+          <span class="hint">20–720</span></label>
         <label class="f">Relay <select name="relay"></select>
-          <span class="hint">A repeater that hears both well forwards the transfer; it also leaves the normal mesh for the window. Same admin password required.</span></label>
+          <span class="hint">Also leaves the normal mesh for the window. Needs the same admin password.</span></label>
       </div>
       <div class="small hidden" id="instFwd" style="margin-top:12px"></div>
       <label class="cb hidden" id="instFwdWrap" style="margin-top:8px"><input type="checkbox" name="relay_enable_forwarding">
         Turn forwarding on for this update; it is set back to off when the update ends</label>
-      <p class="small muted" style="margin:14px 0 0">The node, and the OTA radio, move to this channel for up to
-        the window above. A 3-minute rehearsal runs first; if the link doesn't hold, the updater
-        puts everything back and stops before transferring. The node isn't polled while this runs.</p>
+      <p class="small muted" style="margin:14px 0 0">A 3-minute rehearsal runs first. If the link doesn't hold, nothing is transferred.</p>
       <label class="cb hidden" id="instAllowWrap" style="margin-top:12px"><input type="checkbox" name="allow_non_upgrade">
         Install anyway: the version identifiers can't show this is newer (both builds predate the -hz.U.L scheme)</label>
       <div class="formfoot">
@@ -539,9 +522,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
 <dialog id="grpDlg">
   <div class="head"><span>Node groups</span><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
   <div class="body">
-    <p class="muted small" style="margin-top:0">Name groups however you like (e.g. My nodes, Neighbours). The Nodes list
-      shows them in this order, with ungrouped nodes last. Put a node in a group from its Edit dialog.
-      Deleting a group leaves its nodes ungrouped.</p>
+    <p class="muted small" style="margin-top:0">Shown in this order on the Nodes list. Put nodes in a group from their Edit dialog.</p>
     <div class="glist" id="grpList"></div>
     <form id="grpAdd" class="grow" style="display:flex;gap:6px;margin-top:12px">
       <input type="text" name="name" maxlength="40" placeholder="New group name" style="flex:1;min-width:0" aria-label="New group name">
@@ -564,18 +545,17 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <label class="f">Name <input type="text" name="name" required maxlength="60" placeholder="Weekday nights"></label>
         <label class="f">May start from <input type="time" name="start" required></label>
         <label class="f">Until <input type="time" name="end" required>
-          <span class="hint">Earlier than the start time = the next morning. No new update starts after this.</span></label>
+          <span class="hint">Earlier than the start = next day.</span></label>
         <label class="f">Release age (hours) <input type="number" name="soak_hours" min="0" max="1440" required>
-          <span class="hint">A release is installed only once it is this old, so a bad build can be pulled first.</span></label>
+          <span class="hint">Wait this long after a release is published.</span></label>
         <label class="f">Release <select name="release"></select>
-          <span class="hint">Pin one release to roll out, or follow the newest. Nodes already on a newer build are left alone.</span></label>
+          <span class="hint">Nodes on a newer build are never downgraded.</span></label>
         <label class="f">Canary <select name="canary"></select>
-          <span class="hint">Other nodes wait until this node runs the release. It can be on this schedule too; it goes first.</span></label>
+          <span class="hint">Other nodes wait until this one runs the release.</span></label>
       </div>
       <div style="margin-top:14px"><div class="small" style="font-weight:550;margin-bottom:6px">Days</div><div class="days" id="schedDays"></div></div>
       <div style="margin-top:14px"><div class="small" style="font-weight:550">Nodes</div>
-        <div class="muted small">Tick the repeaters to update on this schedule, and how each is reached. A relay with
-          forwarding off is turned on for the update and set back afterwards.</div>
+        <div class="muted small">A relay with forwarding off has it turned on for the update.</div>
         <div class="snodes" id="schedNodes"></div></div>
       <div class="formfoot">
         <button class="btn primary" type="submit">Save</button>
@@ -747,7 +727,7 @@ function renderRepeaters() {
       <span class="chev" aria-hidden="true">▾</span><b>${esc(g || "Ungrouped")}</b>
       <span class="muted small">${members.length} node${members.length === 1 ? "" : "s"}${members.length ? ` · ${ok} healthy` : ""}</span></button></td></tr>`;
     const body = shut ? "" : members.length ? members.map(row).join("")
-      : `<tr><td colspan="7" class="muted small" style="padding:10px 12px">No nodes yet. Use a node's Edit to put it in this group.</td></tr>`;
+      : `<tr><td colspan="7" class="muted small" style="padding:10px 12px">No nodes in this group.</td></tr>`;
     return head + body;
   }).join("");
   $("#repRows").innerHTML = rows || `<tr><td colspan="7" class="empty">No nodes yet. Add one, or pick one from the Companion radio tab.</td></tr>`;
@@ -840,8 +820,8 @@ function renderAuto() {
   }).join("");
   const assigned = new Set(scheds.flatMap(s => (s.nodes || []).map(n => n.name)));
   const loose = status.nodes.filter(n => n.type === "repeater" && !assigned.has(n.name)).map(n => n.name);
-  const tail = scheds.length ? (loose.length ? `<div class="muted small" style="margin-top:10px">Not on a schedule (updated by hand only): ${esc(loose.join(", "))}</div>` : "")
-                             : '<div class="muted small" style="margin-top:10px">No schedules yet. Add one to choose when and which nodes update on their own.</div>';
+  const tail = scheds.length ? (loose.length ? `<div class="muted small" style="margin-top:10px">Not on a schedule: ${esc(loose.join(", "))}</div>` : "")
+                             : '<div class="muted small" style="margin-top:10px">No schedules yet.</div>';
   if (list.dataset.src !== html + tail) { list.innerHTML = html + tail; list.dataset.src = html + tail; }
 }
 async function saveAuto(schedules, enabled = !!config.auto_update?.enabled) {
@@ -917,7 +897,7 @@ schedForm.addEventListener("submit", async e => {
 });
 $("#schedDelete").onclick = async () => {
   const scheds = [...(config.auto_update?.schedules || [])], name = scheds[schedEditing]?.name;
-  if (!confirm(`Delete the schedule ${name}? Its nodes go back to manual updates only.`)) return;
+  if (!confirm(`Delete schedule ${name}? Its nodes go back to manual updates.`)) return;
   scheds.splice(schedEditing, 1);
   try { await saveAuto(scheds); schedDlg.close(); }
   catch (err) { $("#schedMsg").textContent = err.message; }
@@ -1016,7 +996,7 @@ function renderRollout() {
     ["To", `${esc(ro.to_version || "?")} <span class="muted">(${esc(ro.to_tag || "")}) ${esc(ro.to_hash || "")}</span>${kb}`],
     ["OTA channel", esc(ro.temp_radio || "")],
     ...(ro.ota_link ? [["OTA radio", esc(ro.ota_link)]] : []),
-    ...(ro.relay ? [["Relay", `${esc(ro.relay)} <span class="muted">(also on the OTA channel)</span>` +
+    ...(ro.relay ? [["Relay", esc(ro.relay) +
         (ro.forwarding_restore?.[ro.relay]
           ? `<div class="${ro.forwarding_restore[ro.relay].error ? "err" : "muted"} small">Forwarding ${busy
               ? "turned on for this update; set back to off when it ends"
@@ -1213,24 +1193,24 @@ function roWaitLine(ro) {
     const unreached = (ro.no_reply || []).length ? joinNames(ro.no_reply) : "";
     const step = RO_STEPS[roStepIndex(cancelling ? ro.stopped_in : ro.phase) ?? -1]?.[0];
     phase = `${cancelling ? "Cancelling; " : ""}${step ? step + " paused" : "Paused"} until ${clock(ro.waiting_until)}`;
-    const next = cancelling ? "The updater exits (your cancel takes effect then)."
-      : ro.rehearsal_passed ? "The updater checks the nodes on the normal channel again and carries on if they answer."
-      : `The updater checks the nodes on the normal channel again. The rehearsal didn't pass${
-          unreached ? ` (no reply from ${unreached} on the OTA channel)` : ""}, so expect this run to end as failed.`;
+    const next = cancelling ? "The updater exits."
+      : ro.rehearsal_passed ? "Checks the nodes on the normal channel and carries on."
+      : `Checks the nodes on the normal channel; the rehearsal failed${
+          unreached ? ` (no reply from ${unreached})` : ""}, so this run will end as failed.`;
     // Skeleton once, then text and width in place (rebuilding it restarted the bar's transition).
     if (!box.firstElementChild)
       box.innerHTML = `<div class="row"><b>Waiting for queued radio commands to clear</b><span class="spacer"></span>
         <b class="left"></b></div><div class="bar-track"><div class="bar-fill warn"></div></div>
-        <div class="small muted times"></div><dl class="small"></dl>`;
+        <div class="small muted times"></div><dl class="small"></dl>
+        <div class="small muted" style="margin-top:6px">Cancel takes effect when the wait ends.</div>`;
     box.querySelector(".left").textContent = `${hm(ro.waiting_until - now)} left`;
     box.querySelector(".bar-fill").style.width = `${(100 * Math.min(1, (now - since) / total)).toFixed(1)}%`;
     box.querySelector(".times").textContent =
       `${clock(since)} → ${clock(ro.waiting_until)} · ${hm(total)} in all · ${hm(now - since)} so far`;
     const dl = `
-        <dt>Waiting on</dt><dd>${esc(who)} didn't confirm the command that returns ${ro.waiting_on?.length > 1 ? "them" : "it"} to the normal channel (<code>normalradio</code>). Most likely ${ro.waiting_on?.length > 1 ? "they had" : "it had"} already returned on ${ro.waiting_on?.length > 1 ? "their" : "its"} own and couldn't hear it.</dd>
-        <dt>Why so long</dt><dd>A copy of that command may still be queued on a node, and it can be sent late. Until it can't be any more, a new OTA window could be cut short by it, so nothing else may use the OTA channel.</dd>
-        <dt>Then</dt><dd>${esc(next)}</dd>
-        <dt>Cancel</dt><dd>${cancelling ? "Requested; it takes effect when the wait ends." : "Takes effect only when the wait ends."} Nothing needs doing.</dd>`;
+        <dt>Waiting on</dt><dd>${esc(who)} didn't confirm <code>normalradio</code>; ${ro.waiting_on?.length > 1 ? "they" : "it"} probably already returned to the normal channel.</dd>
+        <dt>Why</dt><dd>A late copy of that command could cut the next OTA window short.</dd>
+        <dt>Then</dt><dd>${esc(next)}</dd>`;
     const dlEl = box.querySelector("dl");
     if (dlEl.dataset.src !== dl) { dlEl.innerHTML = dl; dlEl.dataset.src = dl; }
   } else if (cancelling && quiet > 120) {
@@ -1247,7 +1227,7 @@ function renderRolloutQuick() {
   renderSteps(ro);
 }
 $("#roCancel").onclick = async () => {
-  if (!confirm("Cancel the update? The updater returns the node and the OTA radio to their normal channel first; a partial download stays resumable.")) return;
+  if (!confirm("Cancel the update? The node is returned to its normal channel first.")) return;
   try { await api("/api/rollout/cancel", {method: "POST", body: {}}); } catch (err) { alert(err.message); }
   refresh();
 };
@@ -1642,7 +1622,7 @@ function renderLocal() {
   const notes = [];
   if (!c.connected) notes.push("Companion not connected.");
   if (L.error) notes.push(`Error: ${esc(L.error)}`);
-  if (L.unsupported?.length) notes.push(`Not supported by this companion's firmware: ${esc(L.unsupported.join(", "))} (update the firmware to get these).`);
+  if (L.unsupported?.length) notes.push(`Not supported by this companion's firmware: ${esc(L.unsupported.join(", "))}.`);
   $("#localNote").innerHTML = notes.length ? `<div style="margin-top:10px">${notes.join(" ")}</div>` : "";
 }
 let shownUri = null;
