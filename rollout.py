@@ -110,6 +110,11 @@ def is_upgrade(running: str, release: str) -> Optional[bool]:
     return b > a
 
 
+def run_slug(node: str) -> str:
+    """A node name as it appears in run file names."""
+    return re.sub(r"[^A-Za-z0-9]+", "-", node).strip("-")
+
+
 @dataclass
 class RolloutCfg:
     enabled: bool = False
@@ -216,7 +221,7 @@ class Rollout:
         mota = os.path.abspath(update["mota"])
         target_hash = mota.rsplit("_to_", 1)[-1].removesuffix(".mota")
         stamp = time.strftime("%Y%m%d-%H%M%S")
-        work = os.path.join(self.cfg.work_dir, f"{stamp}-{re.sub(r'[^A-Za-z0-9]+', '-', node).strip('-')}")
+        work = os.path.join(self.cfg.work_dir, f"{stamp}-{run_slug(node)}")
         host = self.cfg.ota_radio
         # Over USB only the Binary control link moves; the firmware seeds (5001) and serves
         # its terminal (5002) on WiFi only. --source-shares-controller covers both layouts.
@@ -254,6 +259,51 @@ class Rollout:
         log.warning("rollout: %s %s -> %s (%s) on %s", node, update.get("base_hash"), target_hash,
                     update.get("latest_tag"), temp_radio)
         self._task = asyncio.create_task(self._run(args, password, work))
+
+    # ---- history: one <stamp>-<node>.json (final state) and .log per run in work_dir ----
+    RUN_ID = re.compile(r"^\d{8}-\d{6}-[A-Za-z0-9-]+$")
+    HISTORY_KEYS = ("node", "status", "started", "finished", "error", "stopped_in", "from_version",
+                    "to_version", "to_tag", "from_hash", "to_hash", "delta_bytes", "relay", "auto",
+                    "temp_radio", "rehearsal_passed", "names")
+
+    def history(self, nodes: tuple = (), limit: int = 500) -> list[dict]:
+        """Every run, newest first, manual and automatic. A run without its .json was cut
+        short by a collector restart (the summary is written when the runner exits)."""
+        try:
+            names = os.listdir(self.cfg.work_dir)
+        except OSError:
+            return []
+        runs = {}
+        for name in names:
+            base, ext = os.path.splitext(name)
+            if ext in (".json", ".log") and self.RUN_ID.match(base):
+                runs.setdefault(base, set()).add(ext)
+        current = os.path.basename(self.state.get("work_dir") or "")
+        out = []
+        for run_id in sorted(runs, reverse=True)[:limit]:
+            if run_id == current and self.running:
+                entry = dict(self.state)
+            elif ".json" in runs[run_id]:
+                try:
+                    with open(os.path.join(self.cfg.work_dir, run_id + ".json")) as f:
+                        entry = json.load(f)
+                except (OSError, ValueError):
+                    entry = {"status": "unknown", "error": "summary unreadable"}
+            else:
+                slug = run_id[16:]
+                node = next((n for n in nodes if run_slug(n) == slug), slug.replace("-", " "))
+                entry = {"node": node, "status": "interrupted",
+                         "error": "the collector restarted during this run; see its log",
+                         "started": time.mktime(time.strptime(run_id[:15], "%Y%m%d-%H%M%S"))}
+            out.append({"id": run_id, "has_log": ".log" in runs[run_id],
+                        **{k: entry.get(k) for k in self.HISTORY_KEYS}})
+        return out
+
+    def run_log(self, run_id: str) -> str:
+        if not self.RUN_ID.match(run_id):
+            raise ValueError("bad run id")
+        with open(os.path.join(self.cfg.work_dir, run_id + ".log"), errors="replace") as f:
+            return f.read()
 
     def cancel(self) -> None:
         """SIGINT, like Ctrl-C: the runner returns every radio to normal before it exits."""

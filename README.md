@@ -330,6 +330,16 @@ manual install succeeds). A relay with forwarding off is turned on for the updat
 back afterwards, as with the Install dialog. Each node's line in the Nodes tab says what
 its schedule is waiting for. The schedules are stored in `[auto_update]` in the config.
 
+### Update history
+
+The OTA updates tab lists every update the collector has run, manual and automatic,
+newest first: when, which node, from and to which build, how it was started (manually,
+or automatically and by which schedule, direct or via a relay), the result with where
+it stopped and why, and how long it took. **Log** shows that run's full output. The
+history is read from the run folder (`<work_dir>/<time>-<node>.json` and `.log`), so it
+covers runs from before this view existed; a run cut short by a collector restart has
+no summary and is listed as interrupted.
+
 ## Low-battery back-off (solar nodes)
 
 Every poll costs the repeater some power: it has to receive and transmit the

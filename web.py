@@ -412,6 +412,17 @@ class Api:
         return web.json_response({"state": r.state,
                                   "lines": [{"seq": n, "ts": ts, "text": t} for n, ts, t in r.lines_since(since)]})
 
+    async def rollout_history(self, request: web.Request) -> web.Response:
+        nodes = tuple(r.name for r in self.col.cfg.nodes)
+        return web.json_response({"runs": await asyncio.to_thread(self.col.rollout.history, nodes)})
+
+    async def rollout_run_log(self, request: web.Request) -> web.Response:
+        try:
+            text = await asyncio.to_thread(self.col.rollout.run_log, request.match_info["id"])
+        except (ValueError, OSError):
+            raise web.HTTPNotFound(text="no log for that run") from None
+        return web.Response(text=text, content_type="text/plain")
+
     async def rollout_cancel(self, request: web.Request) -> web.Response:
         await self._json(request)
         try:
@@ -524,6 +535,8 @@ def build_app(col: "mi.Collector", logbuf: "mi.LogBuffer") -> web.Application:
     app.router.add_get("/api/rollout", api.rollout_status)
     app.router.add_get("/api/nodes/{name}/forwarding", api.forwarding)
     app.router.add_post("/api/rollout/cancel", api.rollout_cancel)
+    app.router.add_get("/api/rollout/history", api.rollout_history)
+    app.router.add_get("/api/rollout/history/{id}/log", api.rollout_run_log)
     app.router.add_put("/api/auto-update", api.put_auto_update)
     app.router.add_post("/api/nodes/{name}/auto-resume", api.auto_resume)
     return app

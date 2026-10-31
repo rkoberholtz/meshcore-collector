@@ -128,6 +128,8 @@ ol.steps { margin: 8px 0 0; padding-left: 20px; } ol.steps li { margin: 3px 0; }
 #rolloutLog .detail, #rolloutLog .full, #rolloutLog.all .short { display: none; }
 #rolloutLog.all .detail { display: block; } #rolloutLog.all .full { display: inline; }
 .logbar { display: flex; gap: 12px; align-items: center; margin-top: 8px; }
+#histCard .row select { width: auto; max-width: 100%; }
+#histList td.nw .c { white-space: nowrap; }
 .sched { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin-top: 12px; }
 .sched h3 { font-size: 14px; margin: 0; }
 .sched table { margin-top: 8px; }
@@ -401,6 +403,15 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <div class="small err hidden" id="autoWarn">Needs “Allow installs from the web UI” under Installing.</div>
       <div id="autoList"></div>
     </div>
+    <div class="card" id="histCard">
+      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Update history</h2><span class="spacer"></span>
+        <select id="histNode" aria-label="Node"><option value="">All nodes</option></select>
+        <select id="histHow" aria-label="Started by"><option value="">Manual and automatic</option>
+          <option value="manual">Manual</option><option value="auto">Automatic</option></select></div>
+      <p class="muted small" style="margin-top:0">Every update the collector has run, newest first. The full output of each
+        is in the run folder; <b>Log</b> shows it here.</p>
+      <div id="histList"></div>
+    </div>
     <div class="card">
       <h2>Programs and folders</h2>
       <p class="muted small" style="margin-top:-6px">Set in the config file only (<code>[rollout]</code> and <code>[updates]</code>),
@@ -513,6 +524,11 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
   </div>
 </dialog>
 
+<dialog id="runLogDlg">
+  <div class="head"><span id="runLogTitle">Update log</span><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
+  <div class="body"><pre class="logs" id="runLogText" style="margin:0"></pre></div>
+</dialog>
+
 <dialog id="schedDlg">
   <div class="head"><span id="schedTitle">Schedule</span><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
   <div class="body">
@@ -611,6 +627,7 @@ async function refresh() {
     const t = activeTab();
     if (t === "companion") await loadContacts();
     if (t === "logs") await loadLogs();
+    if (t === "ota") await loadHistory();
   } catch (err) { console.warn(err); }
 }
 
@@ -850,6 +867,68 @@ $("#schedDelete").onclick = async () => {
   try { await saveAuto(scheds); schedDlg.close(); }
   catch (err) { $("#schedMsg").textContent = err.message; }
 };
+
+// ------------------------------------------------------------- update history
+const HIST_PILLS = {succeeded: ["ok", "Installed"], failed: ["bad", "Failed"], cancelled: ["warn", "Cancelled"],
+                    interrupted: ["warn", "Interrupted"], starting: ["info", "Running"], running: ["info", "Running"],
+                    cancelling: ["info", "Cancelling"]};
+let histRuns = [], histKey = null, histShown = 50;
+// "hazelwood_repeater v1.18.0.2-hz.137.1 (core v1.18.0)" -> "hz.137.1" (all builds share v1.18.0.2)
+const shortVer = v => { const m = String(v || "").match(/v\d+(?:\.\d+)+(?:-(\S+))?/); return m ? m[1] || m[0] : v || "?"; };
+const keyNames = (text, names) => String(text || "").replace(/\b[0-9a-fA-F]{64}\b/g, k => (names || {})[k.toLowerCase()] || k.slice(0, 8) + "…");
+async function loadHistory(force = false) {
+  const ro = status?.rollout || {}, key = `${ro.started}|${ro.status}`;
+  if (!force && key === histKey) return;
+  histKey = key;
+  try { histRuns = (await api("/api/rollout/history")).runs; } catch (err) { console.warn(err); return; }
+  const sel = $("#histNode"), cur = sel.value;
+  const nodes = [...new Set(histRuns.map(r => r.node).filter(Boolean))].sort();
+  sel.innerHTML = `<option value="">All nodes</option>` + nodes.map(n => `<option ${n === cur ? "selected" : ""}>${esc(n)}</option>`).join("");
+  renderHistory();
+}
+function renderHistory() {
+  const node = $("#histNode").value, how = $("#histHow").value;
+  const runs = histRuns.filter(r => (!node || r.node === node) && (!how || (how === "auto") === !!r.auto));
+  const fmt = ts => ts ? new Date(ts * 1000).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) : "?";
+  const rows = runs.slice(0, histShown).map(r => {
+    const [cls, label] = HIST_PILLS[r.status] || ["off", r.status || "?"];
+    const took = r.started && r.finished ? hm(r.finished - r.started) : RO_BUSY.includes(r.status) ? "running" : "—";
+    const err = r.error && r.status !== "succeeded" ? `<div class="err">${esc(keyNames(r.error, r.names))}</div>` : "";
+    const where = r.stopped_in && ["failed", "cancelled"].includes(r.status) ? `<div class="muted small">stopped in: ${esc(r.stopped_in)}</div>` : "";
+    return `<tr>
+      <td data-l="Started" class="num nw"><div class="c">${fmt(r.started)}</div></td>
+      <td data-l="Node"><div class="c"><b>${esc(r.node || "?")}</b></div></td>
+      <td data-l="Update" class="nw"><div class="c" title="${esc(r.from_version || "")} → ${esc(r.to_version || "")}">${r.to_version ? `${esc(shortVer(r.from_version))} → ${esc(shortVer(r.to_version))}` : "—"}
+        ${r.to_tag ? `<div class="muted small">${esc(r.to_tag)}</div>` : ""}</div></td>
+      <td data-l="Started by"><div class="c">${r.auto ? `Automatic<div class="muted small">${esc(r.auto)}</div>` : "Manual"}
+        ${r.relay ? `<div class="muted small">via ${esc(r.relay)}</div>` : ""}</div></td>
+      <td data-l="Result"><div class="c"><span class="pill ${cls}">${label}</span>${where}${err}</div></td>
+      <td data-l="Took" class="num nw"><div class="c">${took}</div></td>
+      <td class="act"><div class="actions">${r.has_log ? `<button class="btn sm" data-log="${esc(r.id)}">Log</button>` : ""}</div></td>
+    </tr>`;
+  }).join("");
+  const more = runs.length > histShown ? `<div style="margin-top:10px"><button class="btn sm" id="histMore">Show ${Math.min(50, runs.length - histShown)} more</button></div>` : "";
+  $("#histList").innerHTML = rows
+    ? `<table class="rtable"><thead><tr><th>Started</th><th>Node</th><th>Update</th><th>Started by</th><th>Result</th><th>Took</th><th></th></tr></thead><tbody>${rows}</tbody></table>${more}`
+    : `<div class="empty">${histRuns.length ? "No updates match." : "No updates have run yet."}</div>`;
+}
+$("#histNode").addEventListener("change", () => { histShown = 50; renderHistory(); });
+$("#histHow").addEventListener("change", () => { histShown = 50; renderHistory(); });
+const runLogDlg = $("#runLogDlg");
+runLogDlg.addEventListener("click", e => { if (e.target.closest("[data-close]")) runLogDlg.close(); });
+$("#histList").addEventListener("click", async e => {
+  if (e.target.closest("#histMore")) { histShown += 50; renderHistory(); return; }
+  const b = e.target.closest("button[data-log]"); if (!b) return;
+  const run = histRuns.find(r => r.id === b.dataset.log) || {};
+  $("#runLogTitle").textContent = `${run.node || "Update"}, ${run.started ? new Date(run.started * 1000).toLocaleString() : ""}`;
+  $("#runLogText").textContent = "Loading…";
+  runLogDlg.showModal();
+  try {
+    const r = await fetch(`/api/rollout/history/${encodeURIComponent(b.dataset.log)}/log`);
+    if (!r.ok) throw new Error(await r.text() || r.statusText);
+    $("#runLogText").textContent = keyNames(await r.text(), run.names);
+  } catch (err) { $("#runLogText").textContent = err.message; }
+});
 
 // ------------------------------------------------------------- firmware rollout
 const RO_BUSY = ["starting", "running", "cancelling"];
