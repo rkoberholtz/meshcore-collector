@@ -92,7 +92,7 @@ done
 # ---------------------------------------------------------------- code + venv
 say "Installing code to $APP_DIR"
 install -d -m 755 "$APP_DIR" "$APP_DIR/static"
-install -m 644 "$SRC_DIR/meshcore_influx.py" "$SRC_DIR/web.py" "$SRC_DIR/updates.py" "$SRC_DIR/rollout.py" "$SRC_DIR/autoupdate.py" "$SRC_DIR/tempradio2_ota.py" "$SRC_DIR/requirements.txt" \
+install -m 644 "$SRC_DIR/meshcore_influx.py" "$SRC_DIR/web.py" "$SRC_DIR/updates.py" "$SRC_DIR/rollout.py" "$SRC_DIR/autoupdate.py" "$SRC_DIR/tempradio2_ota.py" "$SRC_DIR/radios.py" "$SRC_DIR/requirements.txt" \
                "$SRC_DIR/config.example.toml" "$SRC_DIR/README.md" "$APP_DIR/"
 install -m 644 "$SRC_DIR"/static/* "$APP_DIR/static/"
 if [[ -d $SRC_DIR/grafana ]]; then
@@ -121,10 +121,12 @@ if [[ ! -f $CONF ]]; then
 # Managed by the web UI (http://<this host>:$WEB_PORT/). Hand edits are picked up
 # automatically, but comments are not preserved when the UI saves.
 
-[connection]
+[[radios]]
+name = "This server's radio"
 type = "serial"
 port = "$SERIAL"
 baudrate = 115200
+roles = ["poll"]
 
 [influxdb]
 url = ""
@@ -229,7 +231,7 @@ say "Running. Web UI: http://${HOST:-<this host>}:${PORT:-8080}/"
 if [[ $NEW_CONFIG -eq 1 ]]; then
     cat <<EOF
     Next, in the web UI:
-      1. Companion radio: check the serial port (or switch to TCP/BLE)
+      1. Radios: check the radio's serial port (or switch to TCP/BLE)
       2. InfluxDB: enter URL / org / bucket / token, then "Test connection"
       3. Repeaters: "Add repeater" and pick from the repeaters the companion has heard
 EOF

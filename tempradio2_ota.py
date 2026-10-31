@@ -30,12 +30,14 @@ import os
 import re
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import time
 
 from meshcore import EventType, MeshCore
+
+import radios
+from radios import split_host
 
 PREAMBLE = 256            # symbols: the node catches OTA packets while it also listens on its normal channel
 LINK_CHECK_SECONDS = 120
@@ -57,32 +59,12 @@ def say(text: str) -> None:
     print(text, flush=True)
 
 
-def split_host(value: str, port: int) -> tuple[str, int]:
-    host, _, p = value.rpartition(":") if ":" in value else (value, "", "")
-    return (host, int(p)) if p else (value, port)
-
-
 def console(addr: str, command: str, timeout: float = 30) -> str:
-    """One command on the OTA radio's terminal (TCP 5002): wait for the prompt, send,
-    read up to the next prompt."""
-    host, port = split_host(addr, 5002)
-    with socket.create_connection((host, port), timeout=timeout) as c:
-        buf = b""
-        while b"\r\n> " not in buf:
-            chunk = c.recv(512)
-            if not chunk:
-                raise Fail(f"OTA radio terminal closed before its prompt ({buf.decode(errors='replace').strip()!r})")
-            buf += chunk
-        c.sendall(command.encode() + b"\r\n")
-        out = b""
-        while b"\r\n> " not in out:
-            chunk = c.recv(512)
-            if not chunk:
-                break
-            out += chunk
-    text = out.decode("utf-8", "replace")
-    m = re.search(r"(?:^|\r?\n)[ \t]*(?:->[ \t]*)?(.*?)\r?\n>[ \t]*$", text, re.S)
-    return (m.group(1) if m else text).strip()
+    """One command on the OTA radio's terminal (TCP 5002); see radios.console."""
+    try:
+        return radios.console(addr, command, timeout)
+    except ConnectionError as e:
+        raise Fail(f"OTA radio terminal: {e}") from None
 
 
 def inspect(motatool: str, mota: str) -> dict:

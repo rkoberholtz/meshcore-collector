@@ -46,6 +46,7 @@ from influxdb_client import Point, WritePrecision
 from influxdb_client.client.influxdb_client_async import InfluxDBClientAsync
 
 import autoupdate as au
+import radios as rd
 import rollout as ro
 import updates as upd
 
@@ -185,7 +186,7 @@ def build_node(raw: dict, poll: dict, kind: str = "repeater") -> NodeCfg:
 
 @dataclass
 class Config:
-    connection: dict
+    connection: dict               # the polling radio's (radios.py)
     influx: dict
     web: dict
     retries: int = 3
@@ -200,6 +201,7 @@ class Config:
     rollout: ro.RolloutCfg = field(default_factory=ro.RolloutCfg)
     auto_update: au.AutoUpdateCfg = field(default_factory=au.AutoUpdateCfg)
     groups: list[str] = field(default_factory=list)   # Nodes list group order (may include empty groups)
+    radios: rd.Radios = field(default_factory=rd.Radios)
 
     @property
     def companion_configured(self) -> bool:
@@ -214,10 +216,8 @@ class Config:
     def from_raw(cls, raw: dict) -> "Config":
         """Build and validate. Raises ValueError with a user-readable message."""
         poll = raw.get("poll", {})
-        conn = dict(raw.get("connection", {}))
-        conn.setdefault("type", "serial")
-        if conn["type"] not in ("serial", "tcp", "ble"):
-            raise ValueError(f"connection type must be serial, tcp or ble (got {conn['type']!r})")
+        radios = rd.Radios.parse(raw)
+        conn = dict(radios.poller.conn) if radios.poller else {"type": "serial"}
         nodes = [build_node(r, poll, kind) for kind in NODE_SECTIONS for r in raw.get(kind, [])]
         names = [n.name.lower() for n in nodes]
         if len(names) != len(set(names)):
@@ -235,10 +235,8 @@ class Config:
             raise ValueError("advert interval_hours: must be 0 (off) or 3-168")
         state_file = poll.get("state_file", "state.json")
         updates = upd.UpdatesCfg.from_raw(raw.get("updates", {}), os.path.dirname(state_file) or ".")
-        rollout = ro.RolloutCfg.from_raw(raw.get("rollout", {}), updates.motatool)
-        if (rollout.connection == "usb" and conn.get("type", "serial") == "serial"
-                and os.path.realpath(rollout.usb_port) == os.path.realpath(str(conn.get("port", "")))):
-            raise ValueError("[rollout]: usb_port is the collector's own companion port")
+        rollout_raw = {k: v for k, v in raw.get("rollout", {}).items() if k not in rd.LEGACY_ROLLOUT_KEYS}
+        rollout = ro.RolloutCfg.from_raw({**rollout_raw, **radios.rollout_fields()}, updates.motatool)
         groups = []
         for g in raw.get("groups", {}).get("names", []):
             g = str(g).strip()
@@ -267,6 +265,7 @@ class Config:
             rollout=rollout,
             auto_update=auto_update,
             groups=groups,
+            radios=radios,
         )
 
 
@@ -279,11 +278,12 @@ def write_raw(path: str, raw: dict) -> None:
     """Atomically rewrite the config (comments are not preserved), keeping it private."""
     order = ["connection", "influxdb", "poll", "advert", "updates", "rollout", "auto_update", "groups", "web"]
     rest = {k: raw[k] for k in order if k in raw}
-    rest.update({k: v for k, v in raw.items() if k not in order and k not in NODE_SECTIONS})
+    blocks = ("radios", *NODE_SECTIONS)
+    rest.update({k: v for k, v in raw.items() if k not in order and k not in blocks})
     text = "# Managed by the meshcore-influx web UI; hand edits are picked up automatically.\n\n"
     text += tomli_w.dumps(rest)
-    # tomli_w inlines short arrays of tables; keep [[repeater]]/[[companion]] blocks for readability.
-    for section in NODE_SECTIONS:
+    # tomli_w inlines short arrays of tables; keep [[radios]]/[[repeater]]/[[companion]] blocks.
+    for section in blocks:
         for r in raw.get(section, []):
             text += f"\n[[{section}]]\n" + tomli_w.dumps(r)
     tmp = path + ".tmp"
@@ -1112,7 +1112,7 @@ class Collector:
         for r in self.cfg.nodes:
             self.states.setdefault(r.name, RepeaterState())
         self.mc: Optional[MeshCore] = None
-        self.companion = {"connected": False, "name": None, "error": None, "since": None}
+        self.companion = {"connected": False, "name": None, "error": None, "since": None, "lent": False}
         self.influx_status: dict = {"ok": None, "error": None, "last_write": None, "points": 0}
         self.ota_radio: dict = {"ok": None, "ts": None, "error": None}   # OTA radio reachability, for the web UI
         self.local: dict = {"ts": None, "stats": {}, "unsupported": [], "error": None}
@@ -1133,6 +1133,16 @@ class Collector:
         # Kept on disk until the old value is read back, so a restart still restores it.
         self._fwd_file = os.path.join(os.path.dirname(self.cfg.state_file) or ".", "forwarding-restore.json")
         self.forwarding_restore: dict = self._load_json(self._fwd_file)
+        # OTA checks per radio name (radios.py), kept across restarts; checks queued by name
+        # (True: also connect to read its identity).
+        self._radio_file = os.path.join(os.path.dirname(self.cfg.state_file) or ".", "radios.json")
+        self.radio_checks: dict = self._load_json(self._radio_file)
+        self._radio_queue: dict[str, bool] = {}
+        self._radio_event = asyncio.Event()
+        self._radio_lock = asyncio.Lock()
+        # One radio for polling and updates: lent to the updater while an update runs.
+        self.radio_lent = False
+        self._lend_req: Optional[asyncio.Future] = None
         self.polling: Optional[str] = None
         self.force: set[str] = set()
         self.wake = asyncio.Event()
@@ -1186,6 +1196,10 @@ class Collector:
         if cfg.connection != old.connection:
             self._reconnect = True
             self._next_connect = 0.0
+        before = {r.name: r.signature() for r in old.radios.radios}
+        changed = [r.name for r in cfg.radios.radios if before.get(r.name) != r.signature()]
+        if changed:
+            self.request_radio_check(*changed, identify=True)
         if cfg.updates != old.updates:
             self.updates = upd.Updates(cfg.updates)
             self._update_check_requested = cfg.updates.enabled
@@ -1241,6 +1255,8 @@ class Collector:
                 continue
             rpt = next((r for r in self.cfg.nodes if r.name == name), None)
             try:
+                if self.radio_lent:
+                    raise RuntimeError("the polling radio is in use for a firmware update")
                 if rpt is None or not await self._ensure_companion() or self.mc is None:
                     raise RuntimeError("the collector's companion radio is not connected")
                 self.polling = name
@@ -1306,9 +1322,9 @@ class Collector:
             self._save_forwarding_restore()
 
     # ---- LoRa OTA rollouts (rollout.py; through the OTA radio, not our companion) ----
-    def start_rollout(self, name: str, temp_radio: str = "", allow_non_upgrade: bool = False,
-                      temp_minutes: Optional[int] = None, relay_name: str = "",
-                      update: Optional[dict] = None, method: str = "") -> None:
+    async def start_rollout(self, name: str, temp_radio: str = "", allow_non_upgrade: bool = False,
+                            temp_minutes: Optional[int] = None, relay_name: str = "",
+                            update: Optional[dict] = None, method: str = "") -> None:
         """Raises ValueError/RuntimeError with a user-readable message."""
         rpt = next((r for r in self.cfg.nodes if r.name == name), None)
         if rpt is None or rpt.kind != "repeater":
@@ -1327,14 +1343,155 @@ class Collector:
             if self.polling == relay_name:
                 raise RuntimeError(f"{relay_name} is being polled; try again in a moment")
             relay = (relay_name, ((find_contact(self.mc, via) if self.mc else None) or {}).get("public_key", ""))
+        radio = self.cfg.radios.ota
+        if radio is None:
+            raise ValueError("no radio sends OTA updates; give one that role under Radios")
+        if self.rollout.running:
+            raise RuntimeError(f"a rollout to {self.rollout.state['node']} is already running")
+        check = await self.check_radio(radio.name)
+        if check["ota"] != "ok":
+            raise RuntimeError(f"{radio.name} can't send updates: {check['reason']}. Fix it under Radios")
         st = self.states[name]
-        self.rollout.start(name, (contact or {}).get("public_key", ""), rpt.password, update or st.update,
-                           st.firmware, temp_radio, allow_non_upgrade, temp_minutes, relay, method)
+        shared = self.cfg.radios.shared
+        if shared:
+            await self._lend_radio()
+        try:
+            self.rollout.start(name, (contact or {}).get("public_key", ""), rpt.password, update or st.update,
+                               st.firmware, temp_radio, allow_non_upgrade, temp_minutes, relay, method)
+        except Exception:
+            if shared:
+                self._release_radio()
+            raise
+        self.rollout.state["polling_paused"] = shared
+        self.wake.set()
+
+    # ---- radios (radios.py): the OTA check, and lending a shared radio to the updater ----
+    RADIO_CHECK_HOURS = 24
+
+    def radio_check(self, r: "rd.Radio") -> Optional[dict]:
+        """A radio's last OTA check, unless its settings changed since."""
+        c = self.radio_checks.get(r.name)
+        return c if c and c.get("sig") == r.signature() else None
+
+    def ota_ready(self) -> dict:
+        """Whether the OTA radio can send updates: ok True/False, or None (not checked yet)."""
+        r = self.cfg.radios.ota
+        if r is None:
+            return {"ok": False, "radio": None, "reason": "no radio sends OTA updates", "shared": False}
+        c = self.radio_check(r)
+        return {"ok": None if c is None else c["ota"] == "ok", "radio": r.name,
+                "reason": "not checked yet" if c is None else c["reason"], "shared": self.cfg.radios.shared}
+
+    def request_radio_check(self, *names: str, identify: bool = False) -> None:
+        for n in names or [r.name for r in self.cfg.radios.radios]:
+            self._radio_queue[n] = self._radio_queue.get(n, False) or identify
+        self._radio_event.set()
+
+    async def _radio_pubkey(self, r: "rd.Radio", prev: dict, identify: bool) -> str:
+        """The radio's public key from its companion connection: live for the polling radio,
+        else remembered, or (identify) read by connecting briefly."""
+        if r is self.cfg.radios.poller:
+            return (self.mc.self_info or {}).get("public_key", "") if self.mc else prev.get("pubkey", "")
+        if not identify and prev.get("pubkey"):
+            return prev["pubkey"]
+        mc = None
+        try:
+            mc = await asyncio.wait_for(connect_companion(r.conn), 30)
+            return (mc.self_info or {}).get("public_key", "")
+        except Exception as e:  # noqa: BLE001 - the console check still runs
+            log.warning("radio %s: could not connect to read its identity: %s", r.name, e or type(e).__name__)
+            return prev.get("pubkey", "")
+        finally:
+            if mc is not None:
+                try:
+                    await mc.disconnect()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    async def check_radio(self, name: str, identify: bool = False) -> dict:
+        """Run the OTA check on a radio now (see radios.check_ota) and remember the result."""
+        r = self.cfg.radios.get(name)
+        if r is None:
+            raise ValueError(f"no radio named {name!r}")
+        async with self._radio_lock:
+            prev = self.radio_check(r) or {}
+            if r is self.cfg.radios.ota and self.rollout.running:
+                # The updater has the radio's ports; keep what was known.
+                return prev or {"ota": "unknown", "reason": "not checked yet: an update is running",
+                                "checked": None, "firmware": "", "pubkey": "", "sig": r.signature()}
+            pubkey = await self._radio_pubkey(r, prev, identify) if rd.static_reason(r) is None else ""
+            res = await asyncio.to_thread(rd.check_ota, r, pubkey)
+        if (res["ota"], res["reason"]) != (prev.get("ota"), prev.get("reason")):
+            log.info("radio %s: %s", r.name, "can send OTA updates" if res["ota"] == "ok" else
+                     f"OTA check {res['ota']}: {res['reason']}")
+        self.radio_checks[r.name] = res
+        self.radio_checks = {k: v for k, v in self.radio_checks.items() if self.cfg.radios.get(k)}
+        if not self.dry_run:
+            try:
+                with open(self._radio_file, "w") as f:
+                    json.dump(self.radio_checks, f)
+            except OSError as e:
+                log.error("could not save radio checks: %s", e)
+        return res
+
+    async def radio_check_loop(self) -> None:
+        """Queued checks (a saved radio, the Check button, a reconnect), and the OTA radio daily."""
+        await asyncio.sleep(15)          # let the polling radio connect first
+        self.request_radio_check()
+        while not self.stopping:
+            try:
+                await asyncio.wait_for(self._radio_event.wait(), 3600)
+            except asyncio.TimeoutError:
+                pass
+            self._radio_event.clear()
+            queue, self._radio_queue = self._radio_queue, {}
+            ota = self.cfg.radios.ota
+            if ota and time.time() - ((self.radio_check(ota) or {}).get("checked") or 0) > self.RADIO_CHECK_HOURS * 3600:
+                queue.setdefault(ota.name, False)
+            for name, identify in queue.items():
+                if self.stopping:
+                    break
+                try:
+                    await self.check_radio(name, identify)
+                except ValueError:
+                    pass                 # removed meanwhile
+                except Exception as e:  # noqa: BLE001 - keep the loop alive
+                    log.error("radio %s: OTA check failed: %s", name, e)
+
+    async def _lend_radio(self) -> None:
+        """Hand the polling radio to the updater: the main loop finishes what it is doing
+        (one poll at most), disconnects and leaves the radio alone until the update ends."""
+        fut = asyncio.get_running_loop().create_future()
+        self._lend_req = fut
+        self.wake.set()
+        try:
+            await asyncio.wait_for(fut, 300)
+        except asyncio.TimeoutError:
+            raise RuntimeError("the polling radio didn't become free for the update; try again") from None
+
+    async def _service_lend(self) -> None:
+        fut, self._lend_req = self._lend_req, None
+        if fut is None or fut.done():
+            return
+        await self._disconnect()
+        self.radio_lent = True
+        self.companion.update(lent=True, error=None)
+        log.info("polling paused: the radio is in use for a firmware update")
+        fut.set_result(True)
+
+    def _release_radio(self) -> None:
+        if not self.radio_lent:
+            return
+        self.radio_lent = False
+        self.companion["lent"] = False
+        self._reconnect, self._next_connect = True, 0.0
+        log.info("polling resumes: the update has finished with the radio")
         self.wake.set()
 
     def _rollout_done(self, name: str, ok: bool) -> None:
         """Re-poll right away either way: on success `ota self` confirms the new image,
         on failure it shows what the node is running now."""
+        self._release_radio()
         if st := self.states.get(name):
             st.firmware_checked = 0.0
             st.ota_checked = 0.0
@@ -1379,6 +1536,8 @@ class Collector:
         state, reason, until = au.evaluate(sched, name, upd,
                                            ro.is_upgrade(st.firmware, upd.get("latest_version", "")),
                                            st.auto, clock, published, canary_tag)
+        if state == "start" and self.ota_ready()["ok"] is False:
+            state, reason, until = "radio", f"the OTA radio isn't ready: {self.ota_ready()['reason']}", None
         if not self.cfg.auto_update.enabled and state not in ("paused", "idle"):
             state, reason, until = "off", "automatic updates are turned off", None
         nxt = sched.next_start(clock)
@@ -1447,7 +1606,7 @@ class Collector:
             if relay and method == "tempradio2":
                 log.warning("%s: relayed through %s, so the temporary-channel method is used", name, relay)
                 method = "tempradio"
-            self.start_rollout(name, relay_name=relay, update=upd, method=method)
+            await self.start_rollout(name, relay_name=relay, update=upd, method=method)
         except (ValueError, RuntimeError, asyncio.TimeoutError) as e:
             if enabled_fwd and relay in self.forwarding_restore:
                 self.forwarding_restore[relay]["next_try"] = 0     # nothing started: put it back now
@@ -1614,6 +1773,8 @@ class Collector:
         self.companion.update(connected=False, since=None)
 
     async def _ensure_companion(self) -> bool:
+        if self.radio_lent:
+            return False
         if self._reconnect:
             self._reconnect = False
             await self._disconnect()
@@ -1634,6 +1795,8 @@ class Collector:
             await self.mc.ensure_contacts()
             self.companion.update(connected=True, name=self.mc.self_info.get("name"),
                                   error=None, since=time.time(), uri=None)
+            if self.cfg.radios.poller:
+                self.request_radio_check(self.cfg.radios.poller.name)
             try:   # our own contact card, so people can add us by QR/link
                 ev = await self.mc.commands.export_contact()
                 if ev is not None and ev.type == EventType.CONTACT_URI:
@@ -1767,7 +1930,7 @@ class Collector:
         if self.mc is None:
             return False
         for rpt in due:
-            if self.stopping or self._reconnect:
+            if self.stopping or self._reconnect or (self._lend_req and not self._lend_req.done()):
                 break
             if rpt not in self.cfg.nodes:     # removed/edited while we were busy
                 continue
@@ -1819,16 +1982,18 @@ class Collector:
             await asyncio.sleep(self.OTA_PROBE_SECONDS)
 
     async def run(self) -> None:
-        pinger = asyncio.create_task(self.ota_probe_loop())
+        tasks = [asyncio.create_task(self.ota_probe_loop()), asyncio.create_task(self.radio_check_loop())]
         try:
             await self._run()
         finally:
-            pinger.cancel()
+            for t in tasks:
+                t.cancel()
 
     async def _run(self) -> None:
         while not self.stopping:
             self.wake.clear()
             self.reload_if_changed()
+            await self._service_lend()
             await self._ensure_companion()
             await self.maybe_advert()
             await self.service_cli_jobs()
@@ -1845,7 +2010,9 @@ class Collector:
                        self.updates.next_due(), self.forwarding_next_due(), self.auto_next_due()):
                 if nd is not None:
                     wake_at = min(wake_at, nd)
-            if self.mc is None and self.cfg.companion_configured:
+            if self.radio_lent:
+                wake_at = now + 3600     # the update's end wakes us
+            elif self.mc is None and self.cfg.companion_configured:
                 wake_at = max(wake_at, self._next_connect) if enabled else self._next_connect
             try:
                 await asyncio.wait_for(self.wake.wait(), timeout=max(1.0, wake_at - now))

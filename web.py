@@ -21,6 +21,7 @@ from pathlib import Path
 from aiohttp import web
 
 import meshcore_influx as mi
+import radios as rd
 import rollout as ro
 
 log = logging.getLogger("meshcore_influx.web")
@@ -30,7 +31,9 @@ SECRET = "__unchanged__"
 SESSION_TTL = 7 * 86400
 COOKIE = "mcsession"
 
-CONNECTION_KEYS = {"type": str, "port": str, "baudrate": int, "host": str, "address": str, "pin": str}
+# One [[radios]] entry; port is the serial device, or the TCP port.
+RADIO_KEYS = {"name": str, "type": str, "port": str, "baudrate": int, "host": str, "address": str, "pin": str,
+              "ota_host": str, "roles": list}
 INFLUX_KEYS = {"url": str, "token": str, "org": str, "bucket": str}
 POLL_KEYS = {"interval_seconds": int, "retries": int, "timeout_seconds": float,
              "low_battery_mv": int, "recover_battery_mv": int,
@@ -48,8 +51,7 @@ ADVERT_KEYS = {"interval_hours": int, "flood": bool}
 # OTA settings the UI may change. Paths to programs and folders stay file-only: a web
 # password must not be enough to make the collector run something else.
 UPDATES_KEYS = {"enabled": bool, "provider": str, "url": str, "repo": str, "token": str, "interval_hours": int}
-ROLLOUT_KEYS = {"enabled": bool, "ota_radio": str, "connection": str, "usb_port": str,
-                "temp_radio": str, "temp_radio_minutes": int, "method": str, "temp_radio2": str}
+ROLLOUT_KEYS = {"enabled": bool, "temp_radio": str, "temp_radio_minutes": int, "method": str, "temp_radio2": str}
 SECRET_KEYS = {"token", "password", "pin"}
 
 
@@ -192,7 +194,11 @@ class Api:
             })
         return web.json_response({
             "now": now,
-            "companion": {**col.companion, "configured": col.cfg.companion_configured},
+            "companion": {**col.companion, "configured": col.cfg.companion_configured,
+                          "radio": col.cfg.radios.poller.name if col.cfg.radios.poller else None},
+            "radios": [{"name": r.name, "type": r.type, "roles": list(r.roles), "summary": r.summary(),
+                        "check": col.radio_check(r)} for r in col.cfg.radios.radios],
+            "ota_ready": col.ota_ready(),
             "influx": {**col.influx_status, "configured": col.cfg.influx_configured,
                        "url": col.cfg.influx.get("url", ""), "bucket": col.cfg.influx.get("bucket", "")},
             "nodes": nodes,
@@ -227,7 +233,7 @@ class Api:
         raw, c = self.col.raw, self.col.cfg
         poll = {k: v for k, v in raw.get("poll", {}).items() if k in POLL_KEYS}
         return web.json_response({
-            "connection": self._mask(raw.get("connection", {})),
+            "radios": [self._mask(r) for r in (raw["radios"] if "radios" in raw else rd.legacy(raw))],
             "influxdb": self._mask(raw.get("influxdb", {})),
             "poll": poll,
             "nodes": [{**self._mask(r), "type": kind} for kind in NODE_SCHEMAS for r in raw.get(kind, [])],
@@ -273,7 +279,7 @@ class Api:
     # ------------------------------------------------------------ write
     async def put_section(self, request: web.Request) -> web.Response:
         section = request.match_info["section"]
-        schema = {"connection": CONNECTION_KEYS, "influxdb": INFLUX_KEYS, "poll": POLL_KEYS,
+        schema = {"influxdb": INFLUX_KEYS, "poll": POLL_KEYS,
                   "advert": ADVERT_KEYS, "updates": UPDATES_KEYS, "rollout": ROLLOUT_KEYS}.get(section)
         if schema is None:
             raise web.HTTPNotFound()
@@ -289,6 +295,43 @@ class Api:
                 new.pop("url", None)         # repo is the whole repository URL now
         raw[section] = new
         return await self._apply(raw)
+
+    async def put_radios(self, request: web.Request) -> web.Response:
+        """The whole [[radios]] list. Each entry may carry "was" (its name before an edit) so
+        a masked PIN keeps its stored value. Replaces [connection] and the OTA radio keys
+        of [rollout] in older configs; Config.from_raw validates it."""
+        body = await self._json(request)
+        raw = copy.deepcopy(self.col.raw)
+        old = {r.get("name", "").lower(): r for r in (raw["radios"] if "radios" in raw else rd.legacy(raw))}
+        radios = []
+        for r in body.get("radios", []):
+            if not isinstance(r, dict):
+                raise web.HTTPBadRequest(text="radios: invalid value")
+            prev = old.get(str(r.get("was") or r.get("name", "")).lower(), {})
+            new = self._clean(r, RADIO_KEYS, {k: v for k, v in prev.items() if k in SECRET_KEYS})
+            kind = new.get("type", "serial")
+            # only the fields of its type (e.g. no stale host after switching to USB)
+            keep = {"serial": ("port", "baudrate", "ota_host"), "tcp": ("host", "port"),
+                    "ble": ("address", "pin")}.get(kind, ())
+            new = {k: v for k, v in new.items() if k in ("name", "type", "roles", *keep)}
+            if kind == "tcp" and "port" in new:
+                try:
+                    new["port"] = int(new["port"])
+                except ValueError:
+                    raise web.HTTPBadRequest(text=f"{new.get('name')}: TCP port must be a number") from None
+            new.setdefault("roles", [])
+            radios.append(new)
+        raw["radios"] = radios
+        raw.pop("connection", None)
+        for k in rd.LEGACY_ROLLOUT_KEYS:
+            raw.get("rollout", {}).pop(k, None)
+        return await self._apply(raw)
+
+    async def check_radio(self, request: web.Request) -> web.Response:
+        try:
+            return web.json_response(await self.col.check_radio(request.match_info["name"], identify=True))
+        except ValueError as e:
+            raise web.HTTPNotFound(text=str(e)) from None
 
     async def put_auto_update(self, request: web.Request) -> web.Response:
         """The whole [auto_update] section: enabled and the schedules with their nodes.
@@ -420,7 +463,7 @@ class Api:
                                          "allow it to be turned on for this update")
                     enabled_fwd = True
                     await self.col.enable_forwarding_for_update(relay)
-            self.col.start_rollout(request.match_info["name"], str(body.get("temp_radio", "")),
+            await self.col.start_rollout(request.match_info["name"], str(body.get("temp_radio", "")),
                                    bool(body.get("allow_non_upgrade", False)), minutes, relay,
                                    method=str(body.get("method", "") or ""))
         except (ValueError, RuntimeError, asyncio.TimeoutError) as e:
@@ -569,6 +612,8 @@ def build_app(col: "mi.Collector", logbuf: "mi.LogBuffer") -> web.Application:
     app.router.add_get("/api/rollout/history", api.rollout_history)
     app.router.add_get("/api/rollout/history/{id}/log", api.rollout_run_log)
     app.router.add_put("/api/auto-update", api.put_auto_update)
+    app.router.add_put("/api/radios", api.put_radios)
+    app.router.add_post("/api/radios/{name}/check", api.check_radio)
     app.router.add_put("/api/groups", api.put_groups)
     app.router.add_post("/api/nodes/{name}/auto-resume", api.auto_resume)
     return app

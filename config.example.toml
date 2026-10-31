@@ -1,17 +1,35 @@
 # Copy to config.toml and edit, or use install.sh and manage everything from
 # the web UI. Note: when the web UI saves, it rewrites this file without comments.
 
-[connection]
-# The companion radio attached to the machine running this script.
+# The radios the collector uses, each with its roles: "poll" polls the nodes (one radio),
+# "ota" sends LoRa OTA updates (at most one). One radio may do both; polling then pauses
+# while an update runs. Configs with [connection] (and the OTA radio in [rollout]) still
+# work; saving on the Radios page rewrites them as [[radios]].
+[[radios]]
+name = "This server's radio"
 type = "serial"                 # "serial", "tcp" or "ble"
 port = "/dev/ttyUSB0"           # serial: device path (macOS: /dev/cu.usbserial-XXXX or /dev/cu.usbmodemXXXX)
 baudrate = 115200
+roles = ["poll"]
 # type = "tcp"
 # host = "192.168.1.50"
 # port = 5000
 # type = "ble"
 # address = "AA:BB:CC:DD:EE:FF"
 # pin = "123456"
+
+# The OTA radio: a Full Companion (companion_radio_full) on the network, ports 5000 control,
+# 5001 update, 5002 console. Over USB, ota_host is its IP address (updates and the console
+# still go over the network).
+# [[radios]]
+# name = "OTA radio"
+# type = "tcp"
+# host = "192.168.1.60"
+# port = 5000
+# roles = ["ota"]
+# type = "serial"
+# port = "/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0"
+# ota_host = "192.168.1.60"
 
 [influxdb]
 url = "http://localhost:8086"
@@ -60,14 +78,9 @@ motatool = "motatool"           # path to the motatool binary
 # archive_dirs = ["/home/me/MeshCore-firmware"]   # .hex images flashed before CI releases existed
 
 [rollout]
-# Install button for "Update ready" nodes: runs MeshCore's tools/lora_ota/lora_ota.py through a
-# separate OTA radio (companion_radio_full on the network, ports 5000/5001/5002), never through
-# the [connection] companion. Needs the repeater's admin password. See the README.
+# Install button for "Update ready" nodes: runs MeshCore's tools/lora_ota/lora_ota.py through
+# the radio with the "ota" role in [[radios]]. Needs the repeater's admin password. See the README.
 enabled = false
-ota_radio = "192.168.1.50"      # the OTA Full Companion's host
-# connection = "tcp"            # control link: "tcp" (port 5000) or "usb" (usb_port below); the
-#                               # radio still needs its IP address: the update (5001) and CLI (5002) go over the network
-# usb_port = "/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0"
 # runner = "/opt/meshcore-ota/MeshCore/tools/lora_ota/lora_ota.py"
 # python = "/opt/meshcore-ota/.venv/bin/python"     # Python 3.10+ with meshcore-cli >= 1.6
 # meshcli = "/opt/meshcore-ota/.venv/bin/meshcli"

@@ -130,6 +130,7 @@ class RolloutCfg:
     meshcli: str = "/opt/meshcore-ota/.venv/bin/meshcli"
     motatool: str = ""                  # default: [updates] motatool
     work_dir: str = "/var/lib/meshcore-ota/runs"
+    # The OTA radio, filled in from [[radios]] (radios.py); older configs set them here.
     ota_radio: str = ""                 # host of the Full Companion: 5000 control, 5001 seeder, 5002 CLI
     connection: str = "tcp"             # control link: "tcp" (port 5000) or "usb" (usb_port)
     usb_port: str = ""                  # the OTA radio's serial device when connection = "usb"
@@ -150,8 +151,6 @@ class RolloutCfg:
         cfg.enabled = bool(cfg.enabled)
         cfg.motatool = str(cfg.motatool or motatool)
         cfg.temp_radio_minutes = int(cfg.temp_radio_minutes)
-        if cfg.enabled and not cfg.ota_radio:
-            raise ValueError("[rollout]: ota_radio (the OTA Full Companion's host) is required when enabled")
         if cfg.connection not in ("tcp", "usb"):
             raise ValueError('[rollout]: connection must be "tcp" or "usb"')
         if cfg.connection == "usb" and not cfg.usb_port.startswith("/dev/"):
@@ -212,6 +211,8 @@ class Rollout:
         method: "tempradio" or "tempradio2" ("" = the configured default)."""
         if not self.cfg.enabled:
             raise ValueError("rollouts are not enabled ([rollout] in the config)")
+        if not self.cfg.ota_radio:
+            raise ValueError("no radio sends OTA updates; give one that role under Radios")
         if self.running:
             raise RuntimeError(f"a rollout to {self.state['node']} is already running")
         if update.get("status") != "ready" or not update.get("mota") or not os.path.exists(update["mota"]):

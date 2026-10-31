@@ -95,6 +95,9 @@ main { max-width: 1180px; margin: 0 auto; padding: 20px 16px 48px; }
 .pill.bad { background: var(--bad-bg); color: var(--bad); } .pill.info { background: var(--info-bg); color: var(--info); }
 .pill.off { background: var(--line); color: var(--muted); }
 a.pill { text-decoration: none; } a.pill:hover { filter: brightness(.95); } a.pill:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
+.tag { display: inline-block; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; color: var(--muted); }
+.notice { border-left: 4px solid var(--warn); }
+#otaRadioState a { color: var(--info); }
 .pill.hdr::before { content: none; } .pill.hdr svg { width: 15px; height: 15px; margin: -2px 0; }
 button.btn, a.btn { font: inherit; font-weight: 550; border-radius: 7px; padding: 7px 13px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; text-decoration: none; display: inline-block; }
 button.btn:hover { border-color: var(--muted); }
@@ -228,7 +231,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
   <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="20" r="4" fill="var(--accent)"/><path d="M8 20a8 8 0 0 1 16 0M3 20a13 13 0 0 1 26 0" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round"/></svg><span class="lbl">MeshCore Collector</span></div>
   <div class="navlist">
     <button class="nav active" data-tab="repeaters" title="Nodes" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.5 6h9M6.3 8.2l4.4 7.6M17.7 8.2l-4.4 7.6"/></svg><span class="lbl">Nodes</span></button>
-    <button class="nav" data-tab="companion" title="Companion radio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="9" width="14" height="12" rx="2"/><path d="M9 9l6-6"/><circle cx="12" cy="15" r="2"/></svg><span class="lbl">Companion radio</span></button>
+    <button class="nav" data-tab="radios" title="Radios"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="9" width="14" height="12" rx="2"/><path d="M9 9l6-6"/><circle cx="12" cy="15" r="2"/></svg><span class="lbl">Radios</span></button>
     <button class="nav" data-tab="influx" title="InfluxDB"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></svg><span class="lbl">InfluxDB</span></button>
     <button class="nav" data-tab="poll" title="Polling defaults"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span class="lbl">Polling defaults</span></button>
     <button class="nav" data-tab="ota" title="OTA updates"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M5 15v3.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V15"/></svg><span class="lbl">OTA updates</span></button>
@@ -246,7 +249,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
     <button class="btn sm" id="menuBtn" type="button" aria-controls="tabs" aria-expanded="false" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     <div class="brand mob"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="20" r="4" fill="var(--accent)"/><path d="M8 20a8 8 0 0 1 16 0M3 20a13 13 0 0 1 26 0" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round"/></svg>MeshCore Collector</div>
     <span class="spacer"></span>
-    <a id="hdrPoller" class="pill off hdr" href="#companion" data-goto="companion" data-target="connCard">Poller <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="10" r="1.6"/><path d="M12 12v9M9 21h6M8.5 6.5a5 5 0 0 0 0 7M15.5 6.5a5 5 0 0 1 0 7M5.6 4a8.8 8.8 0 0 0 0 12M18.4 4a8.8 8.8 0 0 1 0 12"/></svg></a>
+    <a id="hdrPoller" class="pill off hdr" href="#radios" data-goto="radios" data-target="radiosCard">Poller <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="10" r="1.6"/><path d="M12 12v9M9 21h6M8.5 6.5a5 5 0 0 0 0 7M15.5 6.5a5 5 0 0 1 0 7M5.6 4a8.8 8.8 0 0 0 0 12M18.4 4a8.8 8.8 0 0 1 0 12"/></svg></a>
     <a id="hdrOta" class="pill off hdr" href="#ota" data-goto="ota" data-target="installCard">OTA <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="10" r="1.6"/><path d="M12 12v9M9 21h6M8.5 6.5a5 5 0 0 0 0 7M15.5 6.5a5 5 0 0 1 0 7M5.6 4a8.8 8.8 0 0 0 0 12M18.4 4a8.8 8.8 0 0 1 0 12"/></svg></a>
     <a id="hdrInflux" class="pill off hdr" href="#influx" data-goto="influx">InfluxDB <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></svg></a>
     <button class="btn sm" id="logoutBtn">Sign out</button>
@@ -290,14 +293,20 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
   </section>
 
   <!-- Companion -->
-  <section data-panel="companion" class="hidden">
+  <section data-panel="radios" class="hidden">
+    <div class="card" id="radiosCard">
+      <div class="row" style="margin-bottom:4px"><h2 style="margin:0">Radios</h2><button class="qhelp" type="button" data-help="help-radios" aria-label="Help: Radios" title="Help">?</button><span class="spacer"></span>
+        <button class="btn sm" type="button" id="radioAdd">Add radio</button></div>
+      <div id="radioList"></div>
+    </div>
     <div class="card">
       <div class="row" style="margin-bottom:8px">
-        <h2 style="margin:0">This companion</h2><button class="qhelp" type="button" data-help="help-companion" aria-label="Help: This companion" title="Help">?</button><span class="spacer"></span>
+        <h2 style="margin:0">Polling radio<span class="muted" id="pollRadioName"></span></h2><button class="qhelp" type="button" data-help="help-companion" aria-label="Help: Polling radio" title="Help">?</button><span class="spacer"></span>
         <span class="muted small" id="localWhen"></span>
         <button class="btn sm" id="localRefresh">Refresh</button>
+        <button class="btn sm" type="button" id="reconnectBtn">Reconnect</button>
       </div>
-      <p class="muted small" style="margin-top:0">Counters are since the companion booted.</p>
+      <p class="muted small" style="margin-top:0">Counters are since the radio booted.<span class="msg" id="connMsg"></span></p>
       <div class="stats" id="localStats" style="margin-bottom:0"></div>
       <div class="muted small" id="localNote"></div>
     </div>
@@ -334,31 +343,6 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
           <button class="btn sm" id="copyUri" style="margin-top:6px">Copy link</button>
         </div>
       </div>
-    </div>
-    <div class="card" id="connCard">
-      <h2>Connection <button class="qhelp" type="button" data-help="help-companion-conn" aria-label="Help: Connection" title="Help">?</button></h2>
-      <form id="connForm">
-        <div class="grid">
-          <label class="f">Type
-            <select name="type"><option value="serial">USB serial</option><option value="tcp">TCP (network)</option><option value="ble">Bluetooth LE</option></select>
-          </label>
-          <label class="f" data-for="serial">Serial port
-            <select name="portSelect"></select>
-            <input type="text" name="port" placeholder="/dev/serial/by-id/…">
-            <span class="hint">Prefer a /dev/serial/by-id path; it survives reboots and re-plugging.</span>
-          </label>
-          <label class="f" data-for="serial">Baud rate <input type="number" name="baudrate" placeholder="115200"></label>
-          <label class="f" data-for="tcp">Host <input type="text" name="host" placeholder="192.168.1.50"></label>
-          <label class="f" data-for="tcp">TCP port <input type="number" name="port_tcp" placeholder="5000"></label>
-          <label class="f" data-for="ble">BLE address <input type="text" name="address" placeholder="AA:BB:CC:DD:EE:FF"></label>
-          <label class="f" data-for="ble">BLE PIN <input type="password" name="pin" autocomplete="off"></label>
-        </div>
-        <div class="formfoot">
-          <button class="btn primary" type="submit">Save &amp; connect</button>
-          <button class="btn" type="button" id="reconnectBtn">Reconnect</button>
-          <span class="msg" id="connMsg"></span>
-        </div>
-      </form>
     </div>
     <div class="card">
       <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Heard contacts</h2><button class="qhelp" type="button" data-help="help-companion-contacts" aria-label="Help: Heard contacts" title="Help">?</button></div>
@@ -423,6 +407,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
 
   <!-- OTA updates -->
   <section data-panel="ota" class="hidden">
+    <div class="card notice hidden" id="otaNotice"></div>
     <div class="card">
       <div class="row" style="margin-bottom:10px"><h2 style="margin:0">Release checks</h2><button class="qhelp" type="button" data-help="help-ota-releases" aria-label="Help: Release checks" title="Help">?</button><span class="spacer"></span>
         <span class="muted small" id="relChecked"></span><span id="relCheck"></span></div>
@@ -442,19 +427,10 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       </form>
     </div>
     <div class="card" id="installCard">
-      <h2>OTA radio <button class="qhelp" type="button" data-help="help-ota-radio" aria-label="Help: OTA radio" title="Help">?</button></h2>
+      <h2>Install defaults <button class="qhelp" type="button" data-help="help-ota-defaults" aria-label="Help: Install defaults" title="Help">?</button></h2>
       <div class="small" id="otaRadioState" style="margin:-4px 0 12px"></div>
       <form id="rollForm">
         <div class="grid">
-          <label class="f">Control link <select name="connection"><option value="tcp">Network (TCP)</option><option value="usb">USB</option></select>
-            <span class="hint">A Full Companion, not the collector's companion.</span></label>
-          <label class="f">OTA radio IP address <input type="text" name="ota_radio" placeholder="10.3.0.152">
-            <span class="hint" data-hint="tcp">Ports 5000 control, 5001 update, 5002 CLI.</span>
-            <span class="hint" data-hint="usb">Needed with USB too: updates (5001) and CLI (5002) go over the network.</span></label>
-          <label class="f" data-usb>USB device
-            <select name="usbSelect"></select>
-            <input type="text" name="usb_port" placeholder="/dev/serial/by-id/…">
-            <span class="hint">Prefer /dev/serial/by-id. Opening it may reset an ESP32.</span></label>
           <label class="f">Method <select name="method"><option value="tempradio">Temporary channel (tempradio)</option><option value="tempradio2">Second radio profile (tempradio2)</option></select>
             <span class="hint" data-method="tempradio">The node moves to the OTA channel for the window.</span>
             <span class="hint" data-method="tempradio2">The node keeps its normal channel. No relay.</span></label>
@@ -469,7 +445,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Automatic updates</h2><button class="qhelp" type="button" data-help="help-ota-auto" aria-label="Help: Automatic updates" title="Help">?</button><span class="spacer"></span>
         <button class="btn sm" type="button" id="autoAdd">Add schedule</button></div>
       <p class="muted small" style="margin-top:0">Times are <span id="autoTz">collector time</span>. One node at a time,
-        with the OTA radio settings. Two failures in a row pause a node.</p>
+        with the install defaults. Two failures in a row pause a node.</p>
       <label class="cb"><input type="checkbox" id="autoEnabled"> Install updates automatically</label>
       <span class="msg" id="autoMsg"></span>
       <div class="small err hidden" id="autoWarn">Needs “Allow installs from the web UI” under Release checks.</div>
@@ -519,13 +495,14 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <div><a class="sec" href="#help/help-start">Getting started</a></div>
         <div><a class="sec" href="#help/help-sec-nodes">Nodes</a><span><a href="#help/help-nodes">Node list</a><a href="#help/help-nodes-groups">Groups</a>
           <a href="#help/help-node-editor">Adding and editing nodes</a><a href="#help/help-ota-progress">Firmware update card</a></span></div>
-        <div><a class="sec" href="#help/help-sec-companion">Companion radio</a><span><a href="#help/help-companion">This companion</a>
-          <a href="#help/help-companion-share">Let others add this companion</a><a href="#help/help-companion-conn">Connection</a>
-          <a href="#help/help-companion-contacts">Heard contacts</a></span></div>
+        <div><a class="sec" href="#help/help-sec-radios">Radios</a><span><a href="#help/help-radios">Radios and roles</a>
+          <a href="#help/help-radio-editor">Adding a radio</a><a href="#help/help-radio-check">The OTA check</a>
+          <a href="#help/help-radio-shared">One radio for both</a><a href="#help/help-companion">Polling radio</a>
+          <a href="#help/help-companion-share">Let others add this companion</a><a href="#help/help-companion-contacts">Heard contacts</a></span></div>
         <div><a class="sec" href="#help/help-sec-influx">InfluxDB</a><span><a href="#help/help-influx">InfluxDB target</a><a href="#help/help-grafana">Grafana</a></span></div>
         <div><a class="sec" href="#help/help-poll">Polling defaults</a></div>
         <div><a class="sec" href="#help/help-sec-ota">OTA updates</a><span><a href="#help/help-ota-releases">Release checks</a>
-          <a href="#help/help-ota-radio">OTA radio</a><a href="#help/help-ota-install">Installing an update</a>
+          <a href="#help/help-ota-defaults">Install defaults</a><a href="#help/help-ota-install">Installing an update</a>
           <a href="#help/help-ota-auto">Automatic updates</a><a href="#help/help-ota-history">Update history</a>
           <a href="#help/help-ota-programs">Programs and folders</a></span></div>
         <div><a class="sec" href="#help/help-logs">Logs</a></div>
@@ -537,8 +514,8 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
     <div class="card" id="help-start">
       <h2>Getting started</h2>
       <ol class="howto">
-        <li><b>Companion radio → Connection:</b> connect the radio attached to this server (USB, TCP or Bluetooth). It must run
-          companion radio firmware. The header's <i>Poller</i> pill turns green when it is connected.</li>
+        <li><b>Radios → Add radio:</b> the radio attached to this server (USB, TCP or Bluetooth), with <i>Polls nodes</i>
+          ticked. It must run companion radio firmware. The header's <i>Poller</i> pill turns green when it is connected.</li>
         <li><b>InfluxDB:</b> enter the database details and press <i>Test connection</i>. The <i>InfluxDB</i> pill turns green once points are going in.</li>
         <li><b>Nodes → Add node:</b> pick repeaters and companions your radio has heard. A node must be in the radio's contact
           list, which happens when the radio hears its advert.</li>
@@ -619,13 +596,45 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       </dl>
     </div>
 
-    <div class="card" id="help-sec-companion">
-      <h2>Companion radio</h2>
+    <div class="card" id="help-sec-radios">
+      <h2>Radios</h2>
 
-      <h3 id="help-companion">This companion</h3>
-      <p>Live statistics of the radio attached to this server, read over its local connection (no airtime): battery, uptime,
+      <h3 id="help-radios">Radios and roles</h3>
+      <p>Every radio the collector uses, each with its roles. <b>Polls nodes</b>: the radio that polls your repeaters and
+        companions (one radio). <b>Sends OTA updates</b>: the radio that sends firmware updates (at most one). One radio can
+        do both; see <a href="#help/help-radio-shared">One radio for both</a>. Each row shows the connection, whether the
+        polling radio is connected, and whether the radio can send updates. <b>Check</b> runs that check again.</p>
+
+      <h3 id="help-radio-editor">Adding a radio</h3>
+      <dl>
+        <dt>Name</dt><dd>Your label for it.</dd>
+        <dt>Connection</dt><dd><b>USB serial</b>: prefer a <code>/dev/serial/by-id/…</code> path, which survives reboots and
+          re-plugging; opening it may reset an ESP32. <b>TCP</b>: IP address and port of a companion on the network (WiFi or
+          Ethernet). <b>Bluetooth LE</b>: address and PIN. While the collector is connected, the phone app can't use the
+          same radio.</dd>
+        <dt>IP address for updates</dt><dd>USB radios only, and only to send updates: the update itself (port 5001) and the
+          radio's console (5002) always go over the network.</dd>
+        <dt>Roles</dt><dd>Ticking a role another radio has moves it to this one.</dd>
+      </dl>
+
+      <h3 id="help-radio-check">The OTA check</h3>
+      <p>When a radio is saved, and daily for the OTA radio, the collector checks whether it can send updates, so a problem
+        shows here instead of during an update. It needs a Full Companion with the LoRa OTA firmware, controlled over USB or
+        TCP port 5000, with its console on port 5002: the console must belong to the same radio and support the temporary
+        OTA channel. Bluetooth radios, other TCP ports (e.g. a virtual companion) and USB radios without an IP address can't
+        send updates; those are known from the settings, without contacting the radio. <i>Couldn't check</i> means the
+        radio didn't answer. The check runs again before every update.</p>
+
+      <h3 id="help-radio-shared">One radio for both</h3>
+      <p>A Full Companion can poll the nodes and send updates. While an update runs, the collector hands the radio to the
+        updater: polling, adverts and companion statistics pause (the Poller pill turns blue), and resume when the update
+        ends, also after a failure or Cancel. Nodes that came due meanwhile are polled right after. Grafana shows a gap, but
+        the counters are cumulative, so only detail is lost.</p>
+
+      <h3 id="help-companion">Polling radio</h3>
+      <p>Live statistics of the polling radio, read over its local connection (no airtime): battery, uptime,
         noise floor, last RSSI and SNR, packet and airtime counters (since the radio booted), and how many contacts it heard in
-        the last hour. Older firmware lacks some of them.</p>
+        the last hour. Older firmware lacks some of them. <b>Reconnect</b> drops and reopens its connection.</p>
 
       <h3 id="help-companion-share">Let others add this companion</h3>
       <p>Other people's companions only answer contacts they know. <b>Send advert</b> announces this radio: <i>zero-hop</i>
@@ -633,11 +642,6 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         everyone's airtime, so send it rarely. The automatic advert repeats one every 3–168 hours (repeaters default to 47 h).
         The QR code and link are this radio's contact card for the other owner to scan or paste. They must then allow
         telemetry for your contact.</p>
-
-      <h3 id="help-companion-conn">Connection</h3>
-      <p>How the collector reaches its radio. <b>USB serial</b>: prefer a <code>/dev/serial/by-id/…</code> path, which
-        survives reboots and re-plugging. <b>TCP</b>: IP address and port of a companion on the network (WiFi or Ethernet).
-        <b>Bluetooth LE</b>: address and PIN. While the collector is connected, the phone app can't use the same radio.</p>
 
       <h3 id="help-companion-contacts">Heard contacts</h3>
       <p>Everything in the radio's contact list, with hops and when it last advertised. Use <b>Add</b> to start polling one.</p>
@@ -712,16 +716,11 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <dt>Token</dt><dd>Only needed for a private repository; read access to its releases is enough.</dd>
       </dl>
 
-      <h3 id="help-ota-radio">OTA radio</h3>
-      <p>Updates are sent by a separate <b>OTA radio</b> (a Full Companion on the network, over WiFi or Ethernet), not the
-        collector's own radio, so polling carries on. The node being updated isn't polled while its update runs.</p>
+      <h3 id="help-ota-defaults">Install defaults</h3>
+      <p>Updates are sent by the radio with the <b>Sends OTA updates</b> role under <a href="#help/help-radios">Radios</a>;
+        the line at the top names it and its state. If it can't send updates, a notice at the top of the OTA updates page
+        says why. The node being updated isn't polled while its update runs.</p>
       <dl>
-        <dt>Status</dt><dd>Every minute the collector checks that the OTA radio is reachable on the network, without using
-          its companion ports, so it never takes the radio's connection from the updater. It is also the <b>OTA</b> pill in
-          the header.</dd>
-        <dt>Control link, OTA radio IP address</dt><dd>How the updater controls the OTA radio: over the network (port 5000)
-          or USB. The update itself (5001) and the radio's CLI (5002) always go over the network, so its IP address is
-          needed either way. Opening a USB port may reset an ESP32.</dd>
         <dt>Method</dt><dd><b>Temporary channel</b> (tempradio) moves the node itself to the OTA channel for the window:
           it is off the normal mesh until the update ends, and a failure can leave a long wait before it is back.
           <b>Second radio profile</b> (tempradio2) keeps the node on its normal channel and adds the OTA channel as a
@@ -737,9 +736,9 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       </dl>
 
       <h3 id="help-ota-install">Installing an update</h3>
-      <p><b>Install</b> on a node opens a dialog with the OTA radio's settings filled in; changes there apply to that run only.</p>
+      <p><b>Install</b> on a node opens a dialog with the install defaults filled in; changes there apply to that run only.</p>
       <dl>
-        <dt>Method</dt><dd>As under <a href="#help/help-ota-radio">OTA radio</a>.</dd>
+        <dt>Method</dt><dd>As under <a href="#help/help-ota-defaults">Install defaults</a>.</dd>
         <dt>Relay</dt><dd>For a node the OTA radio barely reaches: a repeater that hears both well forwards the transfer. It
           also moves to the OTA channel, needs the same admin password, and must have forwarding on. If it is off, the dialog
           offers to turn it on for the update; it is set back afterwards. Temporary channel only.</dd>
@@ -753,7 +752,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <h3 id="help-ota-auto">Automatic updates</h3>
       <p>Schedules let repeaters update on their own. When <b>Install updates automatically</b> is on, the collector starts a
         node's update when all of these hold: its schedule's window is open, nothing else is updating, the update is a real
-        upgrade, the release is old enough, and the canary (if any) already runs it. It uses the OTA radio settings.</p>
+        upgrade, the release is old enough, and the canary (if any) already runs it. It uses the install defaults.</p>
       <dl>
         <dt>Days, May start from, Until</dt><dd>The weekly window in the collector's time zone. An update may only start in
           the window, but it can finish after it. An end before the start means the next day.</dd>
@@ -764,11 +763,11 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <dt>Canary</dt><dd>A node that must run the release before the others get it. It can be on the same schedule; it then
           updates first and the rest follow in the same window.</dd>
         <dt>Nodes</dt><dd>The repeaters on the schedule, each direct or via a relay. A node can be on one schedule only.</dd>
-        <dt>Method</dt><dd>How the schedule's updates are sent: the OTA radio default, or a method of its own (see
-          <a href="#help/help-ota-radio">OTA radio</a>). Relayed nodes always use the temporary channel.</dd>
+        <dt>Method</dt><dd>How the schedule's updates are sent: the default, or a method of its own (see
+          <a href="#help/help-ota-defaults">Install defaults</a>). Relayed nodes always use the temporary channel.</dd>
         <dt>Failures</dt><dd>Each node gets one try per window. A failed or cancelled automatic update is retried in the next
           window; after two in a row the node is <b>Paused</b> until you press <b>Resume</b> or install it by hand.</dd>
-        <dt>Statuses</dt><dd><b>Waiting</b>: for the next window. <b>Release too new</b>: still within the release age.
+        <dt>Statuses</dt><dd><b>OTA radio not ready</b>: see the notice at the top of the page. <b>Waiting</b>: for the next window. <b>Release too new</b>: still within the release age.
           <b>Waiting for canary</b>. <b>Install by hand</b>: the collector can't confirm it is an upgrade.
           <b>Up to date</b> / <b>Nothing to do</b>. <b>Paused</b>.</dd>
       </dl>
@@ -809,7 +808,10 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
         <dt>The InfluxDB pill is red</dt><dd>Hover it for the message, then use <i>Test connection</i> on the InfluxDB
           page.</dd>
         <dt>The Poller pill is red</dt><dd>Check the cable or network, then press <i>Reconnect</i> on the
-          Companion radio page. The phone app can't be connected to the same radio at the same time.</dd>
+          Radios page. The phone app can't be connected to the same radio at the same time. Blue means it is lent to an
+          update.</dd>
+        <dt>The OTA pill is red</dt><dd>The OTA radio can't send updates or isn't reachable; the notice on the OTA updates
+          page and the radio's row under Radios say why.</dd>
       </dl>
     </div>
   </section>
@@ -902,6 +904,39 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
   </div>
 </dialog>
 
+<dialog id="radioDlg">
+  <div class="head"><span id="radioTitle">Add radio</span><button class="qhelp" type="button" data-help="help-radio-editor" aria-label="Help: Adding a radio" title="Help">?</button><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
+  <div class="body">
+    <form id="radioForm">
+      <div class="grid">
+        <label class="f">Name <input type="text" name="name" maxlength="40" required placeholder="e.g. Heltec V3"></label>
+        <label class="f">Connection
+          <select name="type"><option value="serial">USB serial</option><option value="tcp">TCP (network)</option><option value="ble">Bluetooth LE</option></select>
+        </label>
+        <label class="f" data-for="serial">Serial port
+          <select name="portSelect"></select>
+          <input type="text" name="port" placeholder="/dev/serial/by-id/…">
+          <span class="hint">Prefer /dev/serial/by-id; it survives reboots and re-plugging. Opening it may reset an ESP32.</span>
+        </label>
+        <label class="f" data-for="serial">Baud rate <input type="number" name="baudrate" placeholder="115200"></label>
+        <label class="f" data-for="serial">IP address for updates <input type="text" name="ota_host" placeholder="10.3.0.152">
+          <span class="hint">Only to send updates: they (port 5001) and its console (5002) go over the network.</span></label>
+        <label class="f" data-for="tcp">Host <input type="text" name="host" placeholder="192.168.1.50"></label>
+        <label class="f" data-for="tcp">TCP port <input type="number" name="port_tcp" min="1" max="65535" placeholder="5000"></label>
+        <label class="f" data-for="ble">BLE address <input type="text" name="address" placeholder="AA:BB:CC:DD:EE:FF"></label>
+        <label class="f" data-for="ble">BLE PIN <input type="password" name="pin" autocomplete="off"></label>
+      </div>
+      <div style="margin-top:14px"><div class="small" style="font-weight:550;margin-bottom:6px">Roles</div>
+        <label class="cb"><input type="checkbox" name="role_poll"> Polls nodes</label>
+        <label class="cb"><input type="checkbox" name="role_ota"> Sends OTA updates</label>
+        <div class="muted small" id="radioRoleNote" style="margin-top:6px"></div>
+      </div>
+      <div class="small" id="radioCheck" style="margin-top:12px"></div>
+      <div class="formfoot"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" id="radioDelete">Delete</button><span class="msg" id="radioMsg"></span></div>
+    </form>
+  </div>
+</dialog>
+
 <dialog id="grpDlg">
   <div class="head"><span>Node groups</span><button class="qhelp" type="button" data-help="help-nodes-groups" aria-label="Help: Groups" title="Help">?</button><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
   <div class="body">
@@ -935,7 +970,7 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
           <span class="hint">Nodes on a newer build are never downgraded.</span></label>
         <label class="f">Canary <select name="canary"></select>
           <span class="hint">Other nodes wait until this one runs the release.</span></label>
-        <label class="f">Method <select name="method"><option value="">OTA radio default</option>
+        <label class="f">Method <select name="method"><option value="">Default</option>
             <option value="tempradio">Temporary channel (tempradio)</option><option value="tempradio2">Second radio profile (tempradio2)</option></select>
           <span class="hint">Relayed nodes always use the temporary channel.</span></label>
       </div>
@@ -1009,7 +1044,7 @@ $("#tabs").addEventListener("click", e => {
   history.replaceState(null, "", "#" + b.dataset.tab);
   navOpen(false); refresh();
 });
-$("header").addEventListener("click", e => {
+document.addEventListener("click", e => {
   const a = e.target.closest("a[data-goto]"); if (!a) return;
   e.preventDefault();
   $(`#tabs [data-tab="${a.dataset.goto}"]`).click();
@@ -1053,7 +1088,8 @@ document.addEventListener("click", e => {
   openHelp(b ? b.dataset.help : a.getAttribute("href").split("/")[1]);
 });
 {
-  const [t, id] = location.hash.slice(1).split("/");
+  let [t, id] = location.hash.slice(1).split("/");
+  if (t === "companion") t = "radios";     // the page's old name
   if (t === "help") openHelp(id);
   else if (t) $(`#tabs [data-tab="${CSS.escape(t)}"]`)?.click();
 }
@@ -1066,8 +1102,9 @@ async function refresh() {
   try {
     status = await api("/api/status");
     renderHeader(); renderRepeaters(); renderRollout(); renderInfluxStats(); renderLocal(); renderAdvert(); renderAuto(); renderReleases();
+    renderRadios(); renderOtaNotice();
     const t = activeTab();
-    if (t === "companion") await loadContacts();
+    if (t === "radios") await loadContacts();
     if (t === "logs") await loadLogs();
     if (t === "ota") await loadHistory();
   } catch (err) { console.warn(err); }
@@ -1080,25 +1117,30 @@ function headerPill(el, cls, text) {
   el.title = text; el.setAttribute("aria-label", text);
 }
 function otaState() {
-  const ro = status.rollout || {}, o = status.ota_radio || {};
+  const ro = status.rollout || {}, o = status.ota_radio || {}, rd = status.ota_ready || {};
   if (RO_BUSY.includes(ro.status)) return ["info", `OTA radio: updating ${ro.node}`];
   if (!ro.enabled) return ["off", "OTA radio: installs are turned off"];
+  if (rd.ok === false) return ["bad", rd.radio ? `OTA radio: ${rd.radio} can't send updates (${rd.reason})` : "OTA radio: no radio sends updates"];
   if (o.ok === true) return ["ok", "OTA radio: reachable"];
   if (o.ok === false) return ["bad", `OTA radio: not reachable (${o.error || "no answer"})`];
   return ["info", o.error ? `OTA radio: ${o.error}` : "OTA radio: checking"];
 }
 function renderHeader() {
   const c = status.companion, i = status.influx;
-  headerPill($("#hdrPoller"), c.connected ? "ok" : c.configured ? "bad" : "off",
-    "Poller radio: " + (c.connected ? "connected" : c.configured ? `disconnected${c.error ? ` (${c.error})` : ""}` : "not set up"));
+  headerPill($("#hdrPoller"), c.lent ? "info" : c.connected ? "ok" : c.configured ? "bad" : "off",
+    "Poller radio: " + (c.lent ? "paused, in use for a firmware update" : c.connected ? "connected"
+      : c.configured ? `disconnected${c.error ? ` (${c.error})` : ""}` : "not set up"));
   const [ocls, otext] = otaState(), busy = ocls === "info" && RO_BUSY.includes(status.rollout?.status);
+  const rd = status.ota_ready || {};
   headerPill($("#hdrOta"), ocls, otext);
-  $("#hdrOta").dataset.goto = busy ? "repeaters" : "ota";
-  $("#hdrOta").dataset.target = busy ? "rolloutCard" : "installCard";
+  $("#hdrOta").dataset.goto = busy ? "repeaters" : ocls === "bad" ? "radios" : "ota";
+  $("#hdrOta").dataset.target = busy ? "rolloutCard" : ocls === "bad" ? "radiosCard" : "installCard";
   const o = status.ota_radio || {};
-  $("#otaRadioState").innerHTML = status.rollout?.enabled
-    ? `<span class="pill ${ocls}">${esc(otext.replace("OTA radio: ", ""))}</span>${o.ts ? ` <span class="muted">checked ${ago(o.ts, status.now)}</span>` : ""}`
-    : '<span class="muted">Installs are off; turn them on under Release checks.</span>';
+  $("#otaRadioState").innerHTML = !rd.radio ? '<span class="muted">No radio sends updates; give one that role under <a href="#radios" data-goto="radios" data-target="radiosCard">Radios</a>.</span>'
+    : `OTA radio <b>${esc(rd.radio)}</b> (<a href="#radios" data-goto="radios" data-target="radiosCard">Radios</a>)
+       ${status.rollout?.enabled ? ` <span class="pill ${ocls}">${rd.ok === false ? "not ready; see the notice above" : esc(otext.replace("OTA radio: ", ""))}</span>${o.ts && ocls !== "bad" ? ` <span class="muted">checked ${ago(o.ts, status.now)}</span>` : ""}`
+         : ' <span class="muted">· installs are off; turn them on under Release checks.</span>'}
+       ${rd.shared ? '<div class="muted" style="margin-top:4px">It also polls the nodes; polling pauses while an update runs.</div>' : ""}`;
   headerPill($("#hdrInflux"), ...(status.dry_run ? ["warn", "InfluxDB: dry run (points are printed, not written)"]
     : !i.configured ? ["off", "InfluxDB: not set up"] : i.ok === false ? ["bad", `InfluxDB: error${i.error ? ` (${i.error})` : ""}`]
     : i.ok ? ["ok", "InfluxDB: writing"] : ["info", "InfluxDB: waiting for the first write"]));
@@ -1127,8 +1169,10 @@ function updateLine(r) {
   const msg = u.message ? `<div class="muted small">${esc(u.message)}</div>` : "";
   const ro = status.rollout || {};
   const busy = ["starting", "running", "cancelling"].includes(ro.status);
+  const rd = status.ota_ready || {}, notReady = rd.ok === false;
   const inst = u.status === "ready" && ro.enabled && r.type === "repeater" && r.upgrade !== false
-    ? ` <button class="btn sm primary" data-act="install" data-name="${esc(r.name)}" ${busy ? "disabled" : ""}>Install</button>` : "";
+    ? ` <button class="btn sm primary" data-act="install" data-name="${esc(r.name)}" ${busy || notReady ? "disabled" : ""}
+        ${notReady ? `title="${esc(rd.radio ? `${rd.radio} can't send updates: ${rd.reason}` : "No radio sends OTA updates")}"` : ""}>Install</button>` : "";
   return `<div class="small"><span class="pill ${cls}">${label}</span>${to}${kb}${inst}</div>${msg}${autoLine(r)}`;
 }
 
@@ -1168,7 +1212,7 @@ function renderRepeaters() {
       : `<tr><td colspan="7" class="muted small" style="padding:10px 12px">No nodes in this group.</td></tr>`;
     return head + body;
   }).join("");
-  $("#repRows").innerHTML = rows || `<tr><td colspan="7" class="empty">No nodes yet. Add one, or pick one from the Companion radio tab.</td></tr>`;
+  $("#repRows").innerHTML = rows || `<tr><td colspan="7" class="empty">No nodes yet. Add one, or pick one from Heard contacts under Radios.</td></tr>`;
 }
 // Release check: the request only queues it (it waits for a node poll in progress), so
 // follow status.updates.check until it is done, refreshing faster than the 5 s loop.
@@ -1237,7 +1281,7 @@ $("#repRows").addEventListener("click", async e => {
 const DAYS = [["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"], ["fri", "Fri"], ["sat", "Sat"], ["sun", "Sun"]];
 const AUTO_PILLS = {start: ["info", "Starting"], waiting: ["off", "Waiting"], soaking: ["off", "Release too new"],
                     canary: ["off", "Waiting for canary"], paused: ["bad", "Paused"], blocked: ["warn", "Install by hand"],
-                    idle: ["ok", "Nothing to do"], off: ["off", "Off"]};
+                    idle: ["ok", "Nothing to do"], off: ["off", "Off"], radio: ["warn", "OTA radio not ready"]};
 const when = ts => new Date(ts * 1000).toLocaleString([], {weekday: "short", hour: "2-digit", minute: "2-digit"});
 function autoDescribe(r) {
   const a = r.auto; if (!a) return null;
@@ -1470,6 +1514,7 @@ function renderRollout() {
     ["Method", esc(METHOD_LABEL[ro.method || "tempradio"])],
     ["OTA channel", esc(ro.temp_radio || "")],
     ...(ro.ota_link ? [["OTA radio", esc(ro.ota_link)]] : []),
+    ...(ro.polling_paused && busy ? [["Polling", "paused: the OTA radio is also the polling radio"]] : []),
     ...(ro.relay ? [["Relay", esc(ro.relay) +
         (ro.forwarding_restore?.[ro.relay]
           ? `<div class="${ro.forwarding_restore[ro.relay].error ? "err" : "muted"} small">Forwarding ${busy
@@ -1824,7 +1869,7 @@ async function loadContacts() {
     <td data-l="Hops" class="num"><div class="c">${c.path_len < 0 ? "flood" : c.path_len}</div></td>
     <td data-l="Last advert" class="num"><div class="c">${c.last_advert ? ago(c.last_advert) : "—"}</div></td>
     <td class="act"><div class="actions">${c.type === 1 || c.type === 2 ? (c.configured ? '<span class="pill ok">added</span>' : `<button class="btn sm" data-add="${esc(c.pubkey)}">Add</button>`) : ""}</div></td></tr>`).join("")
-    || `<tr><td colspan="6" class="empty">${d.connected ? "The companion hasn't heard any contacts yet." : "Companion radio not connected."}</td></tr>`;
+    || `<tr><td colspan="6" class="empty">${d.connected ? "The companion hasn't heard any contacts yet." : "The polling radio isn't connected."}</td></tr>`;
 }
 $("#contactRows").addEventListener("click", e => {
   const b = e.target.closest("button[data-add]"); if (!b) return;
@@ -1841,14 +1886,6 @@ async function loadLogs() {
 
 // ------------------------------------------------------------- forms
 function fillForms() {
-  // connection
-  const cn = config.connection, cf = $("#connForm");
-  cf.type.value = cn.type || "serial";
-  cf.port.value = cn.type === "serial" || !cn.type ? (cn.port || "") : "";
-  cf.port_tcp.value = cn.type === "tcp" ? (cn.port || "") : "";
-  cf.baudrate.value = cn.baudrate || ""; cf.host.value = cn.host || ""; cf.address.value = cn.address || "";
-  setSecret(cf.pin, cn.pin);
-  showConnFields(); loadPorts();
   // influx
   const ix = config.influxdb, xf = $("#influxForm");
   ["url", "org", "bucket"].forEach(k => xf[k].value = ix[k] || ""); setSecret(xf.token, ix.token);
@@ -1870,9 +1907,8 @@ function fillForms() {
   setSecret(uf.token, up.token);
   const rl = config.rollout || {}, rf = $("#rollForm");
   uf.installs.checked = !!rl.enabled;
-  ["ota_radio", "usb_port", "temp_radio", "temp_radio2", "temp_radio_minutes"].forEach(k => rf[k].value = rl[k] ?? "");
+  ["temp_radio", "temp_radio2", "temp_radio_minutes"].forEach(k => rf[k].value = rl[k] ?? "");
   rf.method.value = rl.method || "tempradio"; showMethod(rf);
-  rf.connection.value = rl.connection || "tcp"; showUsbField();
   const op = config.ota_paths || {};
   $("#otaPaths").innerHTML = [["Runner", op.runner], ["Python", op.python], ["meshcli", op.meshcli], ["motatool", op.motatool],
     ["Run folder", op.work_dir], ["Release cache", op.cache_dir], ["Archive folders", (op.archive_dirs || []).join(", ") || "none"]]
@@ -1882,32 +1918,150 @@ function setSecret(input, v) { input.value = ""; input.dataset.secret = v === SE
 const secretVal = input => input.value === "" && input.dataset.secret ? SECRET : input.value;
 const num = v => v === "" ? null : Number(v);
 
-function showConnFields() {
-  const t = $("#connForm").type.value;
-  $$("#connForm [data-for]").forEach(el => el.classList.toggle("hidden", el.dataset.for !== t));
+// ------------------------------------------------------------- radios
+// [[radios]] in the config: each a connection and roles (poll, ota). The collector checks
+// whether a radio can send OTA updates when it is saved (status.radios[].check).
+const ROLE_LABEL = {poll: "Polls nodes", ota: "Sends OTA updates"};
+function radioCheckLine(c) {
+  if (!c) return '<span class="muted">OTA: not checked yet</span>';
+  const t = c.checked ? ` <span class="muted">· checked ${ago(c.checked, status.now)}</span>` : "";
+  if (c.ota === "ok") return `<span class="pill ok">Can send OTA updates</span>${c.firmware ? ` <span class="muted">${esc(c.firmware)}</span>` : ""}${t}`;
+  if (c.ota === "unknown") return `<span class="pill warn">OTA: couldn't check</span> ${esc(c.reason)}${t}`;
+  return `<span class="pill off">Can't send OTA updates</span> <span class="muted">${esc(c.reason)}</span>${t}`;
 }
-$("#connForm").type.addEventListener("change", showConnFields);
+function renderRadios() {
+  const c = status.companion, list = $("#radioList");
+  $("#pollRadioName").textContent = c.radio ? ` · ${c.radio}` : "";
+  const html = (status.radios || []).map(r => {
+    const poll = r.roles.includes("poll");
+    const conn = !poll ? "" : c.lent ? '<span class="pill info">Paused for an update</span>'
+      : c.connected ? `<span class="pill ok">Connected${c.name ? ` as ${esc(c.name)}` : ""}</span>`
+      : `<span class="pill bad">Disconnected</span>${c.error ? ` <span class="muted small">${esc(c.error)}</span>` : ""}`;
+    return `<div class="sched">
+      <div class="row"><h3>${esc(r.name)}</h3>${r.roles.map(x => `<span class="tag">${ROLE_LABEL[x] || esc(x)}</span>`).join(" ")}<span class="spacer"></span>
+        <button class="btn sm" data-act="radio-check" data-name="${esc(r.name)}">Check</button>
+        <button class="btn sm" data-act="radio-edit" data-name="${esc(r.name)}">Edit</button></div>
+      <div class="muted small" style="margin-top:4px">${esc(r.summary)}</div>
+      ${conn ? `<div class="small" style="margin-top:6px">${conn}</div>` : ""}
+      <div class="small" style="margin-top:6px" data-check="${esc(r.name)}">${radioCheckLine(r.check)}</div>
+    </div>`;
+  }).join("") || '<div class="muted small" style="margin-top:8px">No radios yet. Add the radio attached to this server, and the one that sends updates (it can be the same).</div>';
+  if (list.dataset.src !== html) { list.innerHTML = html; list.dataset.src = html; }
+}
+function renderOtaNotice() {
+  const n = $("#otaNotice"), rd = status.ota_ready || {};
+  const show = status.rollout?.enabled && rd.ok === false;
+  n.classList.toggle("hidden", !show);
+  if (!show) return;
+  const html = `<div class="row"><div><b>${rd.radio ? `${esc(rd.radio)} can't send OTA updates` : "No radio sends OTA updates"}</b>
+      <div class="small muted" style="margin-top:2px">${rd.radio ? esc(rd.reason.charAt(0).toUpperCase() + rd.reason.slice(1)) + "." : "Give a radio the Sends OTA updates role."} Installs and automatic updates wait until this is fixed.</div></div>
+      <span class="spacer"></span><a class="btn sm" href="#radios" data-goto="radios" data-target="radiosCard">Go to Radios</a></div>`;
+  if (n.dataset.src !== html) { n.innerHTML = html; n.dataset.src = html; }
+}
+const radioDlg = $("#radioDlg"), radioForm = $("#radioForm");
+let radioEditing = null;          // the config entry being edited (null: adding)
+radioDlg.addEventListener("click", e => { if (e.target.closest("[data-close]")) radioDlg.close(); });
+function showRadioFields() {
+  const t = radioForm.type.value;
+  $$("#radioForm [data-for]").forEach(el => el.classList.toggle("hidden", el.dataset.for !== t));
+  if (t === "serial") loadPorts();
+}
+radioForm.type.addEventListener("change", showRadioFields);
 async function loadPorts() {
-  const sel = $("#connForm").portSelect, cur = $("#connForm").port.value;
+  const sel = radioForm.portSelect, cur = radioForm.port.value;
   try {
     const d = await api("/api/serial-ports");
     sel.innerHTML = `<option value="">${d.ports.length ? "— detected ports —" : "No serial ports detected"}</option>` +
       d.ports.map(p => `<option value="${esc(p.path)}" ${p.path === cur ? "selected" : ""}>${esc(p.desc)}${p.target !== p.path ? " → " + esc(p.target) : ""}</option>`).join("");
   } catch {}
 }
-$("#connForm").portSelect.addEventListener("change", e => { if (e.target.value) $("#connForm").port.value = e.target.value; });
-
-$("#connForm").addEventListener("submit", async e => {
-  e.preventDefault(); const f = e.target, t = f.type.value;
-  const body = {type: t};
-  if (t === "serial") Object.assign(body, {port: f.port.value, baudrate: num(f.baudrate.value)});
-  if (t === "tcp") Object.assign(body, {host: f.host.value, port: num(f.port_tcp.value) ?? 5000});
-  if (t === "ble") Object.assign(body, {address: f.address.value, pin: secretVal(f.pin)});
-  for (const k of ["port", "baudrate", "host", "address", "pin"]) if (!(k in body)) body[k] = null;
-  try { await api("/api/config/connection", {method: "PUT", body}); await loadConfig(); setMsg($("#connMsg"), "Saved, connecting…", true); setTimeout(refresh, 1500); }
-  catch (err) { setMsg($("#connMsg"), err.message, false); }
+radioForm.portSelect.addEventListener("change", e => { if (e.target.value) radioForm.port.value = e.target.value; });
+function radioRoleNote() {
+  const others = (config.radios || []).filter(r => r !== radioEditing);
+  const note = ["poll", "ota"].filter(x => radioForm["role_" + x].checked)
+    .map(x => [x, others.find(r => (r.roles || []).includes(x))]).filter(([, r]) => r)
+    .map(([x, r]) => `${esc(r.name)} no longer ${x === "poll" ? "polls nodes" : "sends OTA updates"}; only one radio can.`);
+  $("#radioRoleNote").innerHTML = note.join(" ");
+}
+radioForm.addEventListener("change", e => { if (e.target.name?.startsWith("role_")) radioRoleNote(); });
+function openRadio(name) {
+  radioEditing = name ? (config.radios || []).find(r => r.name === name) || null : null;
+  const r = radioEditing || {type: "serial", roles: (config.radios || []).length ? [] : ["poll"]};
+  radioForm.reset();
+  $("#radioTitle").textContent = radioEditing ? `Edit ${r.name}` : "Add radio";
+  radioForm.name.value = r.name || "";
+  radioForm.type.value = r.type || "serial";
+  radioForm.port.value = (r.type || "serial") === "serial" ? r.port || "" : "";
+  radioForm.port_tcp.value = r.type === "tcp" ? r.port || "" : "";
+  radioForm.baudrate.value = r.baudrate || ""; radioForm.host.value = r.host || "";
+  radioForm.address.value = r.address || ""; radioForm.ota_host.value = r.ota_host || "";
+  setSecret(radioForm.pin, r.pin);
+  ["poll", "ota"].forEach(x => radioForm["role_" + x].checked = (r.roles || []).includes(x));
+  $("#radioDelete").classList.toggle("hidden", !radioEditing);
+  const live = radioEditing && (status.radios || []).find(x => x.name === r.name);
+  $("#radioCheck").innerHTML = live ? radioCheckLine(live.check) : "";
+  $("#radioMsg").textContent = "";
+  showRadioFields(); radioRoleNote(); radioDlg.showModal();
+}
+$("#radioAdd").onclick = () => openRadio(null);
+function radioEntry() {
+  const f = radioForm, t = f.type.value;
+  const e = {name: f.name.value.trim(), type: t, roles: ["poll", "ota"].filter(x => f["role_" + x].checked)};
+  if (radioEditing) e.was = radioEditing.name;
+  if (t === "serial") Object.assign(e, {port: f.port.value.trim(), baudrate: num(f.baudrate.value), ota_host: f.ota_host.value.trim()});
+  if (t === "tcp") Object.assign(e, {host: f.host.value.trim(), port: num(f.port_tcp.value) ?? 5000});
+  if (t === "ble") Object.assign(e, {address: f.address.value.trim(), pin: secretVal(f.pin)});
+  return e;
+}
+async function saveRadios(radios) {
+  await api("/api/radios", {method: "PUT", body: {radios}});
+  await loadConfig(); await refresh();
+}
+// The collector checks a saved radio in the background; show the result when it lands.
+async function awaitCheck(name, since) {
+  $("#radioCheck").innerHTML = '<span class="muted">Checking whether it can send OTA updates…</span>';
+  for (let i = 0; i < 30 && radioDlg.open; i++) {
+    await new Promise(r => setTimeout(r, 2000));
+    await refresh();
+    const c = (status.radios || []).find(x => x.name === name)?.check;
+    if (c?.checked && c.checked >= since) { $("#radioCheck").innerHTML = radioCheckLine(c); return; }
+  }
+}
+radioForm.addEventListener("submit", async e => {
+  e.preventDefault();
+  const entry = radioEntry(), since = Date.now() / 1000 - 1;
+  // A role moves: only one radio polls and one sends updates.
+  const radios = (config.radios || []).filter(r => r !== radioEditing).map(r => ({...r, was: r.name,
+    roles: (r.roles || []).filter(x => !entry.roles.includes(x))}));
+  const i = radioEditing ? config.radios.indexOf(radioEditing) : radios.length;
+  radios.splice(i, 0, entry);
+  try {
+    await saveRadios(radios);
+    setMsg($("#radioMsg"), "Saved", true);
+    radioEditing = (config.radios || []).find(r => r.name === entry.name) || null;
+    $("#radioTitle").textContent = `Edit ${entry.name}`; $("#radioDelete").classList.remove("hidden");
+    await awaitCheck(entry.name, since);
+  } catch (err) { setMsg($("#radioMsg"), err.message, false); }
 });
-$("#reconnectBtn").onclick = async () => { await api("/api/companion/reconnect", {method: "POST", body: {}}); setMsg($("#connMsg"), "Reconnecting…", true); setTimeout(refresh, 2000); };
+$("#radioDelete").onclick = async () => {
+  if (!radioEditing || !confirm(`Delete radio ${radioEditing.name}?`)) return;
+  try {
+    await saveRadios((config.radios || []).filter(r => r !== radioEditing).map(r => ({...r, was: r.name})));
+    radioDlg.close();
+  } catch (err) { setMsg($("#radioMsg"), err.message, false); }
+};
+$("#radioList").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-act]"); if (!b) return;
+  if (b.dataset.act === "radio-edit") return openRadio(b.dataset.name);
+  if (b.dataset.act === "radio-check") {
+    const line = $(`#radioList [data-check="${CSS.escape(b.dataset.name)}"]`);
+    b.disabled = true; line.innerHTML = '<span class="muted">Checking…</span>';
+    try { await api(`/api/radios/${encodeURIComponent(b.dataset.name)}/check`, {method: "POST", body: {}}); }
+    catch (err) { line.innerHTML = `<span class="err">${esc(err.message)}</span>`; }
+    b.disabled = false; $("#radioList").dataset.src = ""; refresh();
+  }
+});
+$("#reconnectBtn").onclick = async () => { await api("/api/companion/reconnect", {method: "POST", body: {}}); setMsg($("#connMsg"), " Reconnecting…", true); setTimeout(refresh, 2000); };
 
 function influxBody() { const f = $("#influxForm"); return {url: f.url.value, org: f.org.value, bucket: f.bucket.value, token: secretVal(f.token)}; }
 $("#influxForm").addEventListener("submit", async e => {
@@ -1939,26 +2093,9 @@ function showProvider() {
   f.provider.disabled = gh;
 }
 $("#updForm").repo.addEventListener("input", showProvider);
-function showUsbField() {
-  const f = $("#rollForm"), usb = f.connection.value === "usb";
-  f.querySelector("[data-usb]").classList.toggle("hidden", !usb);
-  f.querySelectorAll("[data-hint]").forEach(el => el.classList.toggle("hidden", el.dataset.hint !== f.connection.value));
-  if (usb) loadUsbPorts();
-}
-async function loadUsbPorts() {
-  const f = $("#rollForm"), cur = f.usb_port.value;
-  try {
-    const d = await api("/api/serial-ports");
-    f.usbSelect.innerHTML = `<option value="">${d.ports.length ? "— detected ports —" : "No serial ports detected"}</option>` +
-      d.ports.map(p => `<option value="${esc(p.path)}" ${p.path === cur ? "selected" : ""}>${esc(p.desc)}${p.target !== p.path ? " → " + esc(p.target) : ""}</option>`).join("");
-  } catch {}
-}
-$("#rollForm").connection.addEventListener("change", showUsbField);
-$("#rollForm").usbSelect.addEventListener("change", e => { if (e.target.value) $("#rollForm").usb_port.value = e.target.value; });
 $("#rollForm").addEventListener("submit", async e => {
   e.preventDefault(); const f = e.target;
-  const body = {ota_radio: f.ota_radio.value, connection: f.connection.value,
-                usb_port: f.usb_port.value, temp_radio: f.temp_radio.value, temp_radio_minutes: num(f.temp_radio_minutes.value),
+  const body = {temp_radio: f.temp_radio.value, temp_radio_minutes: num(f.temp_radio_minutes.value),
                 method: f.method.value, temp_radio2: f.temp_radio2.value};
   try { await api("/api/config/rollout", {method: "PUT", body}); await loadConfig();
         setMsg($("#rollMsg"), RO_BUSY.includes(status?.rollout?.status) ? "Saved; the running update keeps its settings" : "Saved", true); refresh(); }
@@ -2132,7 +2269,8 @@ function renderLocal() {
   $("#localWhen").textContent = !L.interval ? "collection off" : L.ts ? `updated ${ago(L.ts, status.now)}` : "";
   $("#localRefresh").disabled = !c.connected || !L.interval;
   const notes = [];
-  if (!c.connected) notes.push("Companion not connected.");
+  if (c.lent) notes.push("Paused: the radio is in use for a firmware update.");
+  else if (!c.connected) notes.push(c.configured ? "Not connected." : "No radio polls the nodes; give one that role above.");
   if (L.error) notes.push(`Error: ${esc(L.error)}`);
   if (L.unsupported?.length) notes.push(`Not supported by this companion's firmware: ${esc(L.unsupported.join(", "))}.`);
   $("#localNote").innerHTML = notes.length ? `<div style="margin-top:10px">${notes.join(" ")}</div>` : "";

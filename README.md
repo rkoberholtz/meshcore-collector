@@ -39,7 +39,7 @@ The installer:
 - prints the URL
 
 Then open `http://<server>:8080/` and set things up:
-1. **Companion radio:** check the serial port (or switch to TCP/BLE).
+1. **Radios:** check the radio the installer added (serial port, or switch to TCP/BLE).
 2. **InfluxDB:** enter the URL, org, bucket and token, then click *Test connection*.
 3. **Repeaters:** click *Add repeater* and pick from the repeaters the companion
    has heard. This fills in the key prefix, so the name is just a label you can change.
@@ -71,12 +71,16 @@ screen, field and feature, and the **?** next to each card opens it at that card
     delete them; pick a node's group in its editor. The list shows each group as a
     collapsible section with ungrouped nodes last (stored as `[groups] names` and each
     node's `group`)
-- **Companion radio:**
-  - live stats for this server's radio: battery, uptime, noise floor, RSSI and SNR,
+- **Radios:**
+  - every radio the collector uses (`[[radios]]`), each with its connection (serial, TCP
+    or BLE, with a picker for detected serial ports) and roles: **Polls nodes** (one radio)
+    and **Sends OTA updates** (at most one). One radio can do both; see
+    [One radio for polling and updates](#one-radio-for-polling-and-updates)
+  - whether each radio can send OTA updates, checked when it is saved (see
+    [The OTA check](#the-ota-check))
+  - live stats for the polling radio: battery, uptime, noise floor, RSSI and SNR,
     packets, airtime, contacts heard
-  - serial, TCP or BLE settings, with a picker for detected serial ports
-  - every contact the companion has heard, with a one-click *Add* for repeaters
-    and companions
+  - every contact it has heard, with a one-click *Add* for repeaters and companions
 - **InfluxDB:** URL, org, bucket and token, plus a *Test connection* button that does a
   real test write. Also shows the last write and the last error.
 - **Polling defaults:** interval, retries, timeout and low-battery back-off.
@@ -125,7 +129,7 @@ lists. A companion answers only if all of these are true:
 3. **It's switched on and in range.** Phones and handhelds come and go, so expect
    some failed polls. The *Companion reachability* panel shows when it answered.
 
-**Getting them to add you.** On the *Companion radio* tab, under **Let others add this
+**Getting them to add you.** On the *Radios* page, under **Let others add this
 companion**, you can:
 
 - **Send an advert.** Zero-hop reaches only nodes in direct range and costs almost
@@ -172,7 +176,7 @@ tagged `companion`. Both also carry `pubkey` (12 hex characters).
 
 **Local stats** are collected every 60 seconds by default
 (`[poll] local_stats_interval_seconds`; 0 turns it off). The packet counters need
-recent companion firmware. On older firmware the Companion radio tab lists what isn't
+recent companion firmware. On older firmware the Radios page lists what isn't
 supported, and the rest is still collected.
 
 ## Does the repeater store telemetry history? Upstream: no. keymind/Cascade: a little.
@@ -274,16 +278,16 @@ Nothing is sent to the nodes beyond those queries unless you install an update (
 
 With a `[rollout]` block (see `config.example.toml`), an **Install** button appears next
 to "Update ready". It runs upstream MeshCore's `tools/lora_ota/lora_ota.py` with that
-node's delta, through a separate **OTA radio**: a `companion_radio_full` on the network (WiFi or Ethernet)
-that is both controller and seeder (ports 5000/5001/5002). The collector's own companion
-isn't used, because the updater moves its controller to a temporary OTA channel for the
-whole run. You need:
+node's delta, through the **OTA radio**: the radio with the `ota` role under Radios, a
+`companion_radio_full` on the network (WiFi or Ethernet) that is both controller and seeder
+(ports 5000/5001/5002). The updater moves it to a temporary OTA channel for the whole run.
+You need:
 
 - the updater checkout and a Python 3.10+ venv with `meshcore-cli` >= 1.6
   (`runner`, `python`, `meshcli`), and `motatool`,
 - the OTA radio on the LAN with both repeaters in its contacts. Its control link can be the network
-  (port 5000) or USB (`connection = "usb"`, `usb_port`); the update and its CLI always go
-  over the network (5001/5002), so it needs an IP address either way. On an ESP32 with auto-reset wiring,
+  (TCP port 5000) or USB; the update and its CLI always go over the network (5001/5002),
+  so a USB radio needs its IP address too (`ota_host`). On an ESP32 with auto-reset wiring,
   opening the USB port may reset it,
 - a `work_dir` the service user can write (the installed unit allows `/var/lib/meshcore-ota`),
 - the repeater's **admin** password in its node settings (passed to the updater in
@@ -340,6 +344,30 @@ the steps there, switched to direct while it is on the OTA channel, and put back
 relayed updates use the temporary channel. Its channel (`temp_radio2`, default
 `909.5,500,7,5`) is separate: at SF7 the node catches packets while it switches between both
 channels. On KM-Test (RAK4631) an 84 KB delta took about 6 minutes.
+
+### The OTA check
+
+So a problem shows up when a radio is set up rather than mid-update, the collector checks
+whether each radio can send updates: when it is saved, when **Check** is pressed, when the
+polling radio reconnects, daily for the OTA radio, and again right before every update.
+Bluetooth radios, TCP ports other than 5000 (virtual or shared companions such as openHop's)
+and USB radios without an IP address are ruled out from their settings alone, without
+contacting the host. Otherwise the collector reads the radio's console (port 5002): its
+banner must name a Full Companion with the same public key as the radio's companion
+connection, `ver` must answer, and a bare `tempradio` (a status query) must report
+temporary-radio support. Port 5001 is never probed. Results are kept in `radios.json` next
+to the state file. While the OTA radio can't send updates, the OTA updates page shows a
+notice linking to Radios, **Install** is disabled and automatic updates wait
+("OTA radio not ready") instead of counting failures.
+
+### One radio for polling and updates
+
+A Full Companion can hold both roles. While an update runs, the collector lends it to the
+updater: it finishes the poll in progress, disconnects, and pauses polling, adverts and
+local stats (the Poller pill turns blue). When the updater exits (success, failure or
+Cancel; its cleanup has already returned the radio to its normal channel) the collector
+reconnects and polls whatever came due. Grafana shows a gap for the run; the counters are
+cumulative, so only detail is lost.
 
 ### Automatic updates
 
