@@ -54,6 +54,7 @@ class Option:
     prefix: str = ""             # a fixed lead-in in the reply, dropped from the value
     max_len: int = MAX_TEXT
     forbid: str = ""             # characters the setting refuses
+    roundtrip: bool = True       # false when the reply is a listing, so no `set` can restore it
 
     def cmd_get(self) -> str:
         return self.get_cmd or f"get {self.key}"
@@ -202,8 +203,16 @@ BY_KEY = {o.key: o for o in OPTIONS}
 # ones it really has (`??: <key>` for the rest), so a candidate list that is a little generous
 # is safe: what isn't there is marked unsupported and hidden in the UI.
 
-_RADIO2, _RETRY, _BATT, _ACCESS, _ALERTS = (
-    "Radio 2", "Retries and clock", "Battery forwarding", "Access", "Alerts")
+_RADIO2, _RETRY, _BATT, _ACCESS = (
+    "Radio 2", "Retries and clock", "Battery forwarding", "Access")
+_POWER = "Operating hours"
+_BEACON = "Beacons"
+_RADIOX = "Radio extras"
+_SYS = "Watchdogs and reboots"
+_ROUTEX = "Routing extras"
+_MQTT = "MQTT"
+_RS232 = "RS232 bridge"
+_WEBUI = "Web UI (ESP32)"
 EXTRA_GROUP = "Extra commands"
 
 
@@ -226,20 +235,88 @@ KEYMIND = (
     Option("radio2.cross", "Relay across both profiles", _RADIO2, "bool",
            "Also copy packets to the other profile instead of keeping each on its own.",
            set_cmd="set radio2.cross {value}"),
-    Option("tx.reply", "Profile for replies", _RADIO2, "enum",
-           "Which profile the node uses when it answers.", choices=("radio", "radio2", "auto", "off"),
-           set_cmd="set tx.reply {value}"),
-    Option("radio2.status", "Second profile counters", _RADIO2, "readonly",
-           "Packets per profile, switches and measured switch time.", get_cmd="get radio2.status"),
+    Option("radio2.timing", "Second profile switching", _RADIO2, "readonly",
+           "Measured switching cost between the two profiles, and the tunings that set it.",
+           get_cmd="get radio2.timing"),
+    # Radio features the fork added on top of stock MeshCore, on the single-profile node.
+    Option("radio.timing", "Radio timing", _RADIOX, "readonly",
+           "Profile and timing diagnostics for the primary radio.", get_cmd="get radio.timing"),
+    Option("radio.preamble", "LoRa preamble length", _RADIOX, "readonly",
+           "How many preamble symbols the primary profile sends; set it as the fifth field of "
+           "`set radio`, or `auto` to let the firmware choose.", get_cmd="get radio.preamble"),
+    Option("radio.fem.rxgain", "FEM receive gain", _RADIOX, "bool",
+           "On boards with a front-end module, use its low-noise amplifier on receive.",
+           set_cmd="set radio.fem.rxgain {value}"),
+    Option("radio.fem.txgain", "FEM transmit gain", _RADIOX, "bool",
+           "On boards with a front-end module, use its power amplifier on transmit.",
+           set_cmd="set radio.fem.txgain {value}"),
+    Option("radio.rxps", "RX duty-cycle saving", _RADIOX, "text",
+           "`off`, `on`, or rx_us,sleep_us,level: sleep between receive windows. Radios without "
+           "the feature take it in software, at some cost in heard packets.",
+           set_cmd="set radio.rxps {value}", max_len=40),
+    Option("radio.rxps.config", "RX duty-cycle config", _RADIOX, "readonly",
+           "The full duty-cycle configuration as the firmware has it.", get_cmd="get radio.rxps.config"),
+    Option("radio.rxps.status", "RX duty-cycle counters", _RADIOX, "readonly",
+           "Window timings and how often the radio was asleep.", get_cmd="get radio.rxps.status"),
+    Option("radio.rxps.rfrx_disabled", "Duty cycle turned off RX", _RADIOX, "bool",
+           "Whether duty-cycle saving has been switched off because of missed packets.",
+           set_cmd="set radio.rxps.rfrx_disabled {value}"),
+    Option("rxps.wd", "Duty-cycle watchdog", _RADIOX, "readonly",
+           "The watchdog that turns duty-cycle saving back off when packets are missed.",
+           get_cmd="get rxps.wd"),
+    Option("preset", "Named radio presets", _RADIOX, "readonly",
+           "The saved radio presets and the active slot (`get preset <slot>` lists one). Add, "
+           "load and delete them with extra settings: `add preset <name> <slot> <radio>`, "
+           "`load preset <slot>`, `del preset <slot>`.", get_cmd="get preset"),
     Option("flood.retry.count", "Flood retry attempts", _RETRY, "int",
            "Retries after the original flood send; 0 turns flood retry off.", lo=0, hi=15,
            set_cmd="set flood.retry.count {value}"),
+    Option("flood.retry.path", "Flood retry path gate", _RETRY, "text",
+           "`off`, or the longest path (0-63 hashes) still eligible for a retry: short paths are "
+           "cheap to resend, long ones clog the mesh.",
+           set_cmd="set flood.retry.path {value}", max_len=4),
+    Option("flood.retry.group.path", "Group-data path gate", _RETRY, "text",
+           "The same limit for flood group-data packets: `off`, or 0-63.", set_cmd="set flood.retry.group.path {value}",
+           max_len=4),
+    Option("flood.retry.advert", "Retry adverts", _RETRY, "bool",
+           "Resend floods that carry a node advert (off by default: adverts are already periodic).",
+           set_cmd="set flood.retry.advert {value}"),
+    Option("flood.retry.prefixes", "Always-retry prefixes", _RETRY, "text",
+           "Up to 8 path hash prefixes, comma-separated, that are retried whatever the gates say.",
+           set_cmd="set flood.retry.prefixes {value}", max_len=60),
+    Option("flood.retry.bridge", "Retry across the bridge", _RETRY, "bool",
+           "Let retries cross the bridge to the other mesh.", set_cmd="set flood.retry.bridge {value}"),
+    Option("flood.retry.bucket", "Retry buckets", _RETRY, "text",
+           "`<bucket 1-6> <prefixes>`: per-bucket prefix lists, up to 17 each "
+           "(`1 a1b2c3,a4b5c6`; `1 none` clears one). The readback is a listing, so it is kept "
+           "out of the export's restore commands.", set_cmd="set flood.retry.bucket {value}",
+           max_len=90, roundtrip=False),
     Option("direct.retry.count", "Direct retry attempts", _RETRY, "int",
            "Retries after the original direct send; text messages keep their own, longer budget.",
            lo=1, hi=15, set_cmd="set direct.retry.count {value}"),
-    Option("retry.preset", "Retry preset", _RETRY, "text",
-           "A named bundle of retry settings for the whole node.", set_cmd="set retry.preset {value}",
+    Option("direct.retry", "Direct retry", _RETRY, "bool",
+           "Resend direct-routed packets when the downstream echo isn't heard (on by default).",
+           set_cmd="set direct.retry {value}"),
+    Option("direct.retry.heard", "Retry only unheard", _RETRY, "bool",
+           "Use the recent repeater table as the gate: prefixes heard recently below the SNR "
+           "margin are skipped. Repeater-only.", set_cmd="set direct.retry.heard {value}"),
+    Option("direct.retry.base", "First direct retry (ms)", _RETRY, "int",
+           "How long to wait before the first direct retry, 10-5000 ms.",
+           lo=10, hi=5000, set_cmd="set direct.retry.base {value}"),
+    Option("direct.retry.step", "Extra wait per retry (ms)", _RETRY, "int",
+           "Added to each subsequent retry's wait, 0-5000 ms.",
+           lo=0, hi=5000, set_cmd="set direct.retry.step {value}"),
+    Option("direct.retry.margin", "Retry SNR margin (dB)", _RETRY, "float",
+           "How far above the receive floor a neighbour must be before a retry is considered "
+           "unnecessary, 0-40 dB.", lo=0, hi=40, set_cmd="set direct.retry.margin {value}"),
+    Option("direct.retry.cr", "Retry coding rate ladder", _RETRY, "text",
+           "`on`, `off`, or four SNRs (cr4_min,cr5_min,cr7_min,cr8_max) that pick the coding rate "
+           "used for each retry, e.g. `10,7.5,2.5,2.5`.", set_cmd="set direct.retry.cr {value}",
            max_len=30),
+    Option("retry.preset", "Retry preset", _RETRY, "text",
+           "`infra`, `rooftop` or `mobile`: a bundle of direct and flood retry settings for the "
+           "whole node. Change any of the individual retry values and it reports `custom`.",
+           set_cmd="set retry.preset {value}", max_len=30),
     Option("clock.sync.mesh", "Time from the mesh", _RETRY, "bool",
            "Estimate the clock from neighbours' adverts after a restart.",
            set_cmd="set clock.sync.mesh {value}"),
@@ -253,6 +330,9 @@ KEYMIND = (
     Option("clock.sync.samples", "Clock samples", _RETRY, "int",
            "How many observations the estimate uses.", lo=3, hi=16,
            set_cmd="set clock.sync.samples {value}"),
+    Option("clock.sync.status", "Clock correction status", _RETRY, "readonly",
+           "What the estimator has measured: offset, drift and how many samples it keeps.",
+           get_cmd="get clock.sync.status"),
     Option("recent.repeater", "Recent repeater prefixes", _RETRY, "readonly",
            "Prefixes heard recently, and their weights (page them with recent.repeaters).",
            get_cmd="get recent.repeater"),
@@ -265,15 +345,42 @@ KEYMIND = (
     Option("battery.forward", "Battery and forwarding", _BATT, "readonly",
            "Battery voltage and what that allows: battery=55% mv=3660 repeat=allowed flood=allowed.",
            get_cmd="get battery.forward"),
+    Option("battery.profile", "Battery chemistry", _BATT, "enum",
+           "liion (3000-4200 mV), lifepo4 (2700-3550 mV, 2900 mV boot lock, 2700 mV cutoff) or "
+           "custom. This changes no charger: a 4.2 V Li-ion charger will still ruin a LiFePO4 cell.",
+           choices=("liion", "lifepo4", "custom"), set_cmd="set battery.profile {value}"),
     Option("battery.empty", "Battery empty (mV)", _BATT, "int",
-           "The voltage the node treats as 0 % when it works out a percentage.", lo=2000, hi=5000,
+           "The voltage the node treats as 0 % when it works out a percentage. Setting it picks "
+           "the custom profile.", lo=2000, hi=20000,
            set_cmd="set battery.empty {value}"),
     Option("battery.full", "Battery full (mV)", _BATT, "int",
-           "The voltage the node treats as 100 %.", lo=2000, hi=5000,
-           set_cmd="set battery.full {value}"),
-    Option("battery.cutoff", "Low-voltage cutoff", _BATT, "text",
-           "off, or a voltage in mV below which forwarding stops (three strikes before it does).",
-           set_cmd="set battery.cutoff {value}", max_len=8),
+           "The voltage the node treats as 100 %; at least 100 mV above empty.",
+           lo=2000, hi=20000, set_cmd="set battery.full {value}"),
+    Option("pwrmgt.cutoff", "Low-voltage cutoff (mV)", _BATT, "text",
+           "`off`, or 2500-4200: stop forwarding below this voltage (three strikes before it does).",
+           set_cmd="set pwrmgt.cutoff {value}", max_len=6),
+    Option("pwrmgt.bootlock", "Boot lock (mV)", _BATT, "text",
+           "`off`, or 2500-4200: refuse to boot below this voltage, so a flat pack isn't drained "
+           "starting the radio.", set_cmd="set pwrmgt.bootlock {value}", max_len=6),
+    Option("pwrmgt.bootmv", "Boot voltage", _BATT, "readonly",
+           "The voltage the node measured at boot.", get_cmd="get pwrmgt.bootmv"),
+    Option("pwrmgt.source", "Power source", _BATT, "readonly",
+           "USB, battery or solar, as the node sees it.", get_cmd="get pwrmgt.source"),
+    Option("pwrmgt.support", "Power management support", _BATT, "readonly",
+           "Which power-management features this build and board have.",
+           get_cmd="get pwrmgt.support"),
+    Option("battery.alert", "Battery alerts", _BATT, "text",
+           "`off`, `on`, or `on <region>`: announce low and critical battery to the alert channel.",
+           set_cmd="set battery.alert {value}", max_len=20),
+    Option("battery.alert.region", "Battery alert region", _BATT, "readonly",
+           "The region the battery announcements are scoped to, or <unset>.",
+           get_cmd="get battery.alert.region"),
+    Option("battery.alert.low", "Low battery alert (%)", _BATT, "int",
+           "Percentage that counts as low, 1-100.", lo=1, hi=100,
+           set_cmd="set battery.alert.low {value}"),
+    Option("battery.alert.critical", "Critical battery alert (%)", _BATT, "int",
+           "Percentage that counts as critical, 0-99.", lo=0, hi=99,
+           set_cmd="set battery.alert.critical {value}"),
     Option("guest", "Guest logins", _ACCESS, "bool",
            "Allow guests on the guest password (off means only the admin password works).",
            set_cmd="set guest {value}"),
@@ -284,19 +391,104 @@ KEYMIND = (
     Option("telemetry.access", "Telemetry access", _ACCESS, "enum",
            "all = anyone who asks, acl = only keys on the node's list.",
            choices=("all", "acl"), set_cmd="set telemetry.access {value}"),
-    Option("alerts", "Channel alerts", _ALERTS, "bool",
-           "Send low battery, shutdown and restart notices to a channel.",
-           set_cmd="set alerts {value}"),
-    Option("alert.channel", "Alert channel", _ALERTS, "text",
-           "The channel name alerts go to, e.g. #alerts.", set_cmd="set alert.channel {value}",
-           max_len=30),
+    Option("acl", "Access list", _ACCESS, "readonly",
+           "Keys allowed to log in and what each may do (`get acl <page>` pages through a long "
+           "list). Change it with the `setperm` extra command.", get_cmd="get acl"),
+    Option("power.schedule", "Operating schedule", _POWER, "text",
+           "`off` disables both operating filters; `get power.schedule` shows the combined "
+           "policy and the next decision.", set_cmd="set power.schedule {value}", max_len=8),
+    Option("power.hours", "Operating hours (UTC)", _POWER, "text",
+           "`off`, or a window like `08:00-18:00` (`22:00-06:00` works, `24:00` is accepted). The "
+           "node sleeps outside it.", set_cmd="set power.hours {value}", max_len=20),
+    Option("power.hours.offset", "Hours offset (min)", _POWER, "int",
+           "Minutes east of UTC for the hour window, -720 to 840; fixed, so it ignores daylight "
+           "saving.", lo=-720, hi=840, set_cmd="set power.hours.offset {value}"),
+    Option("power.daylight", "Daylight only", _POWER, "bool",
+           "Sleep outside daylight, worked out from the node's latitude, longitude and the UTC "
+           "clock.", set_cmd="set power.daylight {value}"),
+    Option("power.emergency", "Emergency low battery", _POWER, "enum",
+           "auto = sleep below 5 % and wake at 7 %, on = force the 15-minutes-an-hour cycle, "
+           "off = never.", choices=("auto", "on", "off"), set_cmd="set power.emergency {value}"),
+    Option("power.awake", "Stay awake (minutes)", _POWER, "int",
+           "Keep the node awake for this many minutes, overriding every schedule; 0 cancels, "
+           "10080 is the maximum and a reboot clears it. Held in RAM.",
+           lo=0, hi=10080, set_cmd="set power.awake {value}"),
+    Option("beacon.interval", "Text beacon cycle", _BEACON, "enum",
+           "Hours between transmit-only text beacon cycles, with each slot staggered inside it.",
+           choices=("12", "24", "36", "48"), set_cmd="set beacon.interval {value}"),
+    Option("rx.watchdog", "RX inactivity watchdog", _SYS, "bool",
+           "Restart if nothing is received for a day: a node that stopped hearing is usually "
+           "stuck. Repeater-only.", set_cmd="set rx.watchdog {value}"),
+    Option("system.watchdog", "System watchdog (nRF52)", _SYS, "bool",
+           "Restart if the firmware stops petting the hardware watchdog.",
+           set_cmd="set system.watchdog {value}"),
+    Option("reboot.interval", "Scheduled reboot (hours)", _SYS, "int",
+           "Restart every N hours; 0 leaves it off.", lo=0, hi=255,
+           set_cmd="set reboot.interval {value}"),
+    Option("flood.channel.data", "Forward group data", _ROUTEX, "bool",
+           "Relay flood packets that carry channel data.",
+           set_cmd="set flood.channel.data {value}"),
+    Option("flood.channel.data.hops", "Group data hop limit", _ROUTEX, "text",
+           "`all`, or 1-7 hops: stop relaying group data that has already travelled that far.",
+           set_cmd="set flood.channel.data.hops {value}", max_len=3),
+    Option("flood.moderation", "Moderation rules", _ROUTEX, "text",
+           "`<channel> <sender> <action>`: drop or hold flood channel text (e.g. `#general * drop`). "
+           "`get flood.moderation` lists the rules in force, so it is kept out of the export's "
+           "restore commands.", set_cmd="set flood.moderation {value}", max_len=90,
+           roundtrip=False),
+    Option("mqtt.enabled", "MQTT uplink", _MQTT, "bool",
+           "Publish what this node hears to the MQTT brokers in its config.",
+           set_cmd="set mqtt.enabled {value}"),
+    Option("mqtt.rx", "Uplink received packets", _MQTT, "bool",
+           "Send received packets to MQTT.", set_cmd="set mqtt.rx {value}"),
+    Option("mqtt.tx", "Uplink transmitted packets", _MQTT, "enum",
+           "on = everything this node sends, advert = its own adverts only, off = nothing.",
+           choices=("on", "off", "advert"), set_cmd="set mqtt.tx {value}"),
+    Option("mqtt.advert.verify", "Verify adverts before uplink", _MQTT, "bool",
+           "Check the Ed25519 signature of each advert and skip the ones that fail.",
+           set_cmd="set mqtt.advert.verify {value}"),
+    Option("mqtt.ntp", "NTP server", _MQTT, "text",
+           "Where the node gets the time for its MQTT timestamps; `none` to use the default.",
+           set_cmd="set mqtt.ntp {value}", max_len=60),
+    Option("mqtt.status", "MQTT status", _MQTT, "readonly",
+           "Whether the uplink is running, and the last error if it isn't.", get_cmd="get mqtt.status"),
+    Option("rs232.enabled", "RS232 bridge enabled", _RS232, "bool",
+           "Turn the serial bridge on or off, keeping its settings.",
+           set_cmd="set rs232.enabled {value}"),
+    Option("rs232.heartbeat", "RS232 heartbeat", _RS232, "bool",
+           "Send a heartbeat down the serial link so the other side knows the mesh is alive.",
+           set_cmd="set rs232.heartbeat {value}"),
+    Option("rs232.autosleep", "RS232 auto standby", _RS232, "enum",
+           "on = sleep when the serial peer is idle, off = stay awake, force = sleep now.",
+           choices=("on", "off", "force"), set_cmd="set rs232.autosleep {value}"),
+    Option("rs232.idle", "RS232 idle time (s)", _RS232, "int",
+           "Idle seconds before auto standby, 60-3600.", lo=60, hi=3600,
+           set_cmd="set rs232.idle {value}"),
+    Option("rs232.transport", "RS232 transport", _RS232, "readonly",
+           "The local transport state: ready, off or faulted.", get_cmd="get rs232.transport"),
+    Option("rs232.status", "RS232 status", _RS232, "readonly",
+           "Link state, heartbeat count and why it last slept or woke.", get_cmd="get rs232.status"),
+    Option("bridge.uart", "Bridge UART", _RS232, "text",
+           "Which hardware UART the bridge uses on boards that let you choose (RAK4631: 1 or 2).",
+           set_cmd="set bridge.uart {value}", max_len=2),
+    Option("bridge.format", "Bridge wire format", _RS232, "enum",
+           "wrapped = the original framing; raw = the bare mesh packet.", choices=("wrapped", "raw"),
+           set_cmd="set bridge.format {value}"),
+    Option("bridge.running", "Bridge running", _RS232, "readonly",
+           "Whether the bridge is up right now, as opposed to just enabled.",
+           get_cmd="get bridge.running"),
+    Option("webui", "Browser configuration portal", _WEBUI, "bool",
+           "Serve a web configuration page from the node itself (ESP32 builds); `start webconfig` "
+           "opens it now, and the WiFi settings are under extra settings (`wifi.ssid`, "
+           "`wifi.pwd`).", set_cmd="set webui {value}"),
 )
 
 VARIANTS = (
     Variant("", "Stock MeshCore", "The settings in the upstream MeshCore repeater firmware."),
     Variant("keymind", "Keymind Cascade (1.18+)",
-            "Cascade adds a second radio profile, retry budgets, clock correction from the mesh, "
-            "battery-aware forwarding, guest access and channel alerts.", KEYMIND),
+            "Cascade adds a second radio profile, direct and flood retry tuning, clock correction "
+            "from the mesh, battery and power management, operating hours, guest access, MQTT and "
+            "the RS232 bridge.", KEYMIND),
 )
 VARIANTS_BY_ID = {v.id: v for v in VARIANTS}
 EXTRA_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")

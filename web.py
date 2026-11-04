@@ -558,8 +558,11 @@ class Api:
                 settings[o.key] = ncfg.MASK
                 continue          # a secret is not written back out of the server
             settings[o.key] = value
-            if o.set_cmd:
-                commands.append(o.cmd_set(value))
+            if o.set_cmd and o.roundtrip:
+                try:
+                    commands.append(o.cmd_set(value))
+                except (TypeError, ValueError, KeyError):
+                    pass          # a value the node reported but this form can't rebuild
         body = json.dumps({
             "node": rpt.name,
             "read": (datetime.datetime.fromtimestamp(snap["ts"]).astimezone()

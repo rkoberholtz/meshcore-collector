@@ -618,9 +618,10 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
           The node's normal polls wait until it is done. You can close the window while it runs and come back
           to it. The <b>↻</b> next to a setting reads just that one, which takes a few seconds.</dd>
         <dt>Firmware</dt><dd>Which firmware the node runs, when it isn't stock MeshCore. Choosing a variant
-          adds the settings that build has (Keymind's Cascade, for one: a second radio profile, retry
-          budgets, clock correction from the mesh, battery-aware forwarding, guest access, alerts). Settings
-          the node answers <code>??:</code> for are hidden; nothing else changes.</dd>
+          adds that build's settings — Keymind's Cascade brings 84: a second radio profile, direct and flood
+          retry tuning, its own radio and duty-cycle features, mesh clock correction, battery and power
+          management, operating hours, guest access, MQTT and the RS232 bridge. Settings the node answers
+          <code>??:</code> for are hidden; nothing else changes.</dd>
         <dt>Extra settings</dt><dd>Any other setting the firmware has, by its CLI name, separated by commas.
           Each is read with <code>get &lt;name&gt;</code>, written with <code>set &lt;name&gt; &lt;value&gt;</code>
           and shown as plain text. <b>Save and read the new ones</b> stores them in the collector's config for

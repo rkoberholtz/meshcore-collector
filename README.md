@@ -124,18 +124,35 @@ counted at the bottom and hidden behind a toggle.
 
 **Firmware variants.** Some builds add settings stock MeshCore doesn't have. Give a repeater a
 `firmware` in the window (or `firmware = "keymind"` in `config.toml`) and that build's settings
-join its list: Keymind's Cascade, for instance, adds a second radio profile (`radio2`,
-`radio2.cross`, `tx.reply`), retry budgets (`flood.retry.count`, `direct.retry.count`,
-`retry.preset`), clock correction from the mesh (`clock.sync.*`), battery-aware forwarding
-(`repeat.battery`, `flood.battery`, `battery.*`), guest access (`guest`, `telemetry.access`)
-and channel alerts (`alerts`, `alert.channel`). The node answers `??: <key>` for anything its
-build lacks, and those rows stay hidden — so correcting the list is never needed.
+join its list. Keymind's Cascade brings 84 of them, grouped as they appear in the firmware's
+own `docs/cli_commands.md`:
 
-**Extra settings** cover the rest: any CLI name in `extra_settings` (or typed into the window)
-is read with `get <name>` and written with `set <name> <value>`, shown as plain text. Use that
-for a setting the variant tables don't know, or for one with a form of its own
-(`set battery.cutoff off`). Both are saved in `config.toml`, per repeater, and *Save and read
-the new ones* reads whatever the list just gained.
+- **Radio 2** — `radio2`, `radio2.cross`, `radio2.timing`: a second LoRa profile and the
+  measured cost of switching between the two.
+- **Radio extras** — `radio.preamble`, `radio.fem.rxgain`/`.txgain`, the `radio.rxps.*`
+  duty-cycle family, `preset` (named radio presets) and `radio.timing`.
+- **Retries and clock** — `direct.retry` with `heard`, `base`, `step`, `margin`, `cr` and
+  `count`; `flood.retry` with `count`, `path`, `group.path`, `advert`, `prefixes`, `ignore`,
+  `bridge` and `bucket`; `retry.preset`; `recent.repeaters`; the `clock.sync.*` estimator.
+- **Battery forwarding** — `repeat.battery`, `flood.battery`, `battery.forward`, the
+  `battery.empty`/`.full` endpoints, `battery.profile` (li-ion, LiFePO4, custom), the
+  `battery.alert.*` thresholds and the nRF52 `pwrmgt.cutoff`/`bootlock` pair.
+- **Operating hours** — `power.schedule`, `power.hours` and its offset, `power.daylight`,
+  `power.emergency`, `power.awake`: sleeping outside a window, at night, or at 5 %.
+- **Access** — `guest`, guest sessions and logins, `telemetry.access`, the ACL listing.
+- **Beacons**, **Watchdogs and reboots**, **Routing extras** (`flood.channel.data*`,
+  `flood.moderation`), **MQTT** (`mqtt.enabled`, `rx`, `tx`, `advert.verify`, `ntp`),
+  **RS232 bridge** (`rs232.*`, `bridge.uart`, `bridge.format`) and the ESP32 **Web UI**.
+
+The node answers `??: <key>` for anything its build lacks, and those rows stay hidden — which
+is why the list can cover the whole documented CLI without lying about your firmware.
+
+**Extra settings** cover everything that isn't a plain setting: a command the variant table
+doesn't know, or one with a form of its own (`set battery.cutoff off`, `setperm <pubkey> 2`,
+`add preset <name> <slot> <radio>`). Any CLI name in `extra_settings` (or typed into the
+window) is read with `get <name>` and written with `set <name> <value>`, shown as plain text.
+Both are saved in `config.toml`, per repeater, and *Save and read the new ones* reads whatever
+the list just gained.
 
 *Export* downloads a JSON file with the values as last read, the `set` commands that would
 restore them, and lists of what the node lacks and what failed. The guest password and bridge
