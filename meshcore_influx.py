@@ -103,7 +103,8 @@ class BatteryPolicy:
 # Keys that may be set in [poll] and overridden per [[repeater]].
 POLICY_KEYS = ("interval_seconds", "low_battery_mv", "recover_battery_mv",
                "low_battery_interval_seconds", "low_battery_skip")
-REPEATER_KEYS = ("name", "password", "pubkey_prefix", "enabled", *REQUEST_KINDS, "history", "group")
+REPEATER_KEYS = ("name", "password", "pubkey_prefix", "enabled", *REQUEST_KINDS, "history", "group",
+                 "firmware", "extra_settings")
 COMPANION_KEYS = ("name", "pubkey_prefix", "enabled", "location", "group")
 MAX_GROUP_NAME = 40
 NODE_SECTIONS = {"repeater": REPEATER_KEYS, "companion": COMPANION_KEYS}   # TOML [[section]] -> keys
@@ -129,6 +130,8 @@ class NodeCfg:
     interval: int = 900
     battery: BatteryPolicy = field(default_factory=BatteryPolicy)
     group: str = ""                 # the user's own grouping for the Nodes list ("" = ungrouped)
+    firmware: str = ""              # a firmware variant's id (nodeconfig.py); "" = stock MeshCore
+    extra: tuple = ()               # extra CLI settings this node has that the catalogue doesn't
 
 
 def _int(v, what: str, minimum: int = 0) -> int:
@@ -165,6 +168,12 @@ def build_node(raw: dict, poll: dict, kind: str = "repeater") -> NodeCfg:
     prefix = str(raw.get("pubkey_prefix", "")).strip().lower()
     if prefix and any(c not in "0123456789abcdef" for c in prefix):
         raise ValueError(f"{name}: pubkey_prefix must be hex")
+    firmware = str(raw.get("firmware", "") or "").strip().lower()
+    try:
+        ncfg.variant(firmware)
+        extra = ncfg.extra_keys(raw.get("extra_settings", ()))
+    except ValueError as e:
+        raise ValueError(f"{name}: {e}") from None
     if kind == "companion":
         # Companions only answer telemetry requests; there is no login.
         raw = {**raw, "status": False, "telemetry": True, "neighbours": False, "history": False}
@@ -182,6 +191,8 @@ def build_node(raw: dict, poll: dict, kind: str = "repeater") -> NodeCfg:
         interval=_int(eff["interval_seconds"] or 900, f"{name}: interval_seconds", 60),
         battery=pol,
         group=str(raw.get("group", "") or "").strip()[:MAX_GROUP_NAME],
+        firmware=firmware,
+        extra=extra,
     )
 
 
@@ -1305,23 +1316,40 @@ class Collector:
             raise ValueError(f"no repeater named {name!r}")
         return rpt
 
-    def request_config_read(self, name: str) -> dict:
-        """Start reading every setting of a repeater in the background; progress in
-        config_jobs[name]. Returns the job (already running if it was)."""
-        self.repeater(name)
+    @staticmethod
+    def _config_options(rpt: NodeCfg) -> tuple:
+        """The settings this node's catalogue has: stock, its firmware variant and its extras."""
+        return ncfg.options_for(rpt.firmware, rpt.extra)
+
+    def request_config_read(self, name: str, keys=None) -> dict:
+        """Start reading a repeater's settings in the background; progress in config_jobs[name].
+        keys reads just those settings, None reads the lot. Returns the job (already running
+        if it was)."""
+        rpt = self.repeater(name)
+        opts = self._config_options(rpt)
+        if keys:
+            chosen = {ncfg.lookup(k, rpt.firmware, rpt.extra).key for k in keys}
+            opts = tuple(o for o in opts if o.key in chosen)
         job = self.config_jobs.get(name)
         if job and job.get("state") == "reading":
             return job
-        self.config_jobs[name] = {"state": "reading", "done": 0, "total": len(ncfg.OPTIONS),
+        self.config_jobs[name] = {"state": "reading", "done": 0, "total": len(opts),
+                                  "keys": [o.key for o in opts],
                                   "cmd": "", "no_reply": 0, "started": time.time(),
                                   "finished": None, "error": ""}
-        task = asyncio.get_running_loop().create_task(self._read_config(name))
+        task = asyncio.get_running_loop().create_task(self._read_config(name, keys))
         self._config_tasks[name] = task
         task.add_done_callback(lambda _t, name=name: self._config_tasks.pop(name, None))
         return self.config_jobs[name]
 
-    async def _read_config(self, name: str) -> None:
-        job, opts = self.config_jobs[name], ncfg.OPTIONS
+    async def _read_config(self, name: str, keys=None) -> None:
+        job = self.config_jobs[name]
+        try:
+            rpt = self.repeater(name)
+        except ValueError as e:
+            job.update(state="error", cmd="", error=str(e), finished=time.time())
+            return
+        opts = [o for o in self._config_options(rpt) if not keys or o.key in set(keys)]
 
         def progress(i, cmd, reply):
             job["done"], job["cmd"] = i + 1, cmd
@@ -1336,7 +1364,9 @@ class Collector:
             log.warning("%s: reading its settings failed: %s", name, e)
             return
         got = {o.key: ncfg.parse(o, r) for o, r in zip(opts, replies)}
-        self.node_config[name] = {"ts": time.time(), "opts": got}
+        snap = self.node_config.setdefault(name, {"ts": time.time(), "opts": {}})
+        snap["opts"].update(got)
+        snap["ts"] = time.time()
         self._save_node_config()
         job.update(state="done", cmd="", finished=time.time())
         log.info("%s: read %d settings (%d not answered, %d not supported)",
@@ -1346,8 +1376,8 @@ class Collector:
         """Change one setting on a repeater and read it back. -> its cache entry plus
         {"changed": did the node end up with what was asked}. Raises ValueError when the
         value is wrong or the node refused it, RuntimeError when it didn't answer."""
-        self.repeater(name)
-        opt = ncfg.get(key)
+        rpt = self.repeater(name)
+        opt = ncfg.lookup(key, rpt.firmware, rpt.extra)
         wanted = ncfg.clean(opt, value)
         reply, back = await self.node_cli(name, [opt.cmd_set(wanted), opt.cmd_get()], timeout=240)
         entry, why = ncfg.parse(opt, back), ncfg.problem(reply)

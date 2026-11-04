@@ -124,6 +124,10 @@ telemetry = true
 neighbours = true
 # history = true               # keymind/Cascade firmware + admin password: backfill missed
                                # polls from the repeater's 7-day half-hourly battery/temp history
+# firmware = "keymind"         # the node's own settings window (Manage) also lists the settings
+                               # this firmware adds on top of stock MeshCore; omit for stock
+# extra_settings = ["flood.retry.ignore"]   # any other setting the firmware has, by CLI name:
+                               # read with `get <name>`, written with `set <name> <value>`
 
 # [[repeater]]
 # name = "Hilltop"

@@ -45,7 +45,8 @@ POLL_KEYS = {"interval_seconds": int, "retries": int, "timeout_seconds": float,
 REPEATER_KEYS = {"name": str, "password": str, "pubkey_prefix": str, "enabled": bool,
                  "status": bool, "telemetry": bool, "neighbours": bool, "history": bool,
                  "interval_seconds": int, "low_battery_mv": int, "recover_battery_mv": int,
-                 "low_battery_interval_seconds": int, "low_battery_skip": list, "group": str}
+                 "low_battery_interval_seconds": int, "low_battery_skip": list, "group": str,
+                 "firmware": str, "extra_settings": list}
 COMPANION_KEYS = {"name": str, "pubkey_prefix": str, "enabled": bool, "location": bool,
                   "interval_seconds": int, "low_battery_mv": int, "recover_battery_mv": int,
                   "low_battery_interval_seconds": int, "group": str}
@@ -411,7 +412,9 @@ class Api:
         kind, i = self._find(raw, request.match_info["name"])
         old = raw[kind][i]
         # Override fields absent from the body mean "inherit": don't carry the old value over.
-        keep = {k: v for k, v in old.items() if k in ("password",) or k in body}
+        # The password, firmware variant and extra settings are managed elsewhere (never in this
+        # form), so they are kept as they are.
+        keep = {k: v for k, v in old.items() if k in ("password", "firmware", "extra_settings") or k in body}
         new = self._clean(body, NODE_SCHEMAS[kind], keep)
         raw[kind][i] = new
         renamed = {old["name"]: new["name"]} if new.get("name") and new["name"] != old["name"] else None
@@ -465,18 +468,57 @@ class Api:
         snap = self.col.node_config.get(rpt.name) or {}
         return web.json_response({
             "node": rpt.name, "ts": snap.get("ts"), "job": self.col.config_jobs.get(rpt.name),
-            "options": [ncfg.view(o, (snap.get("opts") or {}).get(o.key)) for o in ncfg.OPTIONS],
+            "firmware": rpt.firmware, "extra": list(rpt.extra),
+            "variants": [{"id": v.id, "label": v.label, "help": v.help, "extra": len(v.options)}
+                         for v in ncfg.VARIANTS],
+            "options": [ncfg.view(o, (snap.get("opts") or {}).get(o.key))
+                        for o in ncfg.options_for(rpt.firmware, rpt.extra)],
         })
 
     async def refresh_node_config(self, request: web.Request) -> web.Response:
-        """Read every setting from the node in the background; GET the config for progress."""
-        await self._json(request)
+        """Read settings from the node in the background; GET the config for progress.
+        {"keys": [...]} reads just those, an empty body reads every setting."""
+        body = await self._json(request)
+        keys = body.get("keys") or None
+        if keys is not None and not isinstance(keys, list):
+            raise web.HTTPBadRequest(text="keys must be a list of setting names")
         rpt = self._repeater(request)
         try:
-            job = self.col.request_config_read(rpt.name)
+            job = self.col.request_config_read(rpt.name, keys)
         except ValueError as e:
-            raise web.HTTPNotFound(text=str(e)) from None
+            raise web.HTTPBadRequest(text=str(e)) from None
         return web.json_response({"ok": True, "job": job})
+
+    async def put_node_firmware(self, request: web.Request) -> web.Response:
+        """Which firmware this node runs (a catalogue variant) and any settings it has that
+        the catalogue doesn't know: {"firmware": "keymind", "extra_settings": ["a.b"]}.
+        Leaves the rest of the node's entry alone."""
+        body = await self._json(request)
+        raw = copy.deepcopy(self.col.raw)
+        kind, i = self._find(raw, request.match_info["name"])
+        if kind != "repeater":
+            raise web.HTTPBadRequest(text="a companion has no settings to manage")
+        node = raw[kind][i]
+        if "firmware" in body:
+            firmware = str(body["firmware"] or "").strip().lower()
+            try:
+                ncfg.variant(firmware)
+            except ValueError as e:
+                raise web.HTTPBadRequest(text=str(e)) from None
+            if firmware:
+                node["firmware"] = firmware
+            else:
+                node.pop("firmware", None)
+        if "extra_settings" in body:
+            try:
+                extra = ncfg.extra_keys(body["extra_settings"])
+            except (TypeError, ValueError) as e:
+                raise web.HTTPBadRequest(text=str(e)) from None
+            if extra:
+                node["extra_settings"] = list(extra)
+            else:
+                node.pop("extra_settings", None)
+        return await self._apply(raw)
 
     async def put_node_config(self, request: web.Request) -> web.Response:
         """One setting at a time: it is written to the node, then read back."""
@@ -491,7 +533,7 @@ class Api:
         except (RuntimeError, asyncio.TimeoutError) as e:
             raise web.HTTPServiceUnavailable(text=str(e) or "the node did not answer") from None
         return web.json_response({"ok": True, "changed": entry.pop("changed", False),
-                                  "option": ncfg.view(ncfg.get(key), entry)})
+                                  "option": ncfg.view(ncfg.lookup(key, rpt.firmware, rpt.extra), entry)})
 
     async def export_node_config(self, request: web.Request) -> web.Response:
         """The settings as last read, as a JSON file: values, the CLI commands that would set
@@ -500,7 +542,7 @@ class Api:
         snap = self.col.node_config.get(rpt.name) or {}
         opts = snap.get("opts") or {}
         settings, commands, unsupported, errors, secrets = {}, [], [], {}, []
-        for o in ncfg.OPTIONS:
+        for o in ncfg.options_for(rpt.firmware, rpt.extra):
             e = opts.get(o.key) or {}
             if e.get("unsupported"):
                 unsupported.append(o.key)
@@ -508,13 +550,16 @@ class Api:
             if e.get("err"):
                 errors[o.key] = e["err"]
                 continue
+            value = e.get("v")
+            if value is None:
+                continue                      # never read, or the node gave no value to keep
             if o.kind == "secret":
                 secrets.append(o.key)
                 settings[o.key] = ncfg.MASK
                 continue          # a secret is not written back out of the server
-            settings[o.key] = e.get("v")
+            settings[o.key] = value
             if o.set_cmd:
-                commands.append(o.cmd_set(e.get("v")))
+                commands.append(o.cmd_set(value))
         body = json.dumps({
             "node": rpt.name,
             "read": (datetime.datetime.fromtimestamp(snap["ts"]).astimezone()
@@ -695,6 +740,7 @@ def build_app(col: "mi.Collector", logbuf: "mi.LogBuffer") -> web.Application:
     app.router.add_post("/api/nodes/{name}/config/refresh", api.refresh_node_config)
     app.router.add_put("/api/nodes/{name}/config/{key}", api.put_node_config)
     app.router.add_get("/api/nodes/{name}/config/export", api.export_node_config)
+    app.router.add_put("/api/nodes/{name}/firmware", api.put_node_firmware)
     app.router.add_post("/api/rollout/cancel", api.rollout_cancel)
     app.router.add_get("/api/rollout/history", api.rollout_history)
     app.router.add_get("/api/rollout/history/{id}/log", api.rollout_run_log)

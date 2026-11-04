@@ -15,6 +15,12 @@ setting the board lacks (a bridge, GPS, an ADC multiplier) answers the same way.
 
 The admin password is deliberately not here (it is what this collector logs in with), nor
 is `prv.key` (serial only, and it is the node's identity).
+
+Firmware variants: some builds (Keymind's Cascade, for one) add settings of their own. A node
+names its firmware in the collector's config (`firmware = "keymind"`) and the variant's extras
+join the catalogue for it; `extra_settings` names anything else the build has, which is then
+read and written as plain text. The node answers `??: <key>` for a setting it doesn't have, so
+a candidate list can afford to be generous: what isn't there is marked unsupported and hidden.
 """
 
 import re
@@ -191,12 +197,156 @@ OPTIONS = (
 )
 BY_KEY = {o.key: o for o in OPTIONS}
 
+# ---------------------------------------------------------------- firmware variants
+# A firmware fork adds settings of its own on top of the stock catalogue. The node says which
+# ones it really has (`??: <key>` for the rest), so a candidate list that is a little generous
+# is safe: what isn't there is marked unsupported and hidden in the UI.
 
-def get(key: str) -> Option:
-    opt = BY_KEY.get(key)
-    if opt is None:
-        raise ValueError(f"unknown setting {key!r}")
-    return opt
+_RADIO2, _RETRY, _BATT, _ACCESS, _ALERTS = (
+    "Radio 2", "Retries and clock", "Battery forwarding", "Access", "Alerts")
+EXTRA_GROUP = "Extra commands"
+
+
+@dataclass(frozen=True)
+class Variant:
+    id: str
+    label: str
+    help: str = ""
+    options: tuple = ()
+
+
+# Keymind's "Cascade" builds: a second LoRa profile, retry budgets, mesh clock correction,
+# battery-aware forwarding, guest access and channel alerts. Names and ranges from the
+# firmware's own CLI docs; anything a build lacks answers "??: <key>" and stays hidden.
+KEYMIND = (
+    Option("radio2", "Second radio profile", _RADIO2, "text",
+           "A preset name, or freq,bw,sf,cr,rx|rxtx; off disables it. The node moves between "
+           "its two profiles, so relayed packets stay on the profile they arrived on.",
+           set_cmd="set radio2 {value}", max_len=60),
+    Option("radio2.cross", "Relay across both profiles", _RADIO2, "bool",
+           "Also copy packets to the other profile instead of keeping each on its own.",
+           set_cmd="set radio2.cross {value}"),
+    Option("tx.reply", "Profile for replies", _RADIO2, "enum",
+           "Which profile the node uses when it answers.", choices=("radio", "radio2", "auto", "off"),
+           set_cmd="set tx.reply {value}"),
+    Option("radio2.status", "Second profile counters", _RADIO2, "readonly",
+           "Packets per profile, switches and measured switch time.", get_cmd="get radio2.status"),
+    Option("flood.retry.count", "Flood retry attempts", _RETRY, "int",
+           "Retries after the original flood send; 0 turns flood retry off.", lo=0, hi=15,
+           set_cmd="set flood.retry.count {value}"),
+    Option("direct.retry.count", "Direct retry attempts", _RETRY, "int",
+           "Retries after the original direct send; text messages keep their own, longer budget.",
+           lo=1, hi=15, set_cmd="set direct.retry.count {value}"),
+    Option("retry.preset", "Retry preset", _RETRY, "text",
+           "A named bundle of retry settings for the whole node.", set_cmd="set retry.preset {value}",
+           max_len=30),
+    Option("clock.sync.mesh", "Time from the mesh", _RETRY, "bool",
+           "Estimate the clock from neighbours' adverts after a restart.",
+           set_cmd="set clock.sync.mesh {value}"),
+    Option("clock.sync.mesh.edge", "Time from the mesh at the edge", _RETRY, "bool",
+           "The same correction for nodes at the edge of the mesh.", set_cmd="set clock.sync.mesh.edge {value}"),
+    Option("clock.sync.internet", "Time from the internet", _RETRY, "bool",
+           "Use NTP where the board has a network connection.", set_cmd="set clock.sync.internet {value}"),
+    Option("clock.sync.drift", "Clock correction window (s)", _RETRY, "int",
+           "How far the clock may be corrected in one go.", lo=30, hi=86400,
+           set_cmd="set clock.sync.drift {value}"),
+    Option("clock.sync.samples", "Clock samples", _RETRY, "int",
+           "How many observations the estimate uses.", lo=3, hi=16,
+           set_cmd="set clock.sync.samples {value}"),
+    Option("recent.repeater", "Recent repeater prefixes", _RETRY, "readonly",
+           "Prefixes heard recently, and their weights (page them with recent.repeaters).",
+           get_cmd="get recent.repeater"),
+    Option("repeat.battery", "Pause repeat on low battery", _BATT, "text",
+           "off, on, or a percentage: stop relaying direct traffic below it.",
+           set_cmd="set repeat.battery {value}", max_len=8),
+    Option("flood.battery", "Pause flood on low battery", _BATT, "text",
+           "off, on, or a percentage: stop relaying floods below it.",
+           set_cmd="set flood.battery {value}", max_len=8),
+    Option("battery.forward", "Battery and forwarding", _BATT, "readonly",
+           "Battery voltage and what that allows: battery=55% mv=3660 repeat=allowed flood=allowed.",
+           get_cmd="get battery.forward"),
+    Option("battery.empty", "Battery empty (mV)", _BATT, "int",
+           "The voltage the node treats as 0 % when it works out a percentage.", lo=2000, hi=5000,
+           set_cmd="set battery.empty {value}"),
+    Option("battery.full", "Battery full (mV)", _BATT, "int",
+           "The voltage the node treats as 100 %.", lo=2000, hi=5000,
+           set_cmd="set battery.full {value}"),
+    Option("battery.cutoff", "Low-voltage cutoff", _BATT, "text",
+           "off, or a voltage in mV below which forwarding stops (three strikes before it does).",
+           set_cmd="set battery.cutoff {value}", max_len=8),
+    Option("guest", "Guest logins", _ACCESS, "bool",
+           "Allow guests on the guest password (off means only the admin password works).",
+           set_cmd="set guest {value}"),
+    Option("guests", "Guest sessions", _ACCESS, "readonly",
+           "Keys logged in as guests right now.", get_cmd="get guests"),
+    Option("logins", "Recent logins", _ACCESS, "readonly",
+           "The last keys that tried to log in, newest first.", get_cmd="get logins"),
+    Option("telemetry.access", "Telemetry access", _ACCESS, "enum",
+           "all = anyone who asks, acl = only keys on the node's list.",
+           choices=("all", "acl"), set_cmd="set telemetry.access {value}"),
+    Option("alerts", "Channel alerts", _ALERTS, "bool",
+           "Send low battery, shutdown and restart notices to a channel.",
+           set_cmd="set alerts {value}"),
+    Option("alert.channel", "Alert channel", _ALERTS, "text",
+           "The channel name alerts go to, e.g. #alerts.", set_cmd="set alert.channel {value}",
+           max_len=30),
+)
+
+VARIANTS = (
+    Variant("", "Stock MeshCore", "The settings in the upstream MeshCore repeater firmware."),
+    Variant("keymind", "Keymind Cascade (1.18+)",
+            "Cascade adds a second radio profile, retry budgets, clock correction from the mesh, "
+            "battery-aware forwarding, guest access and channel alerts.", KEYMIND),
+)
+VARIANTS_BY_ID = {v.id: v for v in VARIANTS}
+EXTRA_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")
+
+
+def variant(firmware: str = "") -> Variant:
+    v = VARIANTS_BY_ID.get(firmware or "")
+    if v is None:
+        known = ", ".join(repr(x.id) for x in VARIANTS if x.id)
+        raise ValueError(f"unknown firmware {firmware!r} (use {known}, or blank for stock MeshCore)")
+    return v
+
+
+def extra_keys(keys) -> tuple:
+    """The user's own extra settings: CLI names, checked and de-duplicated, in order."""
+    out = []
+    for key in keys or ():
+        k = str(key).strip()
+        if not k:
+            continue
+        if not EXTRA_KEY.match(k):
+            raise ValueError(f"extra setting {k!r}: use letters, digits, dots, dashes or underscores")
+        if k not in out:
+            out.append(k)
+    return tuple(out)
+
+
+def options_for(firmware: str = "", extra=()) -> tuple:
+    """The stock catalogue, the variant's extras, then any settings the user named."""
+    out = list(OPTIONS)
+    seen = set(BY_KEY)
+    for o in variant(firmware).options:
+        if o.key not in seen:
+            out.append(o)
+            seen.add(o.key)
+    for key in extra_keys(extra):
+        if key not in seen:
+            out.append(Option(key, key, EXTRA_GROUP, "text",
+                              f"One of this node's extra settings: read with `get {key}`, written "
+                              f"as `set {key} <value>`. Its reply is shown as it comes back.",
+                              get_cmd=f"get {key}", set_cmd=f"set {key} {{value}}", max_len=60))
+            seen.add(key)
+    return tuple(out)
+
+
+def lookup(key: str, firmware: str = "", extra=()) -> Option:
+    for o in options_for(firmware, extra):
+        if o.key == key:
+            return o
+    raise ValueError(f"unknown setting {key!r}")
 
 
 # ---------------------------------------------------------------- reading

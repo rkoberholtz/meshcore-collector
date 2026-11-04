@@ -235,6 +235,11 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
 .cfg .note { flex-basis: 100%; font-size: 11.5px; color: var(--muted); }
 .cfg .note.bad { color: var(--bad); }
 .cfg .note.ok { color: var(--ok); }
+.cfg .acts { display: flex; gap: 4px; align-items: start; }
+.cfg .acts .rd { padding: 4px 8px; font-size: 13px; line-height: 1; }
+.cfgsrc { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; background: var(--bg); }
+.cfgsrc .f { max-width: 320px; }
+.cfgsrc .row { margin-top: 8px; }
 @media (max-width: 620px) { .cfg .opt { grid-template-columns: 1fr; } .cfg .opt > *:last-child { justify-self: start; } }
 </style>
 </head>
@@ -611,7 +616,15 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
           read (“Read 3 min ago”); nothing is fetched in the background, so they are that old. <b>Refresh</b>
           reads all of them: one CLI command at a time, so a few minutes over the mesh, with a progress bar.
           The node's normal polls wait until it is done. You can close the window while it runs and come back
-          to it.</dd>
+          to it. The <b>↻</b> next to a setting reads just that one, which takes a few seconds.</dd>
+        <dt>Firmware</dt><dd>Which firmware the node runs, when it isn't stock MeshCore. Choosing a variant
+          adds the settings that build has (Keymind's Cascade, for one: a second radio profile, retry
+          budgets, clock correction from the mesh, battery-aware forwarding, guest access, alerts). Settings
+          the node answers <code>??:</code> for are hidden; nothing else changes.</dd>
+        <dt>Extra settings</dt><dd>Any other setting the firmware has, by its CLI name, separated by commas.
+          Each is read with <code>get &lt;name&gt;</code>, written with <code>set &lt;name&gt; &lt;value&gt;</code>
+          and shown as plain text. <b>Save and read the new ones</b> stores them in the collector's config for
+          the node and reads what it just gained.</dd>
         <dt>Saving</dt><dd>Every setting has its own <b>Save</b>. The collector writes it, reads it back and shows
           what the node reports, which is what counts: the firmware rounds some of them (advert intervals to
           even minutes, AGC reset to multiples of 4, duty cycle through the airtime factor). A refusal is shown
@@ -1013,6 +1026,19 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
     <button class="btn sm" type="button" data-close>Close</button></div>
   <div class="body">
     <div class="row small" style="margin-bottom:8px"><span class="muted" id="cfgWhen"></span><span class="spacer"></span><span class="msg" id="cfgMsg"></span></div>
+    <div class="cfgsrc">
+      <label class="f">Firmware
+        <select id="cfgFirmware"></select>
+      </label>
+      <div class="muted small" id="cfgFirmwareHelp" style="margin-top:4px"></div>
+      <label class="f" style="margin-top:8px;max-width:none">Extra settings this firmware has
+        <input type="text" id="cfgExtra" placeholder="e.g. flood.retry.count, battery.cutoff, recent.repeater">
+      </label>
+      <div class="muted small" style="margin-top:2px">CLI names, separated by commas: read with <code>get &lt;name&gt;</code>,
+        written with <code>set &lt;name&gt; &lt;value&gt;</code>, and shown as plain text.</div>
+      <div class="row" style="margin-top:8px"><button class="btn sm" type="button" id="cfgSourceSave">Save and read the new ones</button>
+        <span class="msg" id="cfgSourceMsg"></span></div>
+    </div>
     <div class="waitbox hidden" id="cfgWait" role="status"></div>
     <div id="cfgList"></div>
     <label class="cb hidden" style="margin-top:14px" id="cfgUnsupportedWrap"><input type="checkbox" id="cfgUnsupported"> Show the <span id="cfgMissing">0</span> settings this firmware doesn't have</label>
@@ -2318,7 +2344,7 @@ async function cfgRefresh() {
   finally { b.disabled = (cfgData?.job || {}).state === "reading"; }
 }
 
-function cfgRow(o) {
+function cfgRow(o, busy) {
   const id = "cfg_" + o.key.replace(/[^a-z0-9]+/gi, "_");
   const v = o.value;
   let ed;
@@ -2351,22 +2377,35 @@ function cfgRow(o) {
   const save = o.writable
     ? `<button class="btn sm" type="button" data-save="${o.key}"${o.kind === "secret" && o.masked ? " disabled" : ""}>Save</button>`
     : "";
+  const read = `<button class="btn sm rd" type="button" data-read="${esc(o.key)}"${busy ? " disabled" : ""}
+    title="Read this setting from the node" aria-label="Read ${esc(o.label)} from the node">↻</button>`;
   return `<div class="opt" data-key="${esc(o.key)}"><div class="nm">${esc(o.label)}<span class="key">${esc(o.key)}</span></div>
-    <div class="ed">${ed}${note}</div><div>${save}</div></div>`;
+    <div class="ed">${ed}${note}</div><div class="acts">${read}${save}</div></div>`;
 }
 
 function cfgRender() {
   const d = cfgData; if (!d) return;
-  const job = d.job || {}, wait = $("#cfgWait");
+  const job = d.job || {}, wait = $("#cfgWait"), busy = job.state === "reading";
   $("#cfgTitle").textContent = `${d.node}: settings`;
   $("#cfgWhen").textContent = d.ts ? `Read ${ago(d.ts)}` : "Not read from this node yet";
-  if (job.state === "reading") {
+  // Firmware variant and the node's own extra settings: kept in the collector's config.
+  const variants = d.variants || [], fw = d.firmware || "";
+  const sel = $("#cfgFirmware"), want = variants.map(v =>
+    `<option value="${esc(v.id)}"${v.id === fw ? " selected" : ""}>${esc(v.label)}</option>`).join("");
+  if (sel.dataset.src !== want) { sel.innerHTML = want; sel.dataset.src = want; }
+  const v = variants.find(x => x.id === fw) || {};
+  $("#cfgFirmwareHelp").textContent = v.help || "";
+  if (document.activeElement !== $("#cfgExtra")) $("#cfgExtra").value = (d.extra || []).join(", ");
+  if (busy) {
     const pct = job.total ? Math.min(100, Math.round(100 * job.done / job.total)) : 0;
+    const what = job.total === 1
+      ? `Reading <b>${esc((job.keys || [])[0] || "the setting")}</b>…`
+      : "Reading the settings…";
     wait.classList.remove("hidden");
-    wait.innerHTML = `<div class="row"><span class="spin" aria-hidden="true"></span><b>Reading the settings…</b>
+    wait.innerHTML = `<div class="row"><span class="spin" aria-hidden="true"></span><span>${what}</span>
       <span class="spacer"></span><span class="left">${job.done} of ${job.total}</span></div>
       <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
-      <div class="muted small">${esc(job.cmd || "waiting for the radio")} · one reply at a time, so this takes a few minutes over the mesh.</div>`;
+      <div class="muted small">${esc(job.cmd || "waiting for the radio")}${job.total === 1 ? "" : " · one reply at a time, so this takes a few minutes over the mesh"}.</div>`;
     $("#cfgRefresh").disabled = true;
   } else {
     wait.classList.add("hidden"); wait.innerHTML = "";
@@ -2378,9 +2417,9 @@ function cfgRender() {
   const groups = [...new Set(opts.map(o => o.group))];
   const read = !!d.ts || opts.some(o => o.raw || o.error);
   $("#cfgList").innerHTML = !read
-    ? (job.state === "reading" ? "" : `<div class="empty">Not read from this node yet. <b>Refresh</b> fetches its settings over the mesh.</div>`)
+    ? (busy ? "" : `<div class="empty">Not read from this node yet. <b>Refresh</b> fetches its settings over the mesh.</div>`)
     : groups.map(g => {
-        const rows = shown.filter(o => o.group === g).map(cfgRow).join("");
+        const rows = shown.filter(o => o.group === g).map(o => cfgRow(o, busy)).join("");
         return rows ? `<section class="cfg"><h3>${esc(g)}</h3>${rows}</section>` : "";
       }).join("");
   $("#cfgMissing").textContent = missing;
@@ -2415,6 +2454,18 @@ function cfgValue(o, row) {
 }
 
 $("#cfgList").addEventListener("click", async e => {
+  // One setting, read on its own (the row's ↻): a single `get`, so a few seconds.
+  const r = e.target.closest("button[data-read]");
+  if (r) {
+    r.disabled = true;
+    setMsg($("#cfgMsg"), "", true);
+    try {
+      await api(`/api/nodes/${encodeURIComponent(cfgNode)}/config/refresh`,
+                {method: "POST", body: {keys: [r.dataset.read]}});
+      await cfgLoad();
+    } catch (err) { r.disabled = false; setMsg($("#cfgMsg"), err.message, false); }
+    return;
+  }
   const b = e.target.closest("button[data-save]"); if (!b) return;
   const key = b.dataset.save, row = b.closest(".opt");
   const o = (cfgData?.options || []).find(x => x.key === key); if (!o) return;
@@ -2444,6 +2495,30 @@ $("#cfgUnsupported").addEventListener("change", () => {
   try { localStorage.setItem("cfgUnsupported", $("#cfgUnsupported").checked ? "1" : "0"); } catch {}
   cfgRender();
 });
+// Firmware variant and hand-named settings: saved to the collector's config for the node, then
+// the settings it just gained are read once so the window isn't half empty.
+$("#cfgSourceSave").onclick = async () => {
+  if (!cfgNode) return;
+  const b = $("#cfgSourceSave"), firmware = $("#cfgFirmware").value;
+  const extra = $("#cfgExtra").value.split(",").map(s => s.trim()).filter(Boolean);
+  setMsg($("#cfgSourceMsg"), "", true);
+  b.disabled = true;
+  try {
+    await api(`/api/nodes/${encodeURIComponent(cfgNode)}/firmware`,
+              {method: "PUT", body: {firmware, extra_settings: extra}});
+    await loadConfig();
+    await cfgLoad();
+    const fresh = (cfgData.options || []).filter(o => !o.raw && !o.error && !o.unsupported).map(o => o.key);
+    if (fresh.length) {
+      await api(`/api/nodes/${encodeURIComponent(cfgNode)}/config/refresh`,
+                {method: "POST", body: {keys: fresh}});
+      await cfgLoad();
+    }
+    setMsg($("#cfgSourceMsg"), fresh.length
+      ? `Saved; reading ${fresh.length} new setting${fresh.length === 1 ? "" : "s"}` : "Saved", true);
+  } catch (err) { setMsg($("#cfgSourceMsg"), err.message, false); }
+  finally { b.disabled = false; }
+};
 $("#cfgRefresh").onclick = cfgRefresh;
 cfgDlg.addEventListener("click", e => { if (e.target.closest("[data-close]")) cfgDlg.close(); });
 cfgDlg.addEventListener("close", () => { cfgStopPoll(); cfgNode = null; });

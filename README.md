@@ -117,9 +117,25 @@ restart.
 Writing is **one setting at a time**: each row has its own *Save* which sends the `set`, then
 reads the setting back. What the node reports wins — the firmware rounds some values (advert
 intervals to even minutes, the AGC reset interval to multiples of 4, duty cycle through the
-airtime factor), and a refusal (`Error: …`) is shown under that row. Settings a node does not
-have — older firmware, or a board without a bridge, GPS or battery ADC — are counted at the
-bottom and hidden behind a toggle.
+airtime factor), and a refusal (`Error: …`) is shown under that row. The **↻** beside a
+setting reads only that one, which takes a few seconds instead of a whole refresh. Settings a
+node does not have — older firmware, or a board without a bridge, GPS or battery ADC — are
+counted at the bottom and hidden behind a toggle.
+
+**Firmware variants.** Some builds add settings stock MeshCore doesn't have. Give a repeater a
+`firmware` in the window (or `firmware = "keymind"` in `config.toml`) and that build's settings
+join its list: Keymind's Cascade, for instance, adds a second radio profile (`radio2`,
+`radio2.cross`, `tx.reply`), retry budgets (`flood.retry.count`, `direct.retry.count`,
+`retry.preset`), clock correction from the mesh (`clock.sync.*`), battery-aware forwarding
+(`repeat.battery`, `flood.battery`, `battery.*`), guest access (`guest`, `telemetry.access`)
+and channel alerts (`alerts`, `alert.channel`). The node answers `??: <key>` for anything its
+build lacks, and those rows stay hidden — so correcting the list is never needed.
+
+**Extra settings** cover the rest: any CLI name in `extra_settings` (or typed into the window)
+is read with `get <name>` and written with `set <name> <value>`, shown as plain text. Use that
+for a setting the variant tables don't know, or for one with a form of its own
+(`set battery.cutoff off`). Both are saved in `config.toml`, per repeater, and *Save and read
+the new ones* reads whatever the list just gained.
 
 *Export* downloads a JSON file with the values as last read, the `set` commands that would
 restore them, and lists of what the node lacks and what failed. The guest password and bridge
