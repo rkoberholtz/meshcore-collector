@@ -541,6 +541,36 @@ def lookup(key: str, firmware: str = "", extra=()) -> Option:
     raise ValueError(f"unknown setting {key!r}")
 
 
+# ---------------------------------------------------------------- ad-hoc commands
+
+# The console runs whatever is typed, with one exception: these are the values this server keeps
+# out of the browser (the admin password is what it logs in with, prv.key is the node's identity,
+# the guest password and bridge secret are shared credentials). Refusing them both ways keeps
+# "secrets never reach the browser" true even for a hand-typed `get`.
+SECRET_WORDS = ("password", "guest.password", "prv.key", "bridge.secret", "wifi.pwd")
+MAX_CMD = 160
+
+
+def check_command(cmd: str) -> str:
+    """One CLI line, as typed, or ValueError. A newline would be a second command."""
+    raw = str(cmd or "")
+    if "\n" in raw or "\r" in raw:
+        raise ValueError("one command at a time")
+    line = " ".join(raw.split())
+    if not line:
+        raise ValueError("give a command, e.g. `get tx`")
+    if len(line) > MAX_CMD:
+        raise ValueError(f"that command is longer than {MAX_CMD} characters")
+    words = line.split()
+    for word in words:
+        if word.strip(",").lower() in SECRET_WORDS:
+            raise ValueError(f"{word} is a secret this server keeps to itself; "
+                             "change it in the collector's config instead")
+    if not re.match(r"^[A-Za-z][A-Za-z0-9._-]*(\s|$)", line):
+        raise ValueError("that doesn't look like a CLI command")
+    return line
+
+
 # ---------------------------------------------------------------- reading
 
 def _clean_reply(reply: Optional[str]) -> str:

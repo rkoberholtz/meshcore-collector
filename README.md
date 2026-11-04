@@ -154,6 +154,15 @@ window) is read with `get <name>` and written with `set <name> <value>`, shown a
 Both are saved in `config.toml`, per repeater, and *Save and read the new ones* reads whatever
 the list just gained.
 
+**Console.** The window also has a small console for anything the rows don't cover: any CLI
+command, one at a time, answered by the node itself (`get tx`, `ver`, `stats`,
+`set advert.interval 240`, `clear stats`, `neighbors`). It goes through the same queue as polls
+and settings reads, so it waits its turn rather than colliding with them. A `set` of a setting
+the catalogue knows is read back afterwards, so the rows don't go stale. Up and down recall
+what you have run. The one thing it won't send is a command naming a secret — `prv.key`,
+`password`, `guest.password`, `bridge.secret`, `wifi.pwd` — because those live only on the
+server; edit them in `config.toml` (or via `--set-password`).
+
 *Export* downloads a JSON file with the values as last read, the `set` commands that would
 restore them, and lists of what the node lacks and what failed. The guest password and bridge
 secret are never exported, and the admin password is not manageable here at all: it is what

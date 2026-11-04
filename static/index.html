@@ -240,6 +240,16 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
 .cfgsrc { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; background: var(--bg); }
 .cfgsrc .f { max-width: 320px; }
 .cfgsrc .row { margin-top: 8px; }
+summary { cursor: pointer; font-weight: 600; }
+summary::marker { color: var(--muted); }
+#cfgConsole .row { margin-top: 10px; gap: 6px; }
+#cfgConsole input[type=text] { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.cfgout { background: #11151b; color: #d6e6d8; border-radius: 8px; padding: 9px 11px; margin: 10px 0 0;
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; max-height: 240px; overflow: auto;
+  white-space: pre-wrap; word-break: break-word; }
+.cfgout:empty { display: none; }
+.cfgout .p { color: #7fb0ff; }
+.cfgout .t { color: #6f7d8c; }
 @media (max-width: 620px) { .cfg .opt { grid-template-columns: 1fr; } .cfg .opt > *:last-child { justify-self: start; } }
 </style>
 </head>
@@ -626,6 +636,11 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
           Each is read with <code>get &lt;name&gt;</code>, written with <code>set &lt;name&gt; &lt;value&gt;</code>
           and shown as plain text. <b>Save and read the new ones</b> stores them in the collector's config for
           the node and reads what it just gained.</dd>
+        <dt>Console</dt><dd>Anything the window doesn't cover, at the node's own CLI: <code>get tx</code>,
+          <code>ver</code>, <code>stats</code>, <code>set advert.interval 240</code>, <code>clear stats</code>.
+          One command at a time, over the mesh, and it queues behind a settings read. The reply comes back
+          verbatim; a <code>set</code> of a known setting is read back so the list stays true. Passwords and
+          keys are refused, so nothing secret can be printed into this browser.</dd>
         <dt>Saving</dt><dd>Every setting has its own <b>Save</b>. The collector writes it, reads it back and shows
           what the node reports, which is what counts: the firmware rounds some of them (advert intervals to
           even minutes, AGC reset to multiples of 4, duty cycle through the airtime factor). A refusal is shown
@@ -1040,6 +1055,20 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <div class="row" style="margin-top:8px"><button class="btn sm" type="button" id="cfgSourceSave">Save and read the new ones</button>
         <span class="msg" id="cfgSourceMsg"></span></div>
     </div>
+    <details class="cfgsrc" id="cfgConsole">
+      <summary>Command console</summary>
+      <div class="row">
+        <input type="text" id="cfgCmd" placeholder="get tx" autocomplete="off" spellcheck="false"
+               aria-label="CLI command to run on this node">
+        <button class="btn sm" type="button" id="cfgSend">Run</button>
+        <button class="btn sm" type="button" id="cfgClear">Clear</button>
+      </div>
+      <pre class="cfgout" id="cfgOut" aria-live="polite"></pre>
+      <div class="muted small">One command at a time, at the node's own CLI: <code>get tx</code>, <code>ver</code>,
+        <code>stats</code>, <code>set advert.interval 240</code>, <code>clear stats</code>. Up and down recall
+        what you have run. The node queues it behind any poll or settings read, so it can wait a moment.
+        Passwords and keys are not runnable here.</div>
+    </details>
     <div class="waitbox hidden" id="cfgWait" role="status"></div>
     <div id="cfgList"></div>
     <label class="cb hidden" style="margin-top:14px" id="cfgUnsupportedWrap"><input type="checkbox" id="cfgUnsupported"> Show the <span id="cfgMissing">0</span> settings this firmware doesn't have</label>
@@ -2312,6 +2341,7 @@ async function openNodeConfig(name) {
   cfgNode = name; cfgData = null;
   $("#cfgMsg").textContent = ""; $("#cfgList").innerHTML = ""; $("#cfgWait").classList.add("hidden");
   $("#cfgTitle").textContent = `${name}: settings`;
+  $("#cfgOut").textContent = "";
   $("#cfgExport").href = `/api/nodes/${encodeURIComponent(name)}/config/export`;
   cfgDlg.showModal();
   await cfgLoad();
@@ -2520,6 +2550,69 @@ $("#cfgSourceSave").onclick = async () => {
   } catch (err) { setMsg($("#cfgSourceMsg"), err.message, false); }
   finally { b.disabled = false; }
 };
+// ---- the console: one CLI command at a time, at the node's own CLI
+let cfgHist = [], cfgHistAt = 0, cfgBusy = false;
+
+function cfgSay(text, cls) {
+  const out = $("#cfgOut"), span = document.createElement("span");
+  if (cls) span.className = cls;
+  span.textContent = text + "\n";
+  out.appendChild(span);
+  out.scrollTop = out.scrollHeight;
+}
+
+async function cfgRun() {
+  if (!cfgNode || cfgBusy) return;
+  const input = $("#cfgCmd"), cmd = input.value.trim();
+  if (!cmd) return;
+  if ((cfgData?.job || {}).state === "reading") {
+    cfgSay("! the settings read is still running; a command would queue behind it", "t");
+    return;
+  }
+  if (cfgHist[cfgHist.length - 1] !== cmd) cfgHist.push(cmd);
+  if (cfgHist.length > 60) cfgHist.shift();
+  cfgHistAt = cfgHist.length;
+  input.value = "";
+  cfgBusy = true;
+  $("#cfgSend").disabled = true;
+  input.disabled = true;
+  cfgSay(`${cfgNode}> ${cmd}`, "p");
+  try {
+    const r = await api(`/api/nodes/${encodeURIComponent(cfgNode)}/cli`,
+                        {method: "POST", body: {cmd}});
+    const reply = (r.reply || "").replace(/\s+$/, "");
+    cfgSay(reply || "(no reply)", reply ? "" : "t");
+    if (r.ms) cfgSay(`   ${(r.ms / 1000).toFixed(1)} s`, "t");
+    if (r.refresh) {
+      for (const [k, e] of Object.entries(r.refresh)) cfgSay(`   ${k} is now ${JSON.stringify(e.v)}`, "t");
+      cfgLoad();
+    }
+  } catch (err) {
+    cfgSay(`! ${err.message}`, "t");
+  } finally {
+    cfgBusy = false;
+    $("#cfgSend").disabled = false;
+    input.disabled = false;
+    input.focus();
+  }
+}
+
+$("#cfgSend").onclick = cfgRun;
+$("#cfgClear").onclick = () => { $("#cfgOut").textContent = ""; $("#cfgCmd").focus(); };
+$("#cfgCmd").addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); cfgRun(); return; }
+  if (!cfgHist.length) return;
+  if (e.key === "ArrowUp") {
+    e.preventDefault();
+    cfgHistAt = Math.max(0, cfgHistAt - 1);
+    $("#cfgCmd").value = cfgHist[cfgHistAt] || "";
+  } else if (e.key === "ArrowDown") {
+    e.preventDefault();
+    cfgHistAt = Math.min(cfgHist.length, cfgHistAt + 1);
+    $("#cfgCmd").value = cfgHist[cfgHistAt] || "";
+  }
+});
+
 $("#cfgRefresh").onclick = cfgRefresh;
 cfgDlg.addEventListener("click", e => { if (e.target.closest("[data-close]")) cfgDlg.close(); });
 cfgDlg.addEventListener("close", () => { cfgStopPoll(); cfgNode = null; });

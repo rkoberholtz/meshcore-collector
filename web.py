@@ -535,6 +535,21 @@ class Api:
         return web.json_response({"ok": True, "changed": entry.pop("changed", False),
                                   "option": ncfg.view(ncfg.lookup(key, rpt.firmware, rpt.extra), entry)})
 
+    async def node_cli_command(self, request: web.Request) -> web.Response:
+        """Run one CLI command on a repeater: {"cmd": "get tx"} -> its reply. The settings
+        window's console; the same queue as polls and settings reads, so nothing overlaps."""
+        body = await self._json(request)
+        if isinstance(body.get("cmd"), (list, tuple, dict)):
+            raise web.HTTPBadRequest(text="one command at a time")
+        rpt = self._repeater(request)
+        try:
+            out = await self.col.run_node_command(rpt.name, str(body.get("cmd") or ""))
+        except ValueError as e:
+            raise web.HTTPBadRequest(text=str(e)) from None
+        except (RuntimeError, asyncio.TimeoutError) as e:
+            raise web.HTTPServiceUnavailable(text=str(e) or "the node did not answer") from None
+        return web.json_response({"ok": True, **out})
+
     async def export_node_config(self, request: web.Request) -> web.Response:
         """The settings as last read, as a JSON file: values, the CLI commands that would set
         them, and what the node doesn't have. Secrets stay on the server."""
@@ -744,6 +759,7 @@ def build_app(col: "mi.Collector", logbuf: "mi.LogBuffer") -> web.Application:
     app.router.add_put("/api/nodes/{name}/config/{key}", api.put_node_config)
     app.router.add_get("/api/nodes/{name}/config/export", api.export_node_config)
     app.router.add_put("/api/nodes/{name}/firmware", api.put_node_firmware)
+    app.router.add_post("/api/nodes/{name}/cli", api.node_cli_command)
     app.router.add_post("/api/rollout/cancel", api.rollout_cancel)
     app.router.add_get("/api/rollout/history", api.rollout_history)
     app.router.add_get("/api/rollout/history/{id}/log", api.rollout_run_log)

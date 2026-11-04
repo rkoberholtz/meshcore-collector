@@ -1400,6 +1400,35 @@ class Collector:
                         name, key, ncfg.cli_value(opt, wanted), entry["raw"] or "nothing")
         return {**entry, "changed": changed}
 
+    async def run_node_command(self, name: str, cmd: str, timeout: float = 240) -> dict:
+        """Run one CLI command on a repeater and return its reply, for the settings window's
+        console. A `set` of a known setting is read back and cached, so the window doesn't keep
+        showing the value it had before. Raises ValueError for a command we won't send,
+        RuntimeError when the node doesn't answer."""
+        rpt = self.repeater(name)
+        line = ncfg.check_command(cmd)
+        started = time.time()
+        replies = await self.node_cli(name, [line], timeout=timeout)
+        reply = replies[0] if replies else None
+        out = {"cmd": line, "reply": reply or "", "ms": int((time.time() - started) * 1000),
+               "answered": reply is not None, "ts": time.time()}
+        words = line.split()
+        if len(words) > 1 and words[0].lower() == "set":
+            try:
+                opt = ncfg.lookup(words[1], rpt.firmware, rpt.extra)
+            except ValueError:
+                opt = None
+            if opt is not None and opt.key == words[1]:
+                back = await self.node_cli(name, [opt.cmd_get()], timeout=timeout)
+                entry = ncfg.parse(opt, back[0] if back else None)
+                snap = self.node_config.setdefault(name, {"ts": time.time(), "opts": {}})
+                snap["opts"][opt.key] = entry
+                snap["ts"] = time.time()
+                self._save_node_config()
+                out["refresh"] = {opt.key: entry}
+        log.info("%s: ran %r -> %r", name, line, (reply or "")[:80])
+        return out
+
     async def get_forwarding(self, name: str) -> str:
         value = cli_value((await self.node_cli(name, ["get repeat"]))[0])
         if value not in ("on", "off"):
