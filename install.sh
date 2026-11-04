@@ -92,7 +92,9 @@ done
 # ---------------------------------------------------------------- code + venv
 say "Installing code to $APP_DIR"
 install -d -m 755 "$APP_DIR" "$APP_DIR/static"
-install -m 644 "$SRC_DIR/meshcore_influx.py" "$SRC_DIR/web.py" "$SRC_DIR/updates.py" "$SRC_DIR/rollout.py" "$SRC_DIR/autoupdate.py" "$SRC_DIR/tempradio2_ota.py" "$SRC_DIR/radios.py" "$SRC_DIR/requirements.txt" \
+# Every module in the checkout (a new one must never be left out of the install), plus the
+# files the service and the first-run setup read.
+install -m 644 "$SRC_DIR"/*.py "$SRC_DIR/requirements.txt" \
                "$SRC_DIR/config.example.toml" "$SRC_DIR/README.md" "$APP_DIR/"
 install -m 644 "$SRC_DIR"/static/* "$APP_DIR/static/"
 if [[ -d $SRC_DIR/grafana ]]; then
