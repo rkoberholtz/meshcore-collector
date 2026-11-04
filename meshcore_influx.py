@@ -46,6 +46,7 @@ from influxdb_client import Point, WritePrecision
 from influxdb_client.client.influxdb_client_async import InfluxDBClientAsync
 
 import autoupdate as au
+import nodeconfig as ncfg
 import radios as rd
 import rollout as ro
 import updates as upd
@@ -417,8 +418,10 @@ async def login(mc: MeshCore, contact: dict, rpt: NodeCfg, cfg: Config) -> Optio
     return ev.payload or {}
 
 
-async def repeater_cli(mc: MeshCore, rpt: NodeCfg, cfg: Config, cmds: list[str]) -> list[Optional[str]]:
-    """Log in and run CLI commands on one repeater; each reply, or None if it never came."""
+async def repeater_cli(mc: MeshCore, rpt: NodeCfg, cfg: Config, cmds: list[str],
+                       progress=None) -> list[Optional[str]]:
+    """Log in and run CLI commands on one repeater; each reply, or None if it never came.
+    progress(i, command, reply) is called after each one (for the web UI's progress bar)."""
     await mc.ensure_contacts(follow=True)
     contact = find_contact(mc, rpt)
     if contact is None:
@@ -428,10 +431,13 @@ async def repeater_cli(mc: MeshCore, rpt: NodeCfg, cfg: Config, cmds: list[str])
     cli = CliSession(mc, contact, cfg.timeout)
     await cli.start()
     out: list[Optional[str]] = []
-    for cmd in cmds:
+    for i, cmd in enumerate(cmds):
         ts_cmd = cli.next_ts()
-        out.append(await retry(f"{rpt.name} {cmd}", cfg.retries,
-                               lambda cmd=cmd, ts_cmd=ts_cmd: cli.send(cmd, ts_cmd)))
+        reply = await retry(f"{rpt.name} {cmd}", cfg.retries,
+                            lambda cmd=cmd, ts_cmd=ts_cmd: cli.send(cmd, ts_cmd))
+        out.append(reply)
+        if progress is not None:
+            progress(i, cmd, reply)
     return out
 
 
@@ -1127,8 +1133,9 @@ class Collector:
         self.update_checking = False         # a release check is running (for the web UI)
         self.rollout = ro.Rollout(self.cfg.rollout, self._rollout_done)
         self._auto_task: Optional[asyncio.Task] = None   # an automatic start (may wait on a relay check)
-        # CLI work for the web UI, run by the main loop between polls: (node, commands, future)
-        self._cli_jobs: list[tuple[str, list[str], asyncio.Future]] = []
+        # CLI work for the web UI, run by the main loop between polls:
+        # (node, commands, future, progress callback or None)
+        self._cli_jobs: list[tuple[str, list[str], asyncio.Future, object]] = []
         # Relays whose forwarding was switched on for an update: node -> {"repeat": saved value, ...}.
         # Kept on disk until the old value is read back, so a restart still restores it.
         self._fwd_file = os.path.join(os.path.dirname(self.cfg.state_file) or ".", "forwarding-restore.json")
@@ -1140,6 +1147,13 @@ class Collector:
         self._radio_queue: dict[str, bool] = {}
         self._radio_event = asyncio.Event()
         self._radio_lock = asyncio.Lock()
+        # A repeater's own settings as last read (nodeconfig.py), and the progress of a read
+        # started from the web UI.
+        self._nodecfg_file = os.path.join(os.path.dirname(self.cfg.state_file) or ".", "node-config.json")
+        self.node_config: dict = self._load_json(self._nodecfg_file)
+        self.config_jobs: dict[str, dict] = {}
+        # asyncio keeps only a weak reference to a task, and a settings read runs for minutes.
+        self._config_tasks: dict[str, asyncio.Task] = {}
         # One radio for polling and updates: lent to the updater while an update runs.
         self.radio_lent = False
         self._lend_req: Optional[asyncio.Future] = None
@@ -1187,12 +1201,18 @@ class Collector:
         for old_name, new_name in (renamed or {}).items():
             if old_name in self.states:
                 self.states[new_name] = self.states.pop(old_name)
+            if old_name in self.node_config:
+                self.node_config[new_name] = self.node_config.pop(old_name)
         names = {r.name for r in cfg.nodes}
         for n in list(self.states):
             if n not in names:
                 del self.states[n]
+        for n in list(self.node_config):
+            if n not in names:
+                del self.node_config[n]
         for n in names:
             self.states.setdefault(n, RepeaterState())
+        self._save_node_config()
         if cfg.connection != old.connection:
             self._reconnect = True
             self._next_connect = 0.0
@@ -1236,7 +1256,7 @@ class Collector:
         except OSError as e:
             log.error("could not save %s: %s", self._fwd_file, e)
 
-    async def node_cli(self, name: str, cmds: list[str], timeout: float = 240) -> list[Optional[str]]:
+    async def node_cli(self, name: str, cmds: list[str], timeout: float = 240, progress=None) -> list[Optional[str]]:
         """Queue CLI commands for a repeater and wait for the main loop to run them."""
         rpt = next((r for r in self.cfg.nodes if r.name == name), None)
         if rpt is None or rpt.kind != "repeater":
@@ -1244,13 +1264,13 @@ class Collector:
         if name in self.rollout.busy_nodes:
             raise RuntimeError(f"{name} is part of the running update")
         fut = asyncio.get_running_loop().create_future()
-        self._cli_jobs.append((name, cmds, fut))
+        self._cli_jobs.append((name, cmds, fut, progress))
         self.wake.set()
         return await asyncio.wait_for(fut, timeout)
 
     async def service_cli_jobs(self) -> None:
         while self._cli_jobs and not self.stopping:
-            name, cmds, fut = self._cli_jobs.pop(0)
+            name, cmds, fut, progress = self._cli_jobs.pop(0)
             if fut.done():
                 continue
             rpt = next((r for r in self.cfg.nodes if r.name == name), None)
@@ -1260,12 +1280,95 @@ class Collector:
                 if rpt is None or not await self._ensure_companion() or self.mc is None:
                     raise RuntimeError("the collector's companion radio is not connected")
                 self.polling = name
-                fut.set_result(await repeater_cli(self.mc, rpt, self.cfg, cmds))
+                fut.set_result(await repeater_cli(self.mc, rpt, self.cfg, cmds, progress))
             except Exception as e:  # noqa: BLE001 - reported to the web UI
                 if not fut.done():
                     fut.set_exception(RuntimeError(str(e)))
             finally:
                 self.polling = None
+
+    # ---- a repeater's own settings (nodeconfig.py), read and written for the web UI ----
+    def _save_node_config(self) -> None:
+        if self.dry_run:
+            return
+        try:
+            tmp = self._nodecfg_file + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(self.node_config, f, indent=2)
+            os.replace(tmp, self._nodecfg_file)
+        except OSError as e:
+            log.error("could not save %s: %s", self._nodecfg_file, e)
+
+    def repeater(self, name: str) -> NodeCfg:
+        rpt = next((r for r in self.cfg.nodes if r.name == name), None)
+        if rpt is None or rpt.kind != "repeater":
+            raise ValueError(f"no repeater named {name!r}")
+        return rpt
+
+    def request_config_read(self, name: str) -> dict:
+        """Start reading every setting of a repeater in the background; progress in
+        config_jobs[name]. Returns the job (already running if it was)."""
+        self.repeater(name)
+        job = self.config_jobs.get(name)
+        if job and job.get("state") == "reading":
+            return job
+        self.config_jobs[name] = {"state": "reading", "done": 0, "total": len(ncfg.OPTIONS),
+                                  "cmd": "", "no_reply": 0, "started": time.time(),
+                                  "finished": None, "error": ""}
+        task = asyncio.get_running_loop().create_task(self._read_config(name))
+        self._config_tasks[name] = task
+        task.add_done_callback(lambda _t, name=name: self._config_tasks.pop(name, None))
+        return self.config_jobs[name]
+
+    async def _read_config(self, name: str) -> None:
+        job, opts = self.config_jobs[name], ncfg.OPTIONS
+
+        def progress(i, cmd, reply):
+            job["done"], job["cmd"] = i + 1, cmd
+            if reply is None:
+                job["no_reply"] += 1
+
+        try:
+            replies = await self.node_cli(name, [o.cmd_get() for o in opts],
+                                          timeout=120 + 30 * len(opts), progress=progress)
+        except Exception as e:  # noqa: BLE001 - shown in the web UI
+            job.update(state="error", cmd="", error=str(e) or type(e).__name__, finished=time.time())
+            log.warning("%s: reading its settings failed: %s", name, e)
+            return
+        got = {o.key: ncfg.parse(o, r) for o, r in zip(opts, replies)}
+        self.node_config[name] = {"ts": time.time(), "opts": got}
+        self._save_node_config()
+        job.update(state="done", cmd="", finished=time.time())
+        log.info("%s: read %d settings (%d not answered, %d not supported)",
+                 name, len(got), job["no_reply"], sum(1 for e in got.values() if e["unsupported"]))
+
+    async def write_node_config(self, name: str, key: str, value) -> dict:
+        """Change one setting on a repeater and read it back. -> its cache entry plus
+        {"changed": did the node end up with what was asked}. Raises ValueError when the
+        value is wrong or the node refused it, RuntimeError when it didn't answer."""
+        self.repeater(name)
+        opt = ncfg.get(key)
+        wanted = ncfg.clean(opt, value)
+        reply, back = await self.node_cli(name, [opt.cmd_set(wanted), opt.cmd_get()], timeout=240)
+        entry, why = ncfg.parse(opt, back), ncfg.problem(reply)
+        if why or entry["err"]:
+            raise ValueError(f"{name}: {why or entry['err']}")
+        snap = self.node_config.setdefault(name, {"ts": time.time(), "opts": {}})
+        snap["opts"][key] = entry
+        snap["ts"] = time.time()
+        self._save_node_config()
+        changed = ncfg.same(opt, wanted, entry)
+        if changed:
+            log.info("%s: %s is now %s", name, key, ncfg.cli_value(opt, wanted))
+            if key == "repeat" and name in self.forwarding_restore:
+                # Someone has taken over this relay's forwarding; don't switch it off again
+                # when the update that changed it ends.
+                del self.forwarding_restore[name]
+                self._save_forwarding_restore()
+        else:
+            log.warning("%s: %s was set to %s but the node reports %s",
+                        name, key, ncfg.cli_value(opt, wanted), entry["raw"] or "nothing")
+        return {**entry, "changed": changed}
 
     async def get_forwarding(self, name: str) -> str:
         value = cli_value((await self.node_cli(name, ["get repeat"]))[0])

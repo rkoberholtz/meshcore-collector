@@ -12,8 +12,10 @@ import asyncio
 import copy
 import datetime
 import glob
+import json
 import logging
 import os
+import re
 import secrets
 import time
 from pathlib import Path
@@ -21,6 +23,7 @@ from pathlib import Path
 from aiohttp import web
 
 import meshcore_influx as mi
+import nodeconfig as ncfg
 import radios as rd
 import rollout as ro
 
@@ -446,6 +449,86 @@ class Api:
         except (RuntimeError, asyncio.TimeoutError) as e:
             raise web.HTTPServiceUnavailable(text=str(e) or "timed out") from None
 
+    # ------------------------------------------------------------ a repeater's own settings
+    def _repeater(self, request: web.Request) -> "mi.NodeCfg":
+        name = request.match_info["name"]
+        rpt = next((r for r in self.col.cfg.nodes if r.name.lower() == name.lower()), None)
+        if rpt is None:
+            raise web.HTTPNotFound(text=f"no node named {name!r}")
+        if rpt.kind != "repeater":
+            raise web.HTTPBadRequest(text=f"{rpt.name} is a companion; it has no settings to manage")
+        return rpt
+
+    async def node_config(self, request: web.Request) -> web.Response:
+        """The node's settings as it last reported them, with the catalogue to render them."""
+        rpt = self._repeater(request)
+        snap = self.col.node_config.get(rpt.name) or {}
+        return web.json_response({
+            "node": rpt.name, "ts": snap.get("ts"), "job": self.col.config_jobs.get(rpt.name),
+            "options": [ncfg.view(o, (snap.get("opts") or {}).get(o.key)) for o in ncfg.OPTIONS],
+        })
+
+    async def refresh_node_config(self, request: web.Request) -> web.Response:
+        """Read every setting from the node in the background; GET the config for progress."""
+        await self._json(request)
+        rpt = self._repeater(request)
+        try:
+            job = self.col.request_config_read(rpt.name)
+        except ValueError as e:
+            raise web.HTTPNotFound(text=str(e)) from None
+        return web.json_response({"ok": True, "job": job})
+
+    async def put_node_config(self, request: web.Request) -> web.Response:
+        """One setting at a time: it is written to the node, then read back."""
+        body = await self._json(request)
+        if "value" not in body:
+            raise web.HTTPBadRequest(text="value is required")
+        rpt, key = self._repeater(request), request.match_info["key"]
+        try:
+            entry = await self.col.write_node_config(rpt.name, key, body["value"])
+        except ValueError as e:
+            raise web.HTTPBadRequest(text=str(e)) from None
+        except (RuntimeError, asyncio.TimeoutError) as e:
+            raise web.HTTPServiceUnavailable(text=str(e) or "the node did not answer") from None
+        return web.json_response({"ok": True, "changed": entry.pop("changed", False),
+                                  "option": ncfg.view(ncfg.get(key), entry)})
+
+    async def export_node_config(self, request: web.Request) -> web.Response:
+        """The settings as last read, as a JSON file: values, the CLI commands that would set
+        them, and what the node doesn't have. Secrets stay on the server."""
+        rpt = self._repeater(request)
+        snap = self.col.node_config.get(rpt.name) or {}
+        opts = snap.get("opts") or {}
+        settings, commands, unsupported, errors, secrets = {}, [], [], {}, []
+        for o in ncfg.OPTIONS:
+            e = opts.get(o.key) or {}
+            if e.get("unsupported"):
+                unsupported.append(o.key)
+                continue
+            if e.get("err"):
+                errors[o.key] = e["err"]
+                continue
+            if o.kind == "secret":
+                secrets.append(o.key)
+                settings[o.key] = ncfg.MASK
+                continue          # a secret is not written back out of the server
+            settings[o.key] = e.get("v")
+            if o.set_cmd:
+                commands.append(o.cmd_set(e.get("v")))
+        body = json.dumps({
+            "node": rpt.name,
+            "read": (datetime.datetime.fromtimestamp(snap["ts"]).astimezone()
+                     .isoformat(timespec="seconds") if snap.get("ts") else None),
+            "settings": settings,
+            "commands": commands,
+            "unsupported": unsupported,
+            "errors": errors,
+            "secrets_omitted": secrets,
+        }, indent=2) + "\n"
+        filename = re.sub(r"[^A-Za-z0-9._-]+", "-", rpt.name).strip("-") or "repeater"
+        return web.Response(text=body, content_type="application/json", headers={
+            "Content-Disposition": f'attachment; filename="{filename}-settings.json"'})
+
     async def install(self, request: web.Request) -> web.Response:
         body = await self._json(request)
         relay = str(body.get("relay", "") or "")
@@ -608,6 +691,10 @@ def build_app(col: "mi.Collector", logbuf: "mi.LogBuffer") -> web.Application:
     app.router.add_post("/api/nodes/{name}/install", api.install)
     app.router.add_get("/api/rollout", api.rollout_status)
     app.router.add_get("/api/nodes/{name}/forwarding", api.forwarding)
+    app.router.add_get("/api/nodes/{name}/config", api.node_config)
+    app.router.add_post("/api/nodes/{name}/config/refresh", api.refresh_node_config)
+    app.router.add_put("/api/nodes/{name}/config/{key}", api.put_node_config)
+    app.router.add_get("/api/nodes/{name}/config/export", api.export_node_config)
     app.router.add_post("/api/rollout/cancel", api.rollout_cancel)
     app.router.add_get("/api/rollout/history", api.rollout_history)
     app.router.add_get("/api/rollout/history/{id}/log", api.rollout_run_log)

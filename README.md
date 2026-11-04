@@ -64,9 +64,12 @@ screen, field and feature, and the **?** next to each card opens it at that card
 - **Nodes** (repeaters and remote companions):
   - status of each node: OK, failed (with the reason), polling or queued
   - battery and low-power badge, last success, next poll
-  - *Poll now*, *Edit*, *Add node*
+  - *Poll now*, *Edit*, *Manage*, *Add node*
   - in the editor: enable or disable the node, choose which requests to make
     (repeaters), opt in to location (companions), and override the interval or battery thresholds
+  - *Manage* (repeaters): the settings held in the node's own firmware — read on demand,
+    edited one at a time, exported as JSON. See
+    [Managing a repeater's own settings](#managing-a-repeaters-own-settings)
   - *Groups*: name your own groups (e.g. "My nodes", "Neighbours"), order them, rename or
     delete them; pick a node's group in its editor. The list shows each group as a
     collapsible section with ungrouped nodes last (stored as `[groups] names` and each
@@ -95,6 +98,37 @@ HttpOnly, SameSite=Strict cookie, and all changes must be sent as JSON, which bl
 cross-site form posts. Secrets (InfluxDB token, repeater passwords, BLE PIN) are never
 sent to the browser. The UI uses plain HTTP, so keep it on your LAN or put it behind
 a reverse proxy with TLS (set `[web] listen = "127.0.0.1"`).
+
+## Managing a repeater's own settings
+
+*Manage* in the Nodes list opens the configuration the repeater keeps in its own firmware:
+identity and location, radio parameters and power, routing (forwarding, hop limits, delays,
+duty cycle), advert intervals, bridge, GPS and regions. Nothing is read from the node
+automatically — the window shows the values as the node reported them the last time they were
+read, and the timestamp says when that was. *Refresh* reads all of them.
+
+Reading is **one CLI command per setting** through the companion radio, because the firmware
+has no command that dumps its configuration. A full read is around 45 settings, so expect a
+few minutes on a busy mesh; it runs in the background with a progress bar and survives closing
+the window. The node's own polls wait until it is done, since one radio talks at a time. The
+last read is kept in `node-config.json` next to the state file, so it is still there after a
+restart.
+
+Writing is **one setting at a time**: each row has its own *Save* which sends the `set`, then
+reads the setting back. What the node reports wins — the firmware rounds some values (advert
+intervals to even minutes, the AGC reset interval to multiples of 4, duty cycle through the
+airtime factor), and a refusal (`Error: …`) is shown under that row. Settings a node does not
+have — older firmware, or a board without a bridge, GPS or battery ADC — are counted at the
+bottom and hidden behind a toggle.
+
+*Export* downloads a JSON file with the values as last read, the `set` commands that would
+restore them, and lists of what the node lacks and what failed. The guest password and bridge
+secret are never exported, and the admin password is not manageable here at all: it is what
+this collector logs in with.
+
+Three changes ask for confirmation because they can cut the node off: new radio settings (it
+leaves the mesh until it is rebooted onto the new channel), forwarding off, and a new name
+(this collector finds the node by the name in its entry, so that may need updating too).
 
 ## Run by hand (any OS)
 

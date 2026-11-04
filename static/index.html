@@ -214,6 +214,28 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
   .rtable td.act { width: auto; }
   .rtable td.act::before { content: none; }
 }
+#cfgDlg { width: min(960px, calc(100vw - 32px)); }
+.cfg { border-top: 1px solid var(--line); margin-top: 14px; }
+.cfg:first-of-type { border-top: 0; margin-top: 4px; }
+.cfg h3 { font-size: 12px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; margin: 12px 0 2px; }
+.cfg .opt { display: grid; grid-template-columns: minmax(150px, 215px) minmax(0, 1fr) auto; gap: 4px 12px;
+  align-items: start; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+.cfg .opt:last-child { border-bottom: 0; }
+.cfg .nm { font-size: 13px; font-weight: 600; }
+.cfg .nm .key { display: block; font: 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); font-weight: 400; }
+.cfg .ed { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; min-width: 0; }
+.cfg .ed input[type=text], .cfg .ed input[type=password], .cfg .ed input[type=number], .cfg .ed select { width: auto; max-width: 100%; }
+.cfg .ed input.grow { flex: 1 1 220px; }
+.cfg .ed input.num { width: 96px; }
+.cfg .ro { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.cfg .parts { display: grid; grid-template-columns: repeat(4, minmax(72px, 1fr)); gap: 6px 8px; width: 100%; max-width: 330px; }
+.cfg .parts label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted); }
+.cfg .parts input { width: 100%; }
+@media (max-width: 620px) { .cfg .parts { grid-template-columns: repeat(2, minmax(72px, 1fr)); max-width: none; } }
+.cfg .note { flex-basis: 100%; font-size: 11.5px; color: var(--muted); }
+.cfg .note.bad { color: var(--bad); }
+.cfg .note.ok { color: var(--ok); }
+@media (max-width: 620px) { .cfg .opt { grid-template-columns: 1fr; } .cfg .opt > *:last-child { justify-self: start; } }
 </style>
 </head>
 <body>
@@ -494,7 +516,8 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
       <nav class="toc" aria-label="Help contents">
         <div><a class="sec" href="#help/help-start">Getting started</a></div>
         <div><a class="sec" href="#help/help-sec-nodes">Nodes</a><span><a href="#help/help-nodes">Node list</a><a href="#help/help-nodes-groups">Groups</a>
-          <a href="#help/help-node-editor">Adding and editing nodes</a><a href="#help/help-ota-progress">Firmware update card</a></span></div>
+          <a href="#help/help-node-editor">Adding and editing nodes</a><a href="#help/help-node-config">Repeater settings</a>
+          <a href="#help/help-ota-progress">Firmware update card</a></span></div>
         <div><a class="sec" href="#help/help-sec-radios">Radios</a><span><a href="#help/help-radios">Radios and roles</a>
           <a href="#help/help-radio-editor">Adding a radio</a><a href="#help/help-radio-check">The OTA check</a>
           <a href="#help/help-radio-shared">One radio for both</a><a href="#help/help-companion">Polling radio</a>
@@ -577,6 +600,34 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
           their agreement.</dd>
         <dt>Overrides</dt><dd>Per-node values for the polling interval and low-battery thresholds; blank uses the
           <a href="#help/help-poll">defaults</a>. Use low battery 0 for mains-powered nodes.</dd>
+      </dl>
+
+      <h3 id="help-node-config">Repeater settings (Manage)</h3>
+      <p><b>Manage</b>, next to a repeater in the Nodes list, opens the settings the repeater keeps in
+        its own firmware: name and location, radio and routing, adverts, power saving, bridge, GPS and
+        regions. These live on the node; the collector's own settings for the node are under <b>Edit</b>.</p>
+      <dl>
+        <dt>Read when</dt><dd>The window shows the settings as the node reported them the last time they were
+          read (“Read 3 min ago”); nothing is fetched in the background, so they are that old. <b>Refresh</b>
+          reads all of them: one CLI command at a time, so a few minutes over the mesh, with a progress bar.
+          The node's normal polls wait until it is done. You can close the window while it runs and come back
+          to it.</dd>
+        <dt>Saving</dt><dd>Every setting has its own <b>Save</b>. The collector writes it, reads it back and shows
+          what the node reports, which is what counts: the firmware rounds some of them (advert intervals to
+          even minutes, AGC reset to multiples of 4, duty cycle through the airtime factor). A refusal is shown
+          under that setting.</dd>
+        <dt>Not on this firmware</dt><dd>Settings the node doesn't have — older firmware, or no bridge, GPS or
+          battery ADC on the board — are counted at the bottom of the window and hidden until you tick
+          <i>Show the … settings this firmware doesn't have</i>.</dd>
+        <dt>Passwords</dt><dd>The guest password and bridge secret are never sent to the browser: the field shows
+          that one is stored, and typing a new one replaces it.</dd>
+        <dt>Careful</dt><dd>New radio settings take the node off the mesh until it is rebooted onto the new channel;
+          forwarding off stops it relaying; a new name is the identity this collector matches, so update the
+          node's entry if it stops being found. All three ask first.</dd>
+        <dt>Export</dt><dd>A JSON file of the settings as last read, with the CLI commands that would set them.
+          Passwords are left out.</dd>
+        <dt>What isn't here</dt><dd>The admin password (it is what this collector logs in with), the private key,
+          the ACL and the region tree (serial-only or interactive).</dd>
       </dl>
 
       <h3 id="help-ota-progress">Firmware update card</h3>
@@ -955,6 +1006,21 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
   <div class="body"><pre class="logs" id="runLogText" style="margin:0"></pre></div>
 </dialog>
 
+<dialog id="cfgDlg">
+  <div class="head"><span id="cfgTitle">Repeater settings</span><button class="qhelp" type="button" data-help="help-node-config" aria-label="Help: Repeater settings" title="Help">?</button><span class="spacer"></span>
+    <a class="btn sm" id="cfgExport" download>Export</a>
+    <button class="btn sm" type="button" id="cfgRefresh">Refresh</button>
+    <button class="btn sm" type="button" data-close>Close</button></div>
+  <div class="body">
+    <div class="row small" style="margin-bottom:8px"><span class="muted" id="cfgWhen"></span><span class="spacer"></span><span class="msg" id="cfgMsg"></span></div>
+    <div class="waitbox hidden" id="cfgWait" role="status"></div>
+    <div id="cfgList"></div>
+    <label class="cb hidden" style="margin-top:14px" id="cfgUnsupportedWrap"><input type="checkbox" id="cfgUnsupported"> Show the <span id="cfgMissing">0</span> settings this firmware doesn't have</label>
+    <p class="muted small" style="margin:10px 0 0">Each setting is written on its own and then read back, so a change can take a few seconds over the mesh.
+      Passwords are kept on the server and are never sent to this browser.</p>
+  </div>
+</dialog>
+
 <dialog id="schedDlg">
   <div class="head"><span id="schedTitle">Schedule</span><button class="qhelp" type="button" data-help="help-ota-auto" aria-label="Help: Schedules" title="Help">?</button><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
   <div class="body">
@@ -1193,6 +1259,7 @@ function renderRepeaters() {
       <td data-l="Last success" class="num"><div class="c">${ago(r.last_success, now)}</div></td>
       <td data-l="Next poll" class="num"><div class="c">${next}<div class="muted small">every ${dur(r.interval)}</div></div></td>
       <td class="act"><div class="actions">
+        ${r.type === "repeater" ? `<button class="btn sm" data-act="manage" data-name="${esc(r.name)}" ${isUpdating(r.name) ? "disabled" : ""} title="Read and change this repeater's own settings">Manage</button>` : ""}
         <button class="btn sm" data-act="poll" data-name="${esc(r.name)}" ${!r.enabled || r.polling || r.queued || isUpdating(r.name) ? "disabled" : ""}>Poll now</button>
         <button class="btn sm" data-act="edit" data-name="${esc(r.name)}">Edit</button>
       </div></td></tr>`;
@@ -1273,6 +1340,7 @@ $("#repRows").addEventListener("click", async e => {
   }
   const b = e.target.closest("button[data-act]"); if (!b) return;
   if (b.dataset.act === "edit") openRepeater(b.dataset.name);
+  if (b.dataset.act === "manage") openNodeConfig(b.dataset.name);
   if (b.dataset.act === "install") openInstall(b.dataset.name);
   if (b.dataset.act === "poll") { b.disabled = true; await api(`/api/nodes/${encodeURIComponent(b.dataset.name)}/poll`, {method: "POST", body: {}}); refresh(); }
 });
@@ -2199,6 +2267,186 @@ $("#repDelete").onclick = async () => {
   try { await api(`/api/nodes/${encodeURIComponent(editing)}`, {method: "DELETE"}); dlg.close(); await loadConfig(); refresh(); }
   catch (err) { $("#repMsg").textContent = err.message; }
 };
+
+// ------------------------------------------------------------- a repeater's own settings
+// Manage in the Nodes list: the settings as the node last reported them (kept on the server),
+// each one written on its own and read back. A refresh reads every setting over the mesh, so
+// it runs in the background and the dialog follows its progress.
+const cfgDlg = $("#cfgDlg");
+let cfgNode = null, cfgData = null, cfgTimer = null;
+const CFG_ASK = {
+  radio: "Write new radio settings to this node? It leaves the mesh, and this collector can't reach it, until it is rebooted into the new channel.",
+  repeat: "Change forwarding on this node? With it off, nothing routed through the node gets forwarded.",
+  name: "Change the node's advertised name? This collector finds it by the name in its own entry, so update that too if polling stops working.",
+};
+try { $("#cfgUnsupported").checked = localStorage.getItem("cfgUnsupported") === "1"; } catch {}
+
+async function openNodeConfig(name) {
+  cfgNode = name; cfgData = null;
+  $("#cfgMsg").textContent = ""; $("#cfgList").innerHTML = ""; $("#cfgWait").classList.add("hidden");
+  $("#cfgTitle").textContent = `${name}: settings`;
+  $("#cfgExport").href = `/api/nodes/${encodeURIComponent(name)}/config/export`;
+  cfgDlg.showModal();
+  await cfgLoad();
+  // Nothing has ever been read: read it now, so the window isn't empty.
+  if (cfgData && !cfgData.ts && !cfgData.job) cfgRefresh();
+}
+
+async function cfgLoad() {
+  if (!cfgNode) return;
+  try {
+    cfgData = await api(`/api/nodes/${encodeURIComponent(cfgNode)}/config`);
+    cfgRender();
+    if ((cfgData.job || {}).state === "reading") cfgPoll(); else cfgStopPoll();
+  } catch (err) { setMsg($("#cfgMsg"), err.message, false); cfgStopPoll(); }
+}
+
+function cfgPoll() {
+  if (!cfgTimer) cfgTimer = setInterval(cfgLoad, 2000);
+}
+function cfgStopPoll() { if (cfgTimer) { clearInterval(cfgTimer); cfgTimer = null; } }
+
+async function cfgRefresh() {
+  if (!cfgNode) return;
+  const b = $("#cfgRefresh");
+  b.disabled = true;
+  setMsg($("#cfgMsg"), "", true);
+  try {
+    await api(`/api/nodes/${encodeURIComponent(cfgNode)}/config/refresh`, {method: "POST", body: {}});
+    await cfgLoad();
+  } catch (err) { setMsg($("#cfgMsg"), err.message, false); }
+  finally { b.disabled = (cfgData?.job || {}).state === "reading"; }
+}
+
+function cfgRow(o) {
+  const id = "cfg_" + o.key.replace(/[^a-z0-9]+/gi, "_");
+  const v = o.value;
+  let ed;
+  if (!o.writable) {
+    ed = `<span class="ro">${esc(o.raw || (v ?? "")) || "—"}</span>`;
+  } else if (o.kind === "bool") {
+    ed = `<select id="${id}" data-key="${o.key}"><option value="on"${v === true ? " selected" : ""}>on</option>
+      <option value="off"${v === false ? " selected" : ""}>off</option></select>`;
+  } else if (o.kind === "enum") {
+    ed = `<select id="${id}" data-key="${o.key}">${(o.choices || []).map(c =>
+      `<option${c === v ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>`;
+  } else if (o.kind === "radio") {
+    const p = v || {};
+    ed = `<div class="parts">${["freq", "bw", "sf", "cr"].map(k => `<label>${k}
+      <input id="${id}_${k}" type="number" step="${k === "freq" || k === "bw" ? "any" : "1"}"
+        data-part="${k}" value="${p[k] ?? ""}" aria-label="${o.label} ${k}"></label>`).join("")}</div>`;
+  } else if (o.kind === "int" || o.kind === "float") {
+    ed = `<input id="${id}" class="num" type="number" step="${o.kind === "int" ? "1" : "any"}"
+      ${o.lo !== null && o.lo !== undefined ? `min="${o.lo}"` : ""}${o.hi !== null && o.hi !== undefined ? ` max="${o.hi}"` : ""}
+      value="${v ?? ""}" data-key="${o.key}">`;
+  } else if (o.kind === "secret") {
+    ed = `<input id="${id}" class="grow" type="text" autocomplete="off" data-key="${o.key}" data-secret="1" value=""
+      placeholder="${o.masked ? "stored on the server — type to replace" : "blank"}">`;
+  } else {
+    ed = `<input id="${id}" class="grow" type="text" data-key="${o.key}" maxlength="${o.max_len}" value="${esc(v ?? "")}">`;
+  }
+  const note = o.error ? `<span class="note bad">${esc(o.error)}</span>`
+    : o.unsupported ? `<span class="note">this firmware has no ${esc(o.key)}</span>`
+    : o.help ? `<span class="note">${esc(o.help)}</span>` : "";
+  const save = o.writable
+    ? `<button class="btn sm" type="button" data-save="${o.key}"${o.kind === "secret" && o.masked ? " disabled" : ""}>Save</button>`
+    : "";
+  return `<div class="opt" data-key="${esc(o.key)}"><div class="nm">${esc(o.label)}<span class="key">${esc(o.key)}</span></div>
+    <div class="ed">${ed}${note}</div><div>${save}</div></div>`;
+}
+
+function cfgRender() {
+  const d = cfgData; if (!d) return;
+  const job = d.job || {}, wait = $("#cfgWait");
+  $("#cfgTitle").textContent = `${d.node}: settings`;
+  $("#cfgWhen").textContent = d.ts ? `Read ${ago(d.ts)}` : "Not read from this node yet";
+  if (job.state === "reading") {
+    const pct = job.total ? Math.min(100, Math.round(100 * job.done / job.total)) : 0;
+    wait.classList.remove("hidden");
+    wait.innerHTML = `<div class="row"><span class="spin" aria-hidden="true"></span><b>Reading the settings…</b>
+      <span class="spacer"></span><span class="left">${job.done} of ${job.total}</span></div>
+      <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+      <div class="muted small">${esc(job.cmd || "waiting for the radio")} · one reply at a time, so this takes a few minutes over the mesh.</div>`;
+    $("#cfgRefresh").disabled = true;
+  } else {
+    wait.classList.add("hidden"); wait.innerHTML = "";
+    $("#cfgRefresh").disabled = false;
+    if (job.state === "error" && job.error) setMsg($("#cfgMsg"), `Reading failed: ${job.error}`, false);
+  }
+  const opts = d.options || [], missing = opts.filter(o => o.unsupported).length;
+  const shown = opts.filter(o => cfgShowUnsupported() || !o.unsupported);
+  const groups = [...new Set(opts.map(o => o.group))];
+  const read = !!d.ts || opts.some(o => o.raw || o.error);
+  $("#cfgList").innerHTML = !read
+    ? (job.state === "reading" ? "" : `<div class="empty">Not read from this node yet. <b>Refresh</b> fetches its settings over the mesh.</div>`)
+    : groups.map(g => {
+        const rows = shown.filter(o => o.group === g).map(cfgRow).join("");
+        return rows ? `<section class="cfg"><h3>${esc(g)}</h3>${rows}</section>` : "";
+      }).join("");
+  $("#cfgMissing").textContent = missing;
+  $("#cfgUnsupportedWrap").classList.toggle("hidden", !missing);
+}
+const cfgShowUnsupported = () => $("#cfgUnsupported").checked;
+
+function cfgNote(row, text, ok) {
+  let n = row.querySelector(".note");
+  if (!n) { n = document.createElement("span"); n.className = "note"; row.querySelector(".ed").appendChild(n); }
+  n.className = "note " + (ok ? "ok" : "bad");
+  n.textContent = text;
+}
+
+// The value in one row, as the API wants it.
+function cfgValue(o, row) {
+  if (o.kind === "radio") {
+    const v = {};
+    for (const k of ["freq", "bw", "sf", "cr"]) {
+      const s = row.querySelector(`[data-part="${k}"]`).value.trim();
+      if (s === "") throw new Error(`${o.label}: fill in all four values`);
+      v[k] = Number(s);
+      if (!Number.isFinite(v[k])) throw new Error(`${o.label}: ${k} must be a number`);
+    }
+    return v;
+  }
+  if (o.kind === "bool" || o.kind === "enum") return row.querySelector("select").value;
+  const s = row.querySelector("input").value;
+  if ((o.kind === "int" || o.kind === "float") && s.trim() === "") throw new Error(`${o.label}: a value is needed`);
+  if (o.kind === "secret" && s === "") throw new Error(`${o.label}: a value is needed`);
+  return o.kind === "int" || o.kind === "float" ? Number(s) : s;
+}
+
+$("#cfgList").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-save]"); if (!b) return;
+  const key = b.dataset.save, row = b.closest(".opt");
+  const o = (cfgData?.options || []).find(x => x.key === key); if (!o) return;
+  let value;
+  try { value = cfgValue(o, row); } catch (err) { cfgNote(row, err.message); return; }
+  if (CFG_ASK[key] && !confirm(CFG_ASK[key])) return;
+  setMsg($("#cfgMsg"), "", true);          // an old "saved" must not outlive a failed write
+  b.disabled = true; b.innerHTML = '<span class="spin" aria-hidden="true"></span>Save';
+  try {
+    const r = await api(`/api/nodes/${encodeURIComponent(cfgNode)}/config/${encodeURIComponent(key)}`,
+                        {method: "PUT", body: {value}});
+    Object.assign(o, r.option);
+    cfgRender();
+    setMsg($("#cfgMsg"), r.changed ? `${o.label}: saved` : `${o.label}: the node reports ${r.option.raw || "nothing"}`, r.changed);
+    refresh();
+  } catch (err) {
+    b.disabled = false; b.textContent = "Save";
+    cfgNote(row, err.message);
+  }
+});
+$("#cfgList").addEventListener("input", e => {
+  if (e.target.dataset.secret === undefined) return;
+  const b = e.target.closest(".opt").querySelector("button[data-save]");
+  if (b) b.disabled = e.target.value === "";
+});
+$("#cfgUnsupported").addEventListener("change", () => {
+  try { localStorage.setItem("cfgUnsupported", $("#cfgUnsupported").checked ? "1" : "0"); } catch {}
+  cfgRender();
+});
+$("#cfgRefresh").onclick = cfgRefresh;
+cfgDlg.addEventListener("click", e => { if (e.target.closest("[data-close]")) cfgDlg.close(); });
+cfgDlg.addEventListener("close", () => { cfgStopPoll(); cfgNode = null; });
 
 // ------------------------------------------------------------- node groups
 // Which groups are collapsed: a per-browser convenience.
