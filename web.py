@@ -592,10 +592,41 @@ class Api:
         return web.Response(text=body, content_type="application/json", headers={
             "Content-Disposition": f'attachment; filename="{filename}-settings.json"'})
 
+    async def node_updates(self, request: web.Request) -> web.Response:
+        """The releases a node could be updated to, newest first, each with whether it can go
+        over LoRa (an in-place delta that fits) or needs Bluetooth DFU. Builds missing deltas."""
+        name = request.match_info["name"]
+        if not any(r.name == name for r in self.col.cfg.nodes):
+            raise web.HTTPNotFound(text=f"no node named {name!r}")
+        if not self.col.cfg.updates.enabled:
+            raise web.HTTPConflict(text="update checks are not enabled ([updates] in the config)")
+        st = self.col.states.get(name, mi.RepeaterState())
+        out = []
+        for rel in self.col.updates.candidates(st.ota.get("base_hash", "")):
+            u = await self.col.updates.check(st.ota, tag=rel["tag"]) or {}
+            upgrade = ro.is_upgrade(st.firmware, u.get("latest_version", "") or rel["version"])
+            if upgrade is False:
+                continue
+            out.append({**rel, "status": u.get("status"), "message": u.get("message", ""),
+                        "delta_bytes": u.get("delta_bytes"), "upgrade": upgrade})
+        return web.json_response({"node": name, "running": st.firmware,
+                                  "base_hash": st.ota.get("base_hash", ""), "releases": out})
+
     async def install(self, request: web.Request) -> web.Response:
         body = await self._json(request)
         relay = str(body.get("relay", "") or "")
         enabled_fwd = False
+        update = None
+        if tag := str(body.get("tag", "") or ""):
+            name = request.match_info["name"]
+            st = self.col.states.get(name)
+            if st is None or not st.ota.get("base_hash"):
+                raise web.HTTPBadRequest(text=f"{name}'s running image isn't known yet (poll it first)")
+            if tag not in {r["tag"] for r in self.col.updates.candidates(st.ota["base_hash"], limit=50)}:
+                raise web.HTTPBadRequest(text=f"{tag} is not an available update for {name}")
+            update = await self.col.updates.check(st.ota, tag=tag) or {}
+            if update.get("status") == "needs_dfu":
+                raise web.HTTPBadRequest(text=f"{tag} is too big to send over LoRa; update {name} over Bluetooth")
         try:
             minutes = body.get("temp_radio_minutes")
             minutes = None if minutes in (None, "") else int(minutes)
@@ -611,7 +642,7 @@ class Api:
                     await self.col.enable_forwarding_for_update(relay)
             await self.col.start_rollout(request.match_info["name"], str(body.get("temp_radio", "")),
                                    bool(body.get("allow_non_upgrade", False)), minutes, relay,
-                                   method=str(body.get("method", "") or ""))
+                                   update=update, method=str(body.get("method", "") or ""))
         except (ValueError, RuntimeError, asyncio.TimeoutError) as e:
             if enabled_fwd and relay in self.col.forwarding_restore:
                 self.col.forwarding_restore[relay]["next_try"] = 0     # nothing started: put it back now
@@ -751,6 +782,7 @@ def build_app(col: "mi.Collector", logbuf: "mi.LogBuffer") -> web.Application:
     app.router.add_delete("/api/nodes/{name}", api.delete_node)
     app.router.add_post("/api/nodes/{name}/poll", api.poll_now)
     app.router.add_post("/api/updates/check", api.check_updates)
+    app.router.add_get("/api/nodes/{name}/updates", api.node_updates)
     app.router.add_post("/api/nodes/{name}/install", api.install)
     app.router.add_get("/api/rollout", api.rollout_status)
     app.router.add_get("/api/nodes/{name}/forwarding", api.forwarding)

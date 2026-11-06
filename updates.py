@@ -323,6 +323,22 @@ class Updates:
         img.path = path
         return path
 
+    def candidates(self, base_hash: str, limit: int = 10) -> list[dict]:
+        """Releases, newest first, published after the one the node runs and carrying an
+        image for its target and variant: what it could be updated to. All of them when it
+        runs an archive image; none when its image is unknown."""
+        base = self.by_hash.get(base_hash)
+        if base is None:
+            return []
+        out = []
+        for rel in self.release_list:
+            if base.tag and rel["tag"] == base.tag:
+                break
+            img = self.by_tag.get(rel["tag"], {}).get((base.env, base.variant))
+            if img is not None and img.base_hash != base_hash:
+                out.append(rel)
+        return out[:limit]
+
     # ---- per-node check ----
     async def check(self, ota: dict, previous: Optional[dict] = None, tag: str = "") -> Optional[dict]:
         """Evaluate one node from its recorded `ota` info. Returns the update dict, or the

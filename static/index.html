@@ -98,6 +98,10 @@ a.pill { text-decoration: none; } a.pill:hover { filter: brightness(.95); } a.pi
 .tag { display: inline-block; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; color: var(--muted); }
 .notice { border-left: 4px solid var(--warn); }
 #otaRadioState a { color: var(--info); }
+fieldset.rels { border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px 10px; margin: 0; }
+fieldset.rels legend { font-size: 12.5px; color: var(--muted); padding: 0 4px; }
+label.rel { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+label.rel:last-child { border-bottom: 0; } label.rel .pill { margin-left: 6px; }
 .pill.hdr::before { content: none; } .pill.hdr svg { width: 15px; height: 15px; margin: -2px 0; }
 button.btn, a.btn { font: inherit; font-weight: 550; border-radius: 7px; padding: 7px 13px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; text-decoration: none; display: inline-block; }
 button.btn:hover { border-color: var(--muted); }
@@ -780,13 +784,12 @@ summary::marker { color: var(--muted); }
           the version, when it was published, and which of your nodes run it. A release a schedule is pinned to is marked.
           The tag links to the release page. <b>Check now</b> re-reads the releases (it waits for a poll in progress).</dd>
         <dt>Up to date</dt><dd>Runs the newest release (or the schedule's pinned one).</dd>
-        <dt>Update ready</dt><dd>A delta was built; its size is shown and <b>Install</b> appears.</dd>
-        <dt>Needs Bluetooth DFU</dt><dd>The delta is too big for the node's in-place staging space; update it over Bluetooth.</dd>
+        <dt>Update available</dt><dd>A newer release exists for the node. <b>Updates…</b> lists the releases it could
+          move to and how each can be installed; see <a href="#help/help-ota-install">Installing an update</a>.</dd>
         <dt>Unknown image</dt><dd>The running image isn't in any release, so no delta can be built.</dd>
-        <dt>No delta support</dt><dd>The node's bootloader can't apply deltas (or its OTA storage wasn't checked yet).</dd>
         <dt>No release, Update check failed</dt><dd>Nothing to compare with, or a download or delta-build error; the message
           says which.</dd>
-        <dt>Allow installs from the web UI</dt><dd>Shows the <b>Install</b> buttons and allows automatic updates. With it
+        <dt>Allow installs from the web UI</dt><dd>Shows the <b>Updates…</b> buttons and allows automatic updates. With it
           off, the collector only reports what is available.</dd>
         <dt>Repository URL</dt><dd>The firmware build repository's address as your browser shows it, e.g.
           <code>https://github.com/owner/name</code> or <code>http://git.example.com:3000/owner/name</code>. Each
@@ -816,8 +819,13 @@ summary::marker { color: var(--muted); }
       </dl>
 
       <h3 id="help-ota-install">Installing an update</h3>
-      <p><b>Install</b> on a node opens a dialog with the install defaults filled in; changes there apply to that run only.</p>
+      <p><b>Updates…</b> on a node lists the releases newer than the one it runs (up to ten, newest first). Pick one; the
+        install defaults are then filled in, and changes there apply to that run only.</p>
       <dl>
+        <dt>Available updates</dt><dd>Each release says how it can reach the node. <b>LoRa OTA</b>: a delta fits the node's
+          in-place staging space (its size is shown) and it can be sent from here. <b>Bluetooth DFU</b>: the delta is too
+          big, or the node's bootloader can't apply deltas (or its OTA storage wasn't checked yet); install it over
+          Bluetooth instead. Opening the list builds any delta not built yet, so it can take a moment.</dd>
         <dt>Method</dt><dd>As under <a href="#help/help-ota-defaults">Install defaults</a>.</dd>
         <dt>Relay</dt><dd>For a node the OTA radio barely reaches: a repeater that hears both well forwards the transfer. It
           also moves to the OTA channel, needs the same admin password, and must have forwarding on. If it is off, the dialog
@@ -957,6 +965,8 @@ summary::marker { color: var(--muted); }
   <div class="body">
     <form id="instForm">
       <dl class="kv" id="instInfo"></dl>
+      <fieldset class="rels" style="margin-top:14px"><legend>Available updates</legend><div id="instRels"></div></fieldset>
+      <div id="instOpts" class="hidden">
       <div class="grid" style="margin-top:16px">
         <label class="f">Method <select name="method"><option value="tempradio">Temporary channel (tempradio)</option><option value="tempradio2">Second radio profile (tempradio2)</option></select>
           <span class="hint" data-method="tempradio">The node moves to the OTA channel for the window.</span>
@@ -976,8 +986,9 @@ summary::marker { color: var(--muted); }
       <p class="small muted" style="margin:14px 0 0" data-method="tempradio2">A link check runs first: the node must see the update on its second profile. It stays on the mesh throughout.</p>
       <label class="cb hidden" id="instAllowWrap" style="margin-top:12px"><input type="checkbox" name="allow_non_upgrade">
         Install anyway: the version identifiers can't show this is newer (both builds predate the -hz.U.L scheme)</label>
+      </div>
       <div class="formfoot">
-        <button class="btn primary" type="submit">Start update</button>
+        <button class="btn primary" type="submit" disabled>Start update</button>
         <span class="msg bad" id="instMsg"></span>
       </div>
     </form>
@@ -1278,24 +1289,22 @@ function repStatus(r) {
 
 // Firmware update state for one node (updates.py): [pill class, label, detail].
 const UPDATE_LABELS = {
-  up_to_date: ["ok", "Up to date"], ready: ["info", "Update ready"], needs_dfu: ["warn", "Needs Bluetooth DFU"],
-  unknown_base: ["warn", "Unknown image"], no_release: ["off", "No release"],
-  no_delta_support: ["warn", "No delta support"], error: ["bad", "Update check failed"],
+  up_to_date: ["ok", "Up to date"], ready: ["info", "Update available"], needs_dfu: ["info", "Update available"],
+  no_delta_support: ["info", "Update available"], unknown_base: ["warn", "Unknown image"], no_release: ["off", "No release"],
+  error: ["bad", "Update check failed"],
 };
+// A newer release exists; how it can be installed is shown when picking one.
+const UPDATE_AVAILABLE = ["ready", "needs_dfu", "no_delta_support"];
 function updateLine(r) {
   const u = r.update || {};
   if (!status.updates?.enabled || !u.status) return "";
   const [cls, label] = UPDATE_LABELS[u.status] || ["off", u.status];
-  const kb = u.delta_bytes ? ` · delta ${(u.delta_bytes / 1024).toFixed(0)} KB` : "";
-  const to = u.status !== "up_to_date" && u.latest_version ? ` → ${esc(u.latest_version)} <span class="muted">(${esc(u.latest_tag)})</span>` : "";
-  const msg = u.message ? `<div class="muted small">${esc(u.message)}</div>` : "";
+  const avail = UPDATE_AVAILABLE.includes(u.status);
+  const msg = u.message && !avail ? `<div class="muted small">${esc(u.message)}</div>` : "";
   const ro = status.rollout || {};
-  const busy = ["starting", "running", "cancelling"].includes(ro.status);
-  const rd = status.ota_ready || {}, notReady = rd.ok === false;
-  const inst = u.status === "ready" && ro.enabled && r.type === "repeater" && r.upgrade !== false
-    ? ` <button class="btn sm primary" data-act="install" data-name="${esc(r.name)}" ${busy || notReady ? "disabled" : ""}
-        ${notReady ? `title="${esc(rd.radio ? `${rd.radio} can't send updates: ${rd.reason}` : "No radio sends OTA updates")}"` : ""}>Install</button>` : "";
-  return `<div class="small"><span class="pill ${cls}">${label}</span>${to}${kb}${inst}</div>${msg}${autoLine(r)}`;
+  const inst = avail && ro.enabled && r.type === "repeater"
+    ? ` <button class="btn sm" data-act="install" data-name="${esc(r.name)}">Updates…</button>` : "";
+  return `<div class="small"><span class="pill ${cls}">${label}</span>${inst}</div>${msg}${autoLine(r)}`;
 }
 
 function renderRepeaters() {
@@ -1883,17 +1892,57 @@ $("#roHide").onclick = () => { try { localStorage.setItem(roHiddenKey, String(st
 const instDlg = $("#instDlg"), instForm = $("#instForm");
 let installing = null;
 instDlg.addEventListener("click", e => { if (e.target.closest("[data-close]")) instDlg.close(); });
+// How a release can reach the node: [pill class, label, selectable over LoRa].
+function relMethod(x) {
+  const kb = x.delta_bytes ? ` · ${(x.delta_bytes / 1024).toFixed(0)} KB delta` : "";
+  if (x.status === "ready") return ["ok", `LoRa OTA${kb}`, true];
+  if (x.status === "needs_dfu") return ["warn", "Bluetooth DFU (too big for LoRa)", false];
+  if (x.status === "no_delta_support") return ["warn", "Bluetooth DFU (bootloader can't apply deltas)", false];
+  return ["bad", "Check failed", false];
+}
+let instRels = [], relLoad = 0;
+async function loadInstallReleases(name) {
+  const box = $("#instRels"), seq = ++relLoad;
+  box.innerHTML = `<div class="small muted"><span class="spin" aria-hidden="true"></span>Checking which releases can go over LoRa…</div>`;
+  try {
+    const d = await api(`/api/nodes/${encodeURIComponent(name)}/updates`);
+    if (seq !== relLoad) return;
+    instRels = d.releases || [];
+    box.innerHTML = instRels.length ? instRels.map((x, i) => {
+      const [cls, how, ok] = relMethod(x);
+      const when = x.published ? new Date(x.published).toLocaleDateString() : "";
+      const note = x.message && !ok ? `<div class="small muted">${esc(x.message)}</div>` : "";
+      return `<label class="cb rel${ok ? "" : " muted"}"><input type="radio" name="tag" value="${esc(x.tag)}" data-i="${i}" ${ok ? "" : "disabled"}>
+        <span><b>${esc(x.version || x.tag)}</b> <span class="muted">(${esc(x.tag)}${when ? ` · ${esc(when)}` : ""})</span>
+        <span class="pill ${cls}">${how}</span>${note}</span></label>`;
+    }).join("") : `<div class="small muted">No newer releases for this node.</div>`;
+  } catch (err) {
+    if (seq !== relLoad) return;
+    box.innerHTML = `<div class="small err">Couldn't list updates: ${esc(err.message)}</div>`;
+  }
+}
+instForm.addEventListener("change", e => {
+  if (e.target.name !== "tag") return;
+  const x = instRels[+e.target.dataset.i] || {};
+  $("#instOpts").classList.remove("hidden");
+  $("#instAllowWrap").classList.toggle("hidden", x.upgrade !== null);
+  instForm.allow_non_upgrade.checked = false;
+  instForm.querySelector("button[type=submit]").disabled = false;
+});
 function openInstall(name) {
   const r = status.nodes.find(n => n.name === name); if (!r) return;
   const u = r.update || {}, ro = status.rollout || {};
   installing = name;
-  $("#instTitle").textContent = `Install update on ${name}`;
+  $("#instTitle").textContent = `Update ${name}`;
   $("#instInfo").innerHTML = [
     ["Running", `${esc(r.result?.firmware || "?")} <span class="muted">${esc(u.base_hash || "")}</span>`],
-    ["Install", `${esc(u.latest_version || "?")} <span class="muted">(${esc(u.latest_tag || "")})</span>`],
-    ["Delta", u.delta_bytes ? `${(u.delta_bytes / 1024).toFixed(0)} KB, in place` : "?"],
     ["Hops", r.ota?.hops ?? "?"],
   ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+  $("#instOpts").classList.add("hidden");
+  instForm.querySelector("button[type=submit]").disabled = true;
+  instRels = []; loadInstallReleases(name);
+  const rd = status.ota_ready || {};
+  $("#instMsg").textContent = rd.ok === false ? (rd.radio ? `${rd.radio} can't send updates: ${rd.reason}` : "No radio sends OTA updates") : "";
   instForm.method.value = ro.default_method || "tempradio";
   instForm.temp_radio.value = (instForm.method.value === "tempradio2" ? ro.default_temp_radio2 : ro.default_temp_radio) || "";
   instForm.temp_radio_minutes.value = ro.temp_radio_minutes || "";
@@ -1901,9 +1950,7 @@ function openInstall(name) {
     status.nodes.filter(n => n.type === "repeater" && n.enabled && n.name !== name)
       .map(n => `<option value="${esc(n.name)}">${esc(n.name)}</option>`).join("");
   showMethod(instForm); showRelayForwarding();
-  $("#instAllowWrap").classList.toggle("hidden", r.upgrade !== null);
   instForm.allow_non_upgrade.checked = false;
-  $("#instMsg").textContent = "";
   instDlg.showModal();
 }
 // A relay with forwarding off (repeat off) drops everything for the target: check it when
@@ -1964,7 +2011,7 @@ instForm.addEventListener("submit", async e => {
   $("#instMsg").textContent = "";
   try {
     await api(`/api/nodes/${encodeURIComponent(installing)}/install`, {method: "POST",
-      body: {method: instForm.method.value, temp_radio: instForm.temp_radio.value, temp_radio_minutes: num(instForm.temp_radio_minutes.value),
+      body: {tag: instForm.querySelector("input[name=tag]:checked")?.value || "", method: instForm.method.value, temp_radio: instForm.temp_radio.value, temp_radio_minutes: num(instForm.temp_radio_minutes.value),
              relay: instForm.relay.value, relay_enable_forwarding: instForm.relay_enable_forwarding.checked,
              allow_non_upgrade: instForm.allow_non_upgrade.checked}});
     instDlg.close();
@@ -1972,7 +2019,7 @@ instForm.addEventListener("submit", async e => {
     $("#roLogWrap").open = true;
     await refresh();
   } catch (err) { $("#instMsg").textContent = err.message; }
-  finally { btn.disabled = false; btn.textContent = label; }
+  finally { btn.disabled = !instForm.querySelector("input[name=tag]:checked"); btn.textContent = label; }
 });
 
 function renderInfluxStats() {
