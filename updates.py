@@ -181,6 +181,7 @@ class Updates:
         self._last_check = 0.0
         self._manifests: dict[str, dict] = {}                # tag -> manifest (cached)
         self._assets: dict[tuple[str, str], str] = {}        # (tag, file) -> GitHub asset API url
+        self._too_big: dict[tuple[str, str], str] = {}       # (from, to) base_hash -> motatool's answer
         self._lock = asyncio.Lock()
 
     def due(self) -> bool:
@@ -375,13 +376,20 @@ class Updates:
             return {**res, "status": "no_delta_support",
                     "message": f"bootloader: {ota.get('bootloader') or ota.get('storage_unsafe') or 'unknown'}"}
 
+        return {**res, **await self._delta(base, target)}
+
+    async def _delta(self, base: Image, target: Image) -> dict:
+        """Build (or reuse) the in-place delta base -> target: {status: ready|needs_dfu|error,
+        message, and for ready delta_bytes and mota}. "Too big" answers are remembered too."""
+        if (hit := self._too_big.get((base.base_hash, target.base_hash))) is not None:
+            return {"status": "needs_dfu", "message": hit}
         try:
             base_path, target_path = await self._local(base), await self._local(target)
         except Exception as e:  # noqa: BLE001
-            return {**res, "status": "error", "message": f"download failed: {e}"}
+            return {"status": "error", "message": f"download failed: {e}"}
         out_dir = os.path.join(self.cfg.cache_dir, "motas", target.tag)
         os.makedirs(out_dir, exist_ok=True)
-        out = os.path.join(out_dir, f"{base_hash}_to_{target.base_hash}.mota")
+        out = os.path.join(out_dir, f"{base.base_hash}_to_{target.base_hash}.mota")
         if not os.path.exists(out):
             try:
                 proc = await asyncio.create_subprocess_exec(
@@ -390,11 +398,47 @@ class Updates:
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
                 text = (await asyncio.wait_for(proc.communicate(), timeout=600))[0].decode(errors="replace")
             except (OSError, asyncio.TimeoutError) as e:
-                return {**res, "status": "error", "message": f"motatool: {e or type(e).__name__}"}
+                return {"status": "error", "message": f"motatool: {e or type(e).__name__}"}
             if proc.returncode != 0:
                 msg = text.strip().splitlines()[-1] if text.strip() else f"exit {proc.returncode}"
                 if TOO_BIG in text:
-                    return {**res, "status": "needs_dfu", "message": "delta too big for in-place OTA: " + msg}
-                return {**res, "status": "error", "message": "motatool: " + msg}
+                    msg = "delta too big for in-place OTA: " + msg
+                    self._too_big[(base.base_hash, target.base_hash)] = msg
+                    return {"status": "needs_dfu", "message": msg}
+                return {"status": "error", "message": "motatool: " + msg}
             os.replace(out + ".tmp", out)
-        return {**res, "status": "ready", "delta_bytes": os.path.getsize(out), "mota": out, "message": ""}
+        return {"status": "ready", "delta_bytes": os.path.getsize(out), "mota": out, "message": ""}
+
+    async def lora_path(self, ota: dict, tag: str) -> dict:
+        """When the running image -> release `tag` delta is too big for LoRa, look for a chain
+        of LoRa-sized deltas through the releases in between. Greedy: from the current image,
+        hop to the newest release (up to `tag`) whose delta fits, then repeat from there.
+        {"hops": [{tag, version, delta_bytes}, ...]} ending at `tag`, or {"hops": [], "message"}."""
+        base = self.by_hash.get(ota.get("base_hash", ""))
+        target = self.by_tag.get(tag, {}).get((base.env, base.variant)) if base else None
+        if base is None or target is None:
+            return {"hops": [], "message": "no image of that release for this node"}
+        if "delta apply OK" not in ota.get("bootloader", ""):
+            return {"hops": [], "message": "the bootloader can't apply deltas"}
+        # Releases between the running one and `tag`, oldest first, then `tag` itself.
+        newer = [r["tag"] for r in self.candidates(base.base_hash, limit=50)]
+        if tag not in newer:
+            return {"hops": [], "message": f"{tag} is not newer than the running release"}
+        steps = [self.by_tag[t][(base.env, base.variant)] for t in reversed(newer[newer.index(tag):])]
+        if len(steps) < 2:
+            return {"hops": [], "message": "no release in between to step through"}
+        hops, cur, i = [], base, 0          # steps[:i] are at or behind cur
+        while cur is not target:
+            for j in range(len(steps) - 1, i - 1, -1):
+                d = await self._delta(cur, steps[j])
+                if d["status"] == "ready":
+                    hops.append({"tag": steps[j].tag, "version": steps[j].version,
+                                 "delta_bytes": d["delta_bytes"]})
+                    cur, i = steps[j], j + 1
+                    break
+                if d["status"] == "error":
+                    return {"hops": [], "message": f"{cur.tag or 'running image'} -> {steps[j].tag}: {d['message']}"}
+            else:
+                return {"hops": [], "message": f"no release after {cur.tag or 'the running image'} "
+                                               "has a delta small enough for LoRa"}
+        return {"hops": hops, "message": ""}

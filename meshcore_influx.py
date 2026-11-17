@@ -1143,6 +1143,9 @@ class Collector:
         self._update_check_requested = False
         self.update_checking = False         # a release check is running (for the web UI)
         self.rollout = ro.Rollout(self.cfg.rollout, self._rollout_done)
+        # A multi-step LoRa update (updates.lora_path): node, steps [{tag, version}], the
+        # current step's index and the install options; the next step starts when one succeeds.
+        self.chain: Optional[dict] = None
         self._auto_task: Optional[asyncio.Task] = None   # an automatic start (may wait on a relay check)
         # CLI work for the web UI, run by the main loop between polls:
         # (node, commands, future, progress callback or None)
@@ -1486,8 +1489,11 @@ class Collector:
     # ---- LoRa OTA rollouts (rollout.py; through the OTA radio, not our companion) ----
     async def start_rollout(self, name: str, temp_radio: str = "", allow_non_upgrade: bool = False,
                             temp_minutes: Optional[int] = None, relay_name: str = "",
-                            update: Optional[dict] = None, method: str = "") -> None:
-        """Raises ValueError/RuntimeError with a user-readable message."""
+                            update: Optional[dict] = None, method: str = "",
+                            chain: Optional[list] = None, _next_step: bool = False) -> None:
+        """Raises ValueError/RuntimeError with a user-readable message.
+        chain: the steps of a multi-step update ([{tag, version}], this one first); each
+        later one starts on its own once the one before is installed and verified."""
         rpt = next((r for r in self.cfg.nodes if r.name == name), None)
         if rpt is None or rpt.kind != "repeater":
             raise ValueError(f"no repeater named {name!r}")
@@ -1510,6 +1516,9 @@ class Collector:
             raise ValueError("no radio sends OTA updates; give one that role under Radios")
         if self.rollout.running:
             raise RuntimeError(f"a rollout to {self.rollout.state['node']} is already running")
+        if self.chain and not _next_step:
+            raise RuntimeError(f"a multi-step update to {self.chain['node']} is between steps; "
+                               "wait for it, or cancel it")
         check = await self.check_radio(radio.name)
         if check["ota"] != "ok":
             raise RuntimeError(f"{radio.name} can't send updates: {check['reason']}. Fix it under Radios")
@@ -1525,7 +1534,75 @@ class Collector:
                 self._release_radio()
             raise
         self.rollout.state["polling_paused"] = shared
+        if chain:
+            self.chain = {"node": name, "steps": chain, "step": 0,
+                          "params": {"temp_radio": temp_radio, "temp_minutes": temp_minutes,
+                                     "relay_name": relay_name, "method": method}}
+        if self.chain and self.chain["node"] == name:
+            self._show_chain()
         self.wake.set()
+
+    def _show_chain(self, **extra) -> None:
+        c = self.chain
+        self.rollout.state["chain"] = {"step": c["step"] + 1, "of": len(c["steps"]),
+                                       "steps": [s["version"] or s["tag"] for s in c["steps"]],
+                                       "to_tag": c["steps"][-1]["tag"], **extra}
+
+    def cancel_chain(self) -> bool:
+        """Drop the steps not started yet (between steps there is no run to cancel)."""
+        if self.chain is None:
+            return False
+        if not self.rollout.running:
+            self._show_chain(error="cancelled before the next step started")
+            self._end_chain()
+        else:
+            self.chain = None
+        return True
+
+    def _end_chain(self) -> None:
+        c, self.chain = self.chain, None
+        relay = c and c["params"]["relay_name"]
+        if relay and relay in self.forwarding_restore:
+            self.forwarding_restore[relay]["next_try"] = 0
+            self.wake.set()
+
+    async def _chain_next(self, c: dict) -> None:
+        """Start the next step of a multi-step update once the node has been re-polled."""
+        name, nxt = c["node"], c["steps"][c["step"] + 1]
+        st = self.states[name]
+        expected = self.rollout.state.get("to_hash")
+        deadline = time.time() + 900
+        await asyncio.sleep(20)
+        # The re-poll that _rollout_done asked for reads `ota self` (ota_checked set again);
+        # wait for it, and for any poll of the node or relay to finish.
+        while self.chain is c and (not st.ota_checked or self.rollout.running
+                                   or self.polling in (name, c["params"]["relay_name"])):
+            if time.time() > deadline:
+                break
+            await asyncio.sleep(5)
+        if self.chain is not c:
+            return
+        try:
+            if expected and st.ota.get("base_hash") != expected:
+                raise ValueError(f"{name} runs image {st.ota.get('base_hash')}, not {expected}")
+            update = await self.updates.check(st.ota, tag=nxt["tag"]) or {}
+            if update.get("status") != "ready":
+                raise ValueError(f"{nxt['tag']}: {update.get('message') or update.get('status')}")
+            c["step"] += 1
+            try:
+                # The user confirmed the whole chain; the steps are later releases, and the
+                # runner checks the installed image's hash.
+                await self.start_rollout(name, allow_non_upgrade=True, update=update, _next_step=True,
+                                         **c["params"])
+            except Exception:
+                c["step"] -= 1
+                raise
+        except Exception as e:  # noqa: BLE001 - report it in the UI
+            log.error("%s: step %d of the update to %s didn't start: %s", name, c["step"] + 2,
+                      c["steps"][-1]["tag"], e)
+            if self.chain is c:
+                self._show_chain(error=f"step {c['step'] + 2} didn't start: {e}")
+                self._end_chain()
 
     # ---- radios (radios.py): the OTA check, and lending a shared radio to the updater ----
     RADIO_CHECK_HOURS = 24
@@ -1672,8 +1749,19 @@ class Collector:
             if ok and to_hash and st.ota.get("base_hash") and st.ota["base_hash"] != to_hash:
                 st.ota["base_hash"] = to_hash
                 asyncio.get_running_loop().create_task(self._refresh_update(name))
-        for fr in self.forwarding_restore.values():
-            fr["next_try"] = 0       # the relay is back on the normal channel: restore now
+        c = self.chain if self.chain and self.chain["node"] == name else None
+        more = c is not None and ok and c["step"] + 1 < len(c["steps"])
+        relay = c["params"]["relay_name"] if more else None
+        for n, fr in self.forwarding_restore.items():
+            # The relay is back on the normal channel: restore now, unless it relays the next step.
+            fr["next_try"] = time.time() + 1800 if n == relay else 0
+        if more:
+            self._show_chain(next=f"step {c['step'] + 2} starts once {name} has been re-polled")
+            asyncio.get_running_loop().create_task(self._chain_next(c))
+        elif c is not None:
+            if not ok and c["step"] + 1 < len(c["steps"]):
+                self._show_chain(error=f"stopped: step {c['step'] + 1} didn't complete")
+            self.chain = None
         self.request_poll(name)
 
     # ---- automatic updates on weekly schedules (autoupdate.py) ----

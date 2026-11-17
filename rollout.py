@@ -295,7 +295,7 @@ class Rollout:
     RUN_ID = re.compile(r"^\d{8}-\d{6}-[A-Za-z0-9-]+$")
     HISTORY_KEYS = ("node", "status", "started", "finished", "error", "stopped_in", "from_version",
                     "to_version", "to_tag", "from_hash", "to_hash", "delta_bytes", "relay", "auto",
-                    "temp_radio", "rehearsal_passed", "names", "method")
+                    "temp_radio", "rehearsal_passed", "names", "method", "chain")
 
     def history(self, nodes: tuple = (), limit: int = 500) -> list[dict]:
         """Every run, newest first, manual and automatic. A run without its .json was cut

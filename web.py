@@ -594,7 +594,9 @@ class Api:
 
     async def node_updates(self, request: web.Request) -> web.Response:
         """The releases a node could be updated to, newest first, each with whether it can go
-        over LoRa (an in-place delta that fits) or needs Bluetooth DFU. Builds missing deltas."""
+        over LoRa (an in-place delta that fits) or needs Bluetooth DFU. Builds missing deltas.
+        A release too big for one delta gets lora_path: LoRa-sized steps through the releases
+        in between, if there are any."""
         name = request.match_info["name"]
         if not any(r.name == name for r in self.col.cfg.nodes):
             raise web.HTTPNotFound(text=f"no node named {name!r}")
@@ -607,8 +609,12 @@ class Api:
             upgrade = ro.is_upgrade(st.firmware, u.get("latest_version", "") or rel["version"])
             if upgrade is False:
                 continue
-            out.append({**rel, "status": u.get("status"), "message": u.get("message", ""),
-                        "delta_bytes": u.get("delta_bytes"), "upgrade": upgrade})
+            row = {**rel, "status": u.get("status"), "message": u.get("message", ""),
+                   "delta_bytes": u.get("delta_bytes"), "upgrade": upgrade}
+            if u.get("status") == "needs_dfu":
+                # Too big in one go: maybe it can be reached in LoRa-sized steps.
+                row["lora_path"] = await self.col.updates.lora_path(st.ota, rel["tag"])
+            out.append(row)
         return web.json_response({"node": name, "running": st.firmware,
                                   "base_hash": st.ota.get("base_hash", ""), "releases": out})
 
@@ -617,6 +623,7 @@ class Api:
         relay = str(body.get("relay", "") or "")
         enabled_fwd = False
         update = None
+        chain = None
         if tag := str(body.get("tag", "") or ""):
             name = request.match_info["name"]
             st = self.col.states.get(name)
@@ -627,6 +634,14 @@ class Api:
             update = await self.col.updates.check(st.ota, tag=tag) or {}
             if update.get("status") == "needs_dfu":
                 raise web.HTTPBadRequest(text=f"{tag} is too big to send over LoRa; update {name} over Bluetooth")
+            if (final := str(body.get("chain_to", "") or "")) and final != tag:
+                # A multi-step update: recompute the steps, and they must start with `tag`.
+                path = await self.col.updates.lora_path(st.ota, final)
+                hops = path.get("hops") or []
+                if not hops or hops[0]["tag"] != tag:
+                    raise web.HTTPBadRequest(text=f"no LoRa path to {final} through {tag}: "
+                                                  f"{path.get('message') or 'the steps changed; reopen Updates…'}")
+                chain = [{"tag": h["tag"], "version": h["version"]} for h in hops]
         try:
             minutes = body.get("temp_radio_minutes")
             minutes = None if minutes in (None, "") else int(minutes)
@@ -642,7 +657,7 @@ class Api:
                     await self.col.enable_forwarding_for_update(relay)
             await self.col.start_rollout(request.match_info["name"], str(body.get("temp_radio", "")),
                                    bool(body.get("allow_non_upgrade", False)), minutes, relay,
-                                   update=update, method=str(body.get("method", "") or ""))
+                                   update=update, method=str(body.get("method", "") or ""), chain=chain)
         except (ValueError, RuntimeError, asyncio.TimeoutError) as e:
             if enabled_fwd and relay in self.col.forwarding_restore:
                 self.col.forwarding_restore[relay]["next_try"] = 0     # nothing started: put it back now
@@ -676,10 +691,12 @@ class Api:
 
     async def rollout_cancel(self, request: web.Request) -> web.Response:
         await self._json(request)
+        dropped = self.col.cancel_chain()    # no further steps of a multi-step update
         try:
             self.col.rollout.cancel()
         except RuntimeError as e:
-            raise web.HTTPConflict(text=str(e)) from None
+            if not dropped:
+                raise web.HTTPConflict(text=str(e)) from None
         return web.json_response({"ok": True})
 
     async def poll_local(self, request: web.Request) -> web.Response:

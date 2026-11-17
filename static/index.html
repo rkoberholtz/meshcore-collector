@@ -825,7 +825,10 @@ summary::marker { color: var(--muted); }
         <dt>Available updates</dt><dd>Each release says how it can reach the node. <b>LoRa OTA</b>: a delta fits the node's
           in-place staging space (its size is shown) and it can be sent from here. <b>Bluetooth DFU</b>: the delta is too
           big, or the node's bootloader can't apply deltas (or its OTA storage wasn't checked yet); install it over
-          Bluetooth instead. Opening the list builds any delta not built yet, so it can take a moment.</dd>
+          Bluetooth instead. <b>LoRa OTA in N steps</b>: the release is too big for one delta, but a chain through the
+          releases in between fits (each step's size is shown); picking it installs the steps one after the other
+          with the same options, each once the one before is installed and verified. A failed or cancelled step stops
+          the rest; Cancel between steps drops the steps not started. Opening the list builds any delta not built yet, so it can take a moment.</dd>
         <dt>Method</dt><dd>As under <a href="#help/help-ota-defaults">Install defaults</a>.</dd>
         <dt>Relay</dt><dd>For a node the OTA radio barely reaches: a repeater that hears both well forwards the transfer. It
           also moves to the OTA channel, needs the same admin password, and must have forwarding on. If it is off, the dialog
@@ -1638,12 +1641,18 @@ function renderRollout() {
   $("#roError").textContent = ro.status === "failed" || ro.status === "cancelled" ? (ro.error || "") : "";
   const end = ro.finished || status.now;
   $("#roElapsed").textContent = ro.started ? (busy ? "running " : "took ") + dur(Math.max(60, end - ro.started)) : "";
-  $("#roCancel").classList.toggle("hidden", !busy); $("#roCancel").disabled = ro.status === "cancelling";
+  // Between the steps of a multi-step update there's no run, but Cancel drops the rest.
+  const between = !busy && ro.chain?.next && !ro.chain.error;
+  $("#roCancel").classList.toggle("hidden", !busy && !between); $("#roCancel").disabled = ro.status === "cancelling";
   $("#roHide").classList.toggle("hidden", busy);
   const kb = ro.delta_bytes ? ` · ${(ro.delta_bytes / 1024).toFixed(0)} KB delta` : "";
   $("#roInfo").innerHTML = [
     ["From", `${esc(ro.from_version || "?")} <span class="muted">${esc(ro.from_hash || "")}</span>`],
     ["To", `${esc(ro.to_version || "?")} <span class="muted">(${esc(ro.to_tag || "")}) ${esc(ro.to_hash || "")}</span>${kb}`],
+    ...(ro.chain ? [["Steps", `Step ${ro.chain.step} of ${ro.chain.of}: ${ro.chain.steps.map((v, i) =>
+        i + 1 === ro.chain.step ? `<b>${esc(v)}</b>` : esc(v)).join(" → ")}` +
+        (ro.chain.error ? `<div class="err small">${esc(ro.chain.error)}</div>`
+          : ro.chain.next && !busy ? `<div class="muted small">${esc(ro.chain.next)}</div>` : "")]] : []),
     ["Method", esc(METHOD_LABEL[ro.method || "tempradio"])],
     ["OTA channel", esc(ro.temp_radio || "")],
     ...(ro.ota_link ? [["OTA radio", esc(ro.ota_link)]] : []),
@@ -1909,10 +1918,20 @@ async function loadInstallReleases(name) {
     if (seq !== relLoad) return;
     instRels = d.releases || [];
     box.innerHTML = instRels.length ? instRels.map((x, i) => {
-      const [cls, how, ok] = relMethod(x);
+      let [cls, how, ok] = relMethod(x);
       const when = x.published ? new Date(x.published).toLocaleDateString() : "";
-      const note = x.message && !ok ? `<div class="small muted">${esc(x.message)}</div>` : "";
-      return `<label class="cb rel${ok ? "" : " muted"}"><input type="radio" name="tag" value="${esc(x.tag)}" data-i="${i}" ${ok ? "" : "disabled"}>
+      const hops = x.lora_path?.hops || [];
+      let note = x.message && !ok ? `<div class="small muted">${esc(x.message)}</div>` : "", value = x.tag, chain = "";
+      if (hops.length) {
+        // Too big in one go, but reachable in LoRa-sized steps: the rollout installs them in turn.
+        [cls, how, ok, value, chain] = ["ok", `LoRa OTA in ${hops.length} steps`, true, hops[0].tag, x.tag];
+        note = `<div class="small muted">Too big for one delta. Via ${hops.map(h =>
+          `${esc(h.version || h.tag)} (${(h.delta_bytes / 1024).toFixed(0)} KB)`).join(" → ")}, one update
+          after the other with the same options; each step starts once the one before is installed and verified.</div>`;
+      } else if (x.lora_path?.message) {
+        note += `<div class="small muted">No LoRa path: ${esc(x.lora_path.message)}</div>`;
+      }
+      return `<label class="cb rel${ok ? "" : " muted"}"><input type="radio" name="tag" value="${esc(value)}" data-i="${i}" data-chain="${esc(chain)}" ${ok ? "" : "disabled"}>
         <span><b>${esc(x.version || x.tag)}</b> <span class="muted">(${esc(x.tag)}${when ? ` · ${esc(when)}` : ""})</span>
         <span class="pill ${cls}">${how}</span>${note}</span></label>`;
     }).join("") : `<div class="small muted">No newer releases for this node.</div>`;
@@ -1923,7 +1942,8 @@ async function loadInstallReleases(name) {
 }
 instForm.addEventListener("change", e => {
   if (e.target.name !== "tag") return;
-  const x = instRels[+e.target.dataset.i] || {};
+  // A multi-step row sends its first step: that release's own row says whether it's an upgrade.
+  const x = instRels.find(r => r.tag === e.target.value) || instRels[+e.target.dataset.i] || {};
   $("#instOpts").classList.remove("hidden");
   $("#instAllowWrap").classList.toggle("hidden", x.upgrade !== null);
   instForm.allow_non_upgrade.checked = false;
@@ -2011,7 +2031,8 @@ instForm.addEventListener("submit", async e => {
   $("#instMsg").textContent = "";
   try {
     await api(`/api/nodes/${encodeURIComponent(installing)}/install`, {method: "POST",
-      body: {tag: instForm.querySelector("input[name=tag]:checked")?.value || "", method: instForm.method.value, temp_radio: instForm.temp_radio.value, temp_radio_minutes: num(instForm.temp_radio_minutes.value),
+      body: {tag: instForm.querySelector("input[name=tag]:checked")?.value || "",
+             chain_to: instForm.querySelector("input[name=tag]:checked")?.dataset.chain || "", method: instForm.method.value, temp_radio: instForm.temp_radio.value, temp_radio_minutes: num(instForm.temp_radio_minutes.value),
              relay: instForm.relay.value, relay_enable_forwarding: instForm.relay_enable_forwarding.checked,
              allow_non_upgrade: instForm.allow_non_upgrade.checked}});
     instDlg.close();
