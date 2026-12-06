@@ -4,10 +4,22 @@
 
 ### Changed
 
+- "Check now" starts right away. Release checks run in their own task instead
+  of the polling loop, so a long poll or settings read no longer delays them.
+- A settings read stops after three settings in a row get no reply, instead
+  of trying every remaining setting on a node that is out of reach. Settings
+  it didn't get to keep their last values, and the read reports how many
+  weren't read.
 - Releases are ordered by firmware version instead of publish date. A bridge
   release published after a newer one now sorts in between: the newer release
   stays "latest", nodes already on it aren't offered the bridge, and a
   multi-step LoRa update can step through it.
+
+### Fixed
+
+- Two requests for the same delta or image at once (release check, Updates
+  dialog, rollout) no longer build or download it into the same temporary
+  file at the same time.
 
 ### Added
 

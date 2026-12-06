@@ -430,9 +430,11 @@ async def login(mc: MeshCore, contact: dict, rpt: NodeCfg, cfg: Config) -> Optio
 
 
 async def repeater_cli(mc: MeshCore, rpt: NodeCfg, cfg: Config, cmds: list[str],
-                       progress=None) -> list[Optional[str]]:
+                       progress=None, give_up_after: int = 0) -> list[Optional[str]]:
     """Log in and run CLI commands on one repeater; each reply, or None if it never came.
-    progress(i, command, reply) is called after each one (for the web UI's progress bar)."""
+    progress(i, command, reply) is called after each one (for the web UI's progress bar).
+    give_up_after=N (> 0): stop once N commands in a row got no reply (after their retries)
+    and return the replies so far, a list shorter than cmds; the rest are never sent."""
     await mc.ensure_contacts(follow=True)
     contact = find_contact(mc, rpt)
     if contact is None:
@@ -442,6 +444,7 @@ async def repeater_cli(mc: MeshCore, rpt: NodeCfg, cfg: Config, cmds: list[str],
     cli = CliSession(mc, contact, cfg.timeout)
     await cli.start()
     out: list[Optional[str]] = []
+    missed = 0                      # commands in a row with no reply
     for i, cmd in enumerate(cmds):
         ts_cmd = cli.next_ts()
         reply = await retry(f"{rpt.name} {cmd}", cfg.retries,
@@ -449,6 +452,11 @@ async def repeater_cli(mc: MeshCore, rpt: NodeCfg, cfg: Config, cmds: list[str],
         out.append(reply)
         if progress is not None:
             progress(i, cmd, reply)
+        missed = missed + 1 if reply is None else 0
+        if give_up_after > 0 and missed >= give_up_after and i + 1 < len(cmds):
+            log.warning("%s: %d commands in a row got no reply; not sending the other %d",
+                        rpt.name, missed, len(cmds) - i - 1)
+            break
     return out
 
 
@@ -1149,7 +1157,7 @@ class Collector:
         self._auto_task: Optional[asyncio.Task] = None   # an automatic start (may wait on a relay check)
         # CLI work for the web UI, run by the main loop between polls:
         # (node, commands, future, progress callback or None)
-        self._cli_jobs: list[tuple[str, list[str], asyncio.Future, object]] = []
+        self._cli_jobs: list[tuple[str, list[str], asyncio.Future, object, int]] = []   # name, cmds, fut, progress, give_up_after
         # Relays whose forwarding was switched on for an update: node -> {"repeat": saved value, ...}.
         # Kept on disk until the old value is read back, so a restart still restores it.
         self._fwd_file = os.path.join(os.path.dirname(self.cfg.state_file) or ".", "forwarding-restore.json")
@@ -1174,6 +1182,7 @@ class Collector:
         self.polling: Optional[str] = None
         self.force: set[str] = set()
         self.wake = asyncio.Event()
+        self._update_check_event = asyncio.Event()   # wakes update_check_loop
         self.stopping = False
         self._reconnect = False
         self._next_connect = 0.0
@@ -1237,6 +1246,7 @@ class Collector:
         if cfg.updates != old.updates:
             self.updates = upd.Updates(cfg.updates)
             self._update_check_requested = cfg.updates.enabled
+            self._update_check_event.set()
         self.rollout.cfg = cfg.rollout      # a running rollout keeps the arguments it started with
         self._save_state()
         log.info("configuration updated")
@@ -1248,7 +1258,7 @@ class Collector:
 
     def request_update_check(self) -> None:
         self._update_check_requested = True
-        self.wake.set()
+        self._update_check_event.set()
 
     # ---- remote CLI for the web UI, and relay forwarding for rollouts ----
     @staticmethod
@@ -1270,21 +1280,23 @@ class Collector:
         except OSError as e:
             log.error("could not save %s: %s", self._fwd_file, e)
 
-    async def node_cli(self, name: str, cmds: list[str], timeout: float = 240, progress=None) -> list[Optional[str]]:
-        """Queue CLI commands for a repeater and wait for the main loop to run them."""
+    async def node_cli(self, name: str, cmds: list[str], timeout: float = 240, progress=None,
+                       give_up_after: int = 0) -> list[Optional[str]]:
+        """Queue CLI commands for a repeater and wait for the main loop to run them.
+        give_up_after: see repeater_cli (the result can then be shorter than cmds)."""
         rpt = next((r for r in self.cfg.nodes if r.name == name), None)
         if rpt is None or rpt.kind != "repeater":
             raise ValueError(f"no repeater named {name!r}")
         if name in self.rollout.busy_nodes:
             raise RuntimeError(f"{name} is part of the running update")
         fut = asyncio.get_running_loop().create_future()
-        self._cli_jobs.append((name, cmds, fut, progress))
+        self._cli_jobs.append((name, cmds, fut, progress, give_up_after))
         self.wake.set()
         return await asyncio.wait_for(fut, timeout)
 
     async def service_cli_jobs(self) -> None:
         while self._cli_jobs and not self.stopping:
-            name, cmds, fut, progress = self._cli_jobs.pop(0)
+            name, cmds, fut, progress, give_up_after = self._cli_jobs.pop(0)
             if fut.done():
                 continue
             rpt = next((r for r in self.cfg.nodes if r.name == name), None)
@@ -1294,7 +1306,7 @@ class Collector:
                 if rpt is None or not await self._ensure_companion() or self.mc is None:
                     raise RuntimeError("the collector's companion radio is not connected")
                 self.polling = name
-                fut.set_result(await repeater_cli(self.mc, rpt, self.cfg, cmds, progress))
+                fut.set_result(await repeater_cli(self.mc, rpt, self.cfg, cmds, progress, give_up_after))
             except Exception as e:  # noqa: BLE001 - reported to the web UI
                 if not fut.done():
                     fut.set_exception(RuntimeError(str(e)))
@@ -1361,16 +1373,24 @@ class Collector:
 
         try:
             replies = await self.node_cli(name, [o.cmd_get() for o in opts],
-                                          timeout=120 + 30 * len(opts), progress=progress)
+                                          timeout=120 + 30 * len(opts), progress=progress,
+                                          give_up_after=self.CONFIG_READ_GIVE_UP)
         except Exception as e:  # noqa: BLE001 - shown in the web UI
             job.update(state="error", cmd="", error=str(e) or type(e).__name__, finished=time.time())
             log.warning("%s: reading its settings failed: %s", name, e)
             return
+        # Only the settings asked: one never sent keeps what was read before.
         got = {o.key: ncfg.parse(o, r) for o, r in zip(opts, replies)}
         snap = self.node_config.setdefault(name, {"ts": time.time(), "opts": {}})
         snap["opts"].update(got)
         snap["ts"] = time.time()
         self._save_node_config()
+        if len(replies) < len(opts):
+            error = (f"stopped after {self.CONFIG_READ_GIVE_UP} settings in a row got no reply; "
+                     f"{len(opts) - len(replies)} of {len(opts)} not read (is the node in reach?)")
+            job.update(state="error", cmd="", error=error, finished=time.time())
+            log.warning("%s: reading its settings %s", name, error)
+            return
         job.update(state="done", cmd="", finished=time.time())
         log.info("%s: read %d settings (%d not answered, %d not supported)",
                  name, len(got), job["no_reply"], sum(1 for e in got.values() if e["unsupported"]))
@@ -2204,6 +2224,8 @@ class Collector:
         return True
 
     OTA_PROBE_SECONDS = 60
+    UPDATE_CHECK_GAP = 5.0        # seconds between two release checks, at least
+    CONFIG_READ_GIVE_UP = 3       # settings in a row with no reply before a settings read stops
     OTA_PROBE_PORT = 9          # unused on the radio: a refusal proves it is up
 
     async def ota_probe_loop(self) -> None:
@@ -2231,8 +2253,35 @@ class Collector:
                 self.ota_radio = {"ok": ok, "ts": time.time(), "error": error}
             await asyncio.sleep(self.OTA_PROBE_SECONDS)
 
+    async def update_check_loop(self) -> None:
+        """Release checks, apart from the main loop: they read the release server and run
+        motatool but never use the radio, so a long poll or settings read doesn't hold up
+        "Check now". One check at a time; a request made during one starts another right
+        after it; two checks are at least UPDATE_CHECK_GAP apart whatever asks. After each
+        check the main loop is woken to act on the results (auto-updates).
+        A config reload during a check swaps self.updates and requests another check, so
+        anything the old one wrote is redone."""
+        while not self.stopping:
+            due = self.updates.next_due() if self.cfg.updates.enabled else None
+            wait = None if due is None else due - time.time()
+            if not self._update_check_requested and (wait is None or wait > 0):
+                try:
+                    await asyncio.wait_for(self._update_check_event.wait(), wait)
+                except asyncio.TimeoutError:
+                    pass
+            self._update_check_event.clear()
+            if self.stopping:
+                break
+            try:
+                await self.check_updates()
+            except Exception:  # noqa: BLE001 - keep checking; the next one may work
+                log.exception("release check failed")
+            self.wake.set()
+            await asyncio.sleep(self.UPDATE_CHECK_GAP)
+
     async def run(self) -> None:
-        tasks = [asyncio.create_task(self.ota_probe_loop()), asyncio.create_task(self.radio_check_loop())]
+        tasks = [asyncio.create_task(self.ota_probe_loop()), asyncio.create_task(self.radio_check_loop()),
+                 asyncio.create_task(self.update_check_loop())]
         try:
             await self._run()
         finally:
@@ -2249,7 +2298,6 @@ class Collector:
             await self.service_cli_jobs()
             await self.service_forwarding_restore()
             await self.poll_due()
-            await self.check_updates()
             self.service_auto_updates()
             if self.stopping:
                 break
@@ -2257,7 +2305,7 @@ class Collector:
             enabled = [r for r in self.cfg.nodes if r.enabled]
             wake_at = min((self.states[r.name].next_due(r) for r in enabled), default=now + 3600)
             for nd in (self.local_next_due(), self.location_next_due(), self.advert_next_due(),
-                       self.updates.next_due(), self.forwarding_next_due(), self.auto_next_due()):
+                       self.forwarding_next_due(), self.auto_next_due()):
                 if nd is not None:
                     wake_at = min(wake_at, nd)
             if self.radio_lent:

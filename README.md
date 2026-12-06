@@ -105,7 +105,10 @@ a reverse proxy with TLS (set `[web] listen = "127.0.0.1"`).
 identity and location, radio parameters and power, routing (forwarding, hop limits, delays,
 duty cycle), advert intervals, bridge, GPS and regions. Nothing is read from the node
 automatically — the window shows the values as the node reported them the last time they were
-read, and the timestamp says when that was. *Refresh* reads all of them.
+read, and the timestamp says when that was. *Refresh* reads all of them. If
+three settings in a row get no reply, the read stops there (the node is likely
+out of reach) instead of holding the radio for every remaining setting; the
+settings it didn't get to keep their last values.
 
 Reading is **one CLI command per setting** through the companion radio, because the firmware
 has no command that dumps its configuration. A full read is around 45 settings, so expect a
@@ -353,6 +356,8 @@ shows one of:
 
 Nothing is sent to the nodes beyond those queries unless you install an update (below).
 "Check now" next to the newest release re-reads the releases and rechecks every node.
+Release checks run apart from polling (they don't use the radio), so they start
+right away even while a poll or settings read is in progress.
 
 ### Installing updates from the web UI
 

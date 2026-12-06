@@ -205,6 +205,7 @@ class Updates:
         self._assets: dict[tuple[str, str], str] = {}        # (tag, file) -> GitHub asset API url
         self._too_big: dict[tuple[str, str], str] = {}       # (from, to) base_hash -> motatool's answer
         self._lock = asyncio.Lock()
+        self._file_locks: dict[str, asyncio.Lock] = {}     # .mota or image path -> lock: one build or download of it at a time
 
     def due(self) -> bool:
         return self.cfg.enabled and time.time() - self._last_check >= self.cfg.interval_hours * 3600
@@ -329,6 +330,10 @@ class Updates:
         if img.path and os.path.exists(img.path):
             return img.path
         path = os.path.join(self.cfg.cache_dir, "images", img.tag, img.file)
+        async with self._file_locks.setdefault(path, asyncio.Lock()):   # one download of it at a time
+            return await self._fetch(img, path)
+
+    async def _fetch(self, img: Image, path: str) -> str:
         if not os.path.exists(path):
             os.makedirs(os.path.dirname(path), exist_ok=True)
             async with aiohttp.ClientSession(headers=self._headers(),
@@ -411,6 +416,14 @@ class Updates:
         out_dir = os.path.join(self.cfg.cache_dir, "motas", target.tag)
         os.makedirs(out_dir, exist_ok=True)
         out = os.path.join(out_dir, f"{base.base_hash}_to_{target.base_hash}.mota")
+        # The release check, the Updates dialog and a rollout can ask for the same delta at
+        # once; one builds it (through out + ".tmp"), the others then find it built.
+        async with self._file_locks.setdefault(out, asyncio.Lock()):
+            return await self._build_delta(base, target, base_path, target_path, out)
+
+    async def _build_delta(self, base: Image, target: Image, base_path: str, target_path: str, out: str) -> dict:
+        if (hit := self._too_big.get((base.base_hash, target.base_hash))) is not None:
+            return {"status": "needs_dfu", "message": hit}
         if not os.path.exists(out):
             try:
                 proc = await asyncio.create_subprocess_exec(
