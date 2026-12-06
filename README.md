@@ -336,7 +336,11 @@ Every `interval_hours` the collector reads the releases and indexes every image'
 `base_hash`, plus any `.hex` images in `archive_dirs` (for builds that predate the
 releases). For each repeater it finds its running image, picks the newest release
 image of the same target and variant (full/reduced), downloads both and runs
-`motatool build --patch-type in-place`. The node table then shows one of:
+`motatool build --patch-type in-place`. "Newest" means the highest firmware
+version (`v1.19.0.1-hz.111.1`: version, then upstream commits, then local),
+not the latest published, so a bridge release built afterwards from an older
+upstream commit sorts between the releases it bridges. The node table then
+shows one of:
 
 | Status | Meaning |
 |---|---|

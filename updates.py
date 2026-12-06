@@ -33,6 +33,28 @@ log = logging.getLogger("meshcore_influx.updates")
 # <env>-<full|reduced>-ota-<version>-<commit8>.hex, as build.sh names nRF52 images.
 HEX_NAME = re.compile(r"^(?P<env>.+?)-(?P<variant>full-ota|reduced-ota)-(?P<version>.+)-(?P<commit>[0-9a-f]{8})\.hex$")
 TOO_BIG = "exceeds the authenticated staging span"
+# v1.19.0.1-hz.111.1: upstream version, -hz.<upstream commits since that version's tag>.<local>
+VERSION = re.compile(r"v?(\d+(?:\.\d+)*)(?:-hz\.(\d+)(?:\.(\d+))?)?")
+
+
+def version_key(label: str) -> Optional[tuple]:
+    """Sort key for a firmware version label, or None if it isn't one."""
+    m = VERSION.match(label or "")
+    if not m:
+        return None
+    nums = tuple(int(x) for x in m[1].split("."))
+    return (nums + (0,) * (6 - len(nums)))[:6] + (int(m[2] or 0), int(m[3] or 0))
+
+
+def release_order(rel: dict, manifest: Optional[dict]) -> tuple:
+    """Sort key, oldest first: firmware version, then publish time and id.
+
+    By version, not publish time, so that a bridge release built later from an older
+    upstream commit sorts before the newer releases. Releases whose version can't be
+    read sort before all that can, by time. Not created_at alone: Gitea gives every
+    release made from one tag push the same created_at; the id breaks ties."""
+    key = version_key((manifest or {}).get("firmware_version", ""))
+    return ((1, key) if key else (0, ()), rel.get("published_at") or rel.get("created_at", ""), rel.get("id", 0))
 
 
 @dataclass
@@ -270,20 +292,19 @@ class Updates:
                 resp.raise_for_status()
                 releases = await resp.json()
             releases = [r for r in releases if not r.get("draft")]
-            # Oldest first. Not created_at: Gitea gives every release made from one tag push
-            # the same created_at, so ties would leave an older build last. The id breaks ties.
-            releases.sort(key=lambda r: (r.get("published_at") or r.get("created_at", ""), r.get("id", 0)))
             for rel in releases:
                 tag = rel["tag_name"]
                 for a in rel.get("assets", []):
                     if a.get("url"):
                         self._assets[(tag, a["name"])] = a["url"]
+                if tag not in self._manifests and any(a["name"] == "manifest.json" for a in rel.get("assets", [])):
+                    self._manifests[tag] = json.loads(await self._download(http, tag, "manifest.json"))
+            releases.sort(key=lambda r: release_order(r, self._manifests.get(r["tag_name"])))
+            for rel in releases:
+                tag = rel["tag_name"]
                 manifest = self._manifests.get(tag)
                 if manifest is None:
-                    if not any(a["name"] == "manifest.json" for a in rel.get("assets", [])):
-                        continue
-                    manifest = json.loads(await self._download(http, tag, "manifest.json"))
-                    self._manifests[tag] = manifest
+                    continue
                 for env, info in manifest.get("targets", {}).items():
                     for a in info.get("artifacts", []):
                         if not a.get("base_hash") or not a.get("variant"):
@@ -325,7 +346,7 @@ class Updates:
         return path
 
     def candidates(self, base_hash: str, limit: int = 10) -> list[dict]:
-        """Releases, newest first, published after the one the node runs and carrying an
+        """Releases, newest first, newer (by firmware version) than the one the node runs and carrying an
         image for its target and variant: what it could be updated to. All of them when it
         runs an archive image; none when its image is unknown."""
         base = self.by_hash.get(base_hash)
