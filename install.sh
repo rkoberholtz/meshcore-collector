@@ -114,8 +114,10 @@ if [[ -d $SRC_DIR/grafana ]]; then
 fi
 if [[ -d $SRC_DIR/.git ]] && command -v git >/dev/null; then
     git -C "$SRC_DIR" describe --always --dirty --tags 2>/dev/null > "$APP_DIR/VERSION" || true
+    git -C "$SRC_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null > "$APP_DIR/BRANCH" || rm -f "$APP_DIR/BRANCH"
 elif [[ -f $SRC_DIR/VERSION ]]; then     # an unpacked release archive
     install -m 644 "$SRC_DIR/VERSION" "$APP_DIR/VERSION"
+    rm -f "$APP_DIR/BRANCH"
 fi
 
 say "Creating virtualenv and installing dependencies (this can take a minute)"

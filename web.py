@@ -37,21 +37,49 @@ STARTED = time.time()
 SOURCE = "https://github.com/rkoberholtz/meshcore-collector"
 
 
-def collector_version(app_dir: Path = Path(__file__).parent) -> str:
-    """The running version: the VERSION file install.sh writes, else `git describe` in a
-    checkout, else "unknown"."""
+def _git(app_dir: Path, *args: str) -> str:
     try:
-        return (app_dir / "VERSION").read_text().strip() or "unknown"
-    except OSError:
-        pass
-    try:
-        out = subprocess.run(["git", "-C", str(app_dir), "describe", "--always", "--dirty", "--tags"],
-                             capture_output=True, text=True, timeout=5)
-        if out.returncode == 0 and out.stdout.strip():
-            return out.stdout.strip()
+        out = subprocess.run(["git", "-C", str(app_dir), *args], capture_output=True, text=True, timeout=5)
+        return out.stdout.strip() if out.returncode == 0 else ""
     except (OSError, subprocess.TimeoutExpired):
-        pass
-    return "unknown"
+        return ""
+
+
+def _read(path: Path) -> str:
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return ""
+
+
+def collector_build(app_dir: Path = Path(__file__).parent) -> dict:
+    """The running build. install.sh writes VERSION (`git describe`, or the release tag) and,
+    from a checkout, BRANCH; without them (run from a checkout) ask git. A branch other than
+    main goes into the version name: "v2.4.0-3-g7cb6615 (dev)"."""
+    describe = _read(app_dir / "VERSION")
+    branch = _read(app_dir / "BRANCH") if describe else ""
+    if not describe:
+        describe = _git(app_dir, "describe", "--always", "--dirty", "--tags")
+        branch = _git(app_dir, "rev-parse", "--abbrev-ref", "HEAD") if describe else ""
+    branch = "" if branch in ("", "HEAD") else branch
+    describe = describe or "unknown"
+    return {"version": describe + (f" ({branch})" if branch and branch != "main" else ""),
+            "branch": branch, "ref": changelog_ref(describe)}
+
+
+def collector_version(app_dir: Path = Path(__file__).parent) -> str:
+    return collector_build(app_dir)["version"]
+
+
+def changelog_ref(describe: str) -> str:
+    """Where the running code's CHANGELOG is: its commit for a build after a tag
+    (v2.4.0-3-g7cb6615 → 7cb6615), the tag for a release, main when unknown."""
+    d = re.sub(r"-dirty$", "", describe)
+    if m := re.search(r"-g([0-9a-f]{7,40})$", d):
+        return m.group(1)
+    if re.fullmatch(r"[0-9a-f]{7,40}|v?\d+(\.\d+)*", d):
+        return d
+    return "main"
 
 
 def about_info() -> dict:
@@ -62,10 +90,11 @@ def about_info() -> dict:
             libs[lib] = importlib.metadata.version(lib)
         except importlib.metadata.PackageNotFoundError:
             pass
-    return {"name": "MeshCore Collector", "version": collector_version(), "started": STARTED,
+    build = collector_build()
+    return {"name": "MeshCore Collector", "version": build["version"], "branch": build["branch"], "started": STARTED,
             "python": platform.python_version(), "libraries": libs, "license": "MIT",
             "copyright": "© 2026 Rich O.", "source": SOURCE,
-            "changelog": SOURCE + "/blob/main/CHANGELOG.md"}
+            "changelog": f"{SOURCE}/blob/{build['ref']}/CHANGELOG.md"}
 SECRET = "__unchanged__"
 SESSION_TTL = 7 * 86400
 COOKIE = "mcsession"

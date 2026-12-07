@@ -16,12 +16,20 @@ versioning); each has a `.tar.gz` on the releases page.
   worked out and what it is doing, which nodes wait, and how many lists are ready.
 - The Help contents are in the left menu, under Help, while the Help page is open,
   with the section you are reading marked; they were rows of links at the top of the page.
-- Clicking Help in the menu again opens and closes its contents.
+- Every page with more than one section lists its sections in the left menu, under its
+  item, while it is open (as Help does): Radios, Polling defaults and OTA updates by
+  card, Nodes by group (and the firmware update card while it shows). Clicking one
+  scrolls to it, opening a closed group; links like `#ota/histCard` open there.
+  Clicking the open page's item again opens and closes its list.
 
 ### Added
 
 - An About page in the menu: the collector's version, when it started, the Python and
   library versions, the source and changelog links and the license.
+  A build from a branch other than main says so in its version, e.g.
+  `v2.4.0-3-g7cb6615 (dev)`, and the changelog link opens the CHANGELOG of the
+  code that is running (its commit, or its release tag). install.sh records the
+  branch in a BRANCH file next to VERSION.
 
 ## [2.4.0] - 2026-12-07
 
