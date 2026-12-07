@@ -5,6 +5,8 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ## Unreleased
 
+## [2.2.0] - 2026-12-06
+
 ### Added
 
 - Releases can also be built and published on GitHub: a GitHub Actions copy of
