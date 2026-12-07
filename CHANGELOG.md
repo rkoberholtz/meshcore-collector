@@ -5,6 +5,8 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ## Unreleased
 
+## [2.0.0] - 2026-12-06
+
 ### Changed
 
 - **Breaking:** the app is now called MeshCore Collector. The repository is
