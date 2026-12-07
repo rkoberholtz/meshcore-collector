@@ -29,6 +29,17 @@ cd meshcore-repeaters-stat-influx
 sudo ./install.sh              # or: sudo ./install.sh --port 9090
 ```
 
+Or install a release: download `meshcore-repeater-stat-influx-X.Y.Z.tar.gz` and its
+`.sha256` from the
+[releases page](https://git.rickelobe.com/rich/meshcore-repeaters-stat-influx/releases), then
+
+```sh
+sha256sum -c meshcore-repeater-stat-influx-X.Y.Z.tar.gz.sha256
+tar -xzf meshcore-repeater-stat-influx-X.Y.Z.tar.gz
+cd meshcore-repeater-stat-influx-X.Y.Z
+sudo ./install.sh
+```
+
 The installer:
 - creates a `meshcore` system user, with serial and Bluetooth access
 - installs to `/opt/meshcore-influx`, in its own Python virtualenv
@@ -44,8 +55,15 @@ Then open `http://<server>:8080/` and set things up:
 3. **Repeaters:** click *Add repeater* and pick from the repeaters the companion
    has heard. This fills in the key prefix, so the name is just a label you can change.
 
-**Upgrading:** `git pull && sudo ./install.sh`. This keeps your config and state,
-and restarts the service.
+**Upgrading:** `git pull && sudo ./install.sh`, or unpack a newer release and run
+`sudo ./install.sh` in it. This keeps your config and state, and restarts the service.
+The installed version is in `/opt/meshcore-influx/VERSION`.
+
+**Releasing** (maintainers): add the version's entry to `CHANGELOG.md`
+(`## [X.Y.Z] - YYYY-MM-DD`, moved up from *Unreleased*), commit, then push a
+`vX.Y.Z` tag. The release workflow runs the tests, builds the `.tar.gz` and its
+`.sha256` with `scripts/release.py`, tests the unpacked archive, and publishes the
+release. A tag without a changelog entry fails, and a release is never replaced.
 **Uninstalling:** `sudo ./install.sh --uninstall`. This keeps `/etc/meshcore-influx` and
 `/var/lib/meshcore-influx`.
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install (or upgrade) the MeshCore repeater -> InfluxDB collector as a systemd service.
 #
-#   git clone <repo> && cd meshcore-repeater-stat-influx
+#   git clone <repo> && cd meshcore-repeater-stat-influx    (or unpack a release .tar.gz and cd into it)
 #   sudo ./install.sh                # install / upgrade (web UI on port 8080)
 #   sudo ./install.sh --port 9090    # first install with a different web UI port
 #   sudo ./install.sh --uninstall    # remove service + code (keeps config and state)
@@ -103,6 +103,8 @@ if [[ -d $SRC_DIR/grafana ]]; then
 fi
 if [[ -d $SRC_DIR/.git ]] && command -v git >/dev/null; then
     git -C "$SRC_DIR" describe --always --dirty --tags 2>/dev/null > "$APP_DIR/VERSION" || true
+elif [[ -f $SRC_DIR/VERSION ]]; then     # an unpacked release archive
+    install -m 644 "$SRC_DIR/VERSION" "$APP_DIR/VERSION"
 fi
 
 say "Creating virtualenv and installing dependencies (this can take a minute)"

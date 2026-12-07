@@ -1,6 +1,14 @@
 # Changelog
 
+All notable changes, newest first. Releases are tagged `vX.Y.Z` (semantic
+versioning); each has a `.tar.gz` on the releases page.
+
 ## Unreleased
+
+## [1.0.0] - 2026-12-06
+
+First tagged release. The collector has been in use since October 2026; this
+entry lists the changes since the last untagged deployment.
 
 ### Changed
 
