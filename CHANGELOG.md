@@ -5,6 +5,8 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ## Unreleased
 
+## [2.3.0] - 2026-12-07
+
 ### Added
 
 - README: screenshots of the node list, a firmware update in progress, release checks
