@@ -5,6 +5,11 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ## Unreleased
 
+### Fixed
+
+- `scripts/release.py` no longer claims a rebuilt `.tar.gz` is byte-identical:
+  the tar inside is, but the gzip can differ between Python builds.
+
 ## [1.0.0] - 2026-12-06
 
 First tagged release. The collector has been in use since October 2026; this

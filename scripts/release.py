@@ -4,7 +4,9 @@
 A release is a vX.Y.Z tag with a matching "## [X.Y.Z] - YYYY-MM-DD" entry in
 CHANGELOG.md. The archive holds the files tracked at the tag (minus CI files)
 plus a VERSION file, which install.sh copies when it installs from an unpacked
-archive. It is reproducible: the same tag always gives the same bytes.
+archive. The tar inside is reproducible: the same tag always gives the same
+tar. The gzip around it can differ between Python builds (their zlib), so
+compare a rebuild with `gunzip -c`, not the .tar.gz bytes.
 
 Usage:
   release.py notes VERSION       print CHANGELOG.md's entry for VERSION (exit 1 if none)
