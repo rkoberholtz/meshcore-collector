@@ -7,6 +7,9 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ### Added
 
+- README: screenshots of the node list, a firmware update in progress, release checks
+  and automatic updates, taken from a demo server with anonymised data (`docs/demo/`).
+  Release archives leave out `docs/`.
 - MIT licence (`LICENSE`).
 
 ## [2.2.0] - 2026-12-06

@@ -65,7 +65,8 @@ class Build(unittest.TestCase):
         self.repo = Path(tempfile.mkdtemp())
         git(self.repo, "init", "-q")
         files = {"CHANGELOG.md": CHANGELOG, "app.py": "print(1)\n", "static/index.html": "<p>",
-                 "install.sh": "#!/bin/sh\n", ".gitignore": "out/\n", ".gitea/workflows/r.yml": "on: push\n"}
+                 "install.sh": "#!/bin/sh\n", ".gitignore": "out/\n", ".gitea/workflows/r.yml": "on: push\n",
+                 ".github/workflows/r.yml": "on: push\n", "docs/screenshots/a.png": "png", "docs/demo/api.json": "{}"}
         for name, text in files.items():
             (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / name).write_text(text)
@@ -93,6 +94,7 @@ class Build(unittest.TestCase):
         self.assertEqual(m[p + "install.sh"][0].mode, 0o755)
         self.assertEqual(m[p + "app.py"][0].mode, 0o644)
         self.assertTrue(m[p + "static"][0].isdir())
+        self.assertFalse([n for n in m if n.startswith((p + "docs", p + ".github", p + ".gitea"))])
         self.assertTrue(m[p.rstrip("/")][0].isdir())
         digest, name = (out / (archive.name + ".sha256")).read_text().split()
         self.assertEqual(name, archive.name)

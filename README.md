@@ -9,6 +9,9 @@ machine (USB serial, TCP over WiFi or Ethernet, or BLE), and writes the results 
   This uses no mesh airtime.
 
 A built-in web UI manages the nodes, the companion connection and the InfluxDB target.
+It can also update repeater firmware over LoRa: it checks a firmware repository for new
+releases, builds the delta for each node, and installs it by hand or on a schedule
+(see [Firmware update monitoring](#firmware-update-monitoring-lora-ota-repeaters)).
 
 ```
 [this service] --USB/TCP/BLE--> [companion radio] ~~LoRa mesh~~> [repeater 1..n]
@@ -20,6 +23,27 @@ A built-in web UI manages the nodes, the companion connection and the InfluxDB t
 Each node has its own schedule. When a repeater is due, the collector does **login →
 status → telemetry → neighbours → logout**. When a remote companion is due, it sends a
 single telemetry request. With one radio, nodes are polled one at a time.
+
+## Screenshots
+
+The node list: each node's health, battery, firmware and whether an update is waiting.
+
+![Nodes](docs/screenshots/nodes.png)
+
+A firmware update over LoRa in progress, from preparing the node to verifying the new image.
+
+![Firmware update in progress](docs/screenshots/update-in-progress.png)
+
+Releases from the firmware repository, and which nodes run each one. Automatic updates
+install the newest release in a weekly window, on a canary node first.
+
+![Release checks](docs/screenshots/releases.png)
+
+![Automatic updates](docs/screenshots/auto-updates.png)
+
+The pictures use anonymised data from a running collector, with made-up names, keys
+and addresses (`docs/demo/api.json`). `docs/demo/server.py` serves the web UI with it, and
+`docs/demo/shoot.py` retakes the pictures.
 
 ## Install on a Linux server (systemd)
 

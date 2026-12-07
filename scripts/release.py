@@ -2,7 +2,7 @@
 """Build and publish a release of MeshCore Collector (meshcore-collector).
 
 A release is a vX.Y.Z tag with a matching "## [X.Y.Z] - YYYY-MM-DD" entry in
-CHANGELOG.md. The archive holds the files tracked at the tag (minus CI files)
+CHANGELOG.md. The archive holds the files tracked at the tag (minus CI files and docs/)
 plus a VERSION file, which install.sh copies when it installs from an unpacked
 archive. The tar inside is reproducible: the same tag always gives the same
 tar. The gzip around it can differ between Python builds (their zlib), so
@@ -39,7 +39,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 NAME = "meshcore-collector"
 TAG = re.compile(r"v(\d+\.\d+\.\d+)")
-EXCLUDE = re.compile(r"(\.gitea/.*|\.github/.*|\.gitignore)")
+EXCLUDE = re.compile(r"(\.gitea/.*|\.github/.*|\.gitignore|docs/.*)")   # CI, and README pictures + demo data
 
 
 def version_of(tag: str) -> str:
