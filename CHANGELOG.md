@@ -5,7 +5,7 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ## Unreleased
 
-## [2.0.0] - 2026-12-06
+## [2.0.1] - 2026-12-06
 
 ### Changed
 
@@ -21,6 +21,12 @@ versioning); each has a `.tar.gz` on the releases page.
 
 - `scripts/release.py` no longer claims a rebuilt `.tar.gz` is byte-identical:
   the tar inside is, but the gzip can differ between Python builds.
+- A migration test failed when run as root, as on the CI runner, which stopped
+  2.0.0 from being published.
+
+## [2.0.0] - 2026-12-06
+
+Tagged but never published (its release build failed); its changes are in 2.0.1.
 
 ## [1.0.0] - 2026-12-06
 

@@ -29,6 +29,14 @@ echo "meshcore:x:999:999::$(cat "$STUB/home"):/usr/sbin/nologin"
     "usermod": """#!/bin/sh
 echo "usermod $*" >> "$STUB/calls"
 """,
+    # Fails when its source contains the text in "fail-mv". Not file permissions: root
+    # (as in CI) can rename out of a read-only folder.
+    "mv": """#!/bin/sh
+if [ -s "$STUB/fail-mv" ]; then
+  case "$1" in *"$(cat "$STUB/fail-mv")"*) echo "mv: injected failure" >&2; exit 1 ;; esac
+fi
+exec /bin/mv "$@"
+""",
 }
 
 HARNESS = """set -euo pipefail
@@ -47,7 +55,6 @@ class Migrate(unittest.TestCase):
             (self.stub / name).write_text(text)
             (self.stub / name).chmod(0o755)
         (self.stub / "home").write_text(f"/var/lib/{OLD}")
-        self.addCleanup(lambda: [p.chmod(0o755) for p in self.root.rglob("*") if p.is_dir()])
 
     def old_install(self, running=True):
         for d, f, text in (("etc", "config.toml", "[web]\nport = 8080\n"),
@@ -130,7 +137,7 @@ class Migrate(unittest.TestCase):
 
     def test_failed_move_keeps_old_data_and_finishes_on_rerun(self):
         self.old_install()
-        (self.root / "var/lib").chmod(0o555)                   # renaming the state folder fails
+        (self.stub / "fail-mv").write_text(f"var/lib/{OLD}")   # renaming the state folder fails
         r = self.run_migration()
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("could not move", r.stderr)
@@ -138,7 +145,7 @@ class Migrate(unittest.TestCase):
         self.assertTrue((self.root / f"etc/{NEW}/config.toml").exists())   # this step was done
         self.assertTrue((self.root / f"opt/{OLD}").exists())                # not removed yet
         self.assertTrue((self.root / f"etc/systemd/system/{OLD}.service").exists())
-        (self.root / "var/lib").chmod(0o755)
+        (self.stub / "fail-mv").unlink()
         r = self.run_migration()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assert_moved()
