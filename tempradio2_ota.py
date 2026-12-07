@@ -46,13 +46,43 @@ STALL_SECONDS = 600
 REBOOT_WINDOW = 300
 # The OTA radio closes its seeder link (TCP 5001) now and then mid-transfer (motatool serve
 # then prints "bye" and exits 0). Serve again, as lora_ota.py's seeder does; the node keeps
-# its partial download and asks for the remaining blocks.
+# its partial download and asks for the remaining blocks. Only closes with no download
+# progress in between count toward the limit, so a long transfer survives occasional ones.
 MAX_RECONNECTS = 3
 RECONNECT_DELAY = 5
+# A cleanup login right after an install can be refused while the OTA radio's companion is
+# still busy; wait this long between tries.
+CLEANUP_RETRY_WAIT = 20
 
 
 class Fail(Exception):
     pass
+
+
+# Companion firmware error codes (examples/companion_radio/MyMesh.cpp, ERR_CODE_*).
+COMPANION_ERRORS = {
+    1: "unsupported command", 2: "the node isn't in its contacts", 3: "a table is full",
+    4: "bad state: still busy with another request or login, or holding the node for an OTA transfer",
+    5: "file I/O error", 6: "illegal argument",
+}
+
+
+class ReconnectBudget:
+    """Seeder-link closes allowed in a row without download progress in between."""
+
+    def __init__(self, limit: int = MAX_RECONNECTS):
+        self.limit, self.used, self.total = limit, 0, 0
+
+    def spend(self) -> bool:
+        """Count a close; False once more than `limit` came without progress."""
+        if self.used >= self.limit:
+            return False
+        self.used += 1
+        self.total += 1
+        return True
+
+    def progress(self) -> None:
+        self.used = 0
 
 
 def say(text: str) -> None:
@@ -88,13 +118,16 @@ class Node:
         self.name = contact.get("adv_name") or self.prefix
         self.radio, self.pause = radio, pause       # radio: "the OTA radio <name> (<host>)", for messages
         self.why = ""                               # why the last login() failed
+        self.error: dict = {}                       # the companion's last error reply to a login
 
     async def _login_once(self) -> str:
         """ok; refused (the node said no: wrong password); silent (sent, no answer); unsent
         (the OTA radio's companion did not send it)."""
         seen: set[str] = set()
+        errors: list = []
         subs = [self.mc.subscribe(EventType.MSG_SENT, lambda e: seen.add("sent")),
-                self.mc.subscribe(EventType.LOGIN_FAILED, lambda e: seen.add("refused"))]
+                self.mc.subscribe(EventType.LOGIN_FAILED, lambda e: seen.add("refused")),
+                self.mc.subscribe(EventType.ERROR, lambda e: errors.append(e.payload or {}))]
         try:
             ev = await self.mc.commands.send_login_sync(self.c, self.password, timeout=40, min_timeout=20)
         finally:
@@ -102,6 +135,9 @@ class Node:
                 self.mc.unsubscribe(sub)
         if getattr(ev, "type", None) == EventType.LOGIN_SUCCESS:
             return "ok"
+        if errors and "sent" not in seen:
+            self.error = errors[-1]
+            return "rejected"
         return "refused" if "refused" in seen else "silent" if "sent" in seen else "unsent"
 
     async def login(self, tries: int = 3) -> bool:
@@ -118,6 +154,10 @@ class Node:
         n = f"{len(outcomes)} tr{'y' if len(outcomes) == 1 else 'ies'}"
         if "refused" in outcomes:
             self.why = f"{self.name} refused the login: the admin password saved for {self.name} is wrong"
+        elif "rejected" in outcomes:
+            code = self.error.get("error_code")
+            self.why = (f"{self.radio} refused to send the login (error {code}"
+                        f"{': ' + COMPANION_ERRORS[code] if code in COMPANION_ERRORS else ''}, {n})")
         elif "silent" in outcomes:
             self.why = (f"no reply from {self.name} to the login sent by {self.radio} ({n}): "
                         f"{self.name} may be out of reach of the OTA radio, or the OTA radio is not transmitting")
@@ -300,18 +340,18 @@ async def run(a: argparse.Namespace) -> int:
                 await asyncio.sleep(1)
             return proc
 
-        reconnects = 0
+        budget = ReconnectBudget()
 
         async def seeder_check() -> bool:
             """Serve again if the OTA radio closed the seeder link; True if it was restarted."""
-            nonlocal seeder, reconnects
+            nonlocal seeder
             if seeder.returncode is None:
                 return False
-            if reconnects >= MAX_RECONNECTS:
-                raise Fail(f"{R} closed the seeder link {reconnects + 1} times (motatool serve exit "
-                           f"code {seeder.returncode})")
-            reconnects += 1
-            say(f"[seeder] the source closed the seeder link; reconnecting ({reconnects}/{MAX_RECONNECTS})")
+            if not budget.spend():
+                raise Fail(f"{R} closed the seeder link {budget.limit + 1} times in a row with no download "
+                           f"progress in between (motatool serve exit code {seeder.returncode})")
+            say(f"[seeder] the source closed the seeder link; reconnecting ({budget.used}/{budget.limit} "
+                f"without progress, {budget.total} in all)")
             await asyncio.sleep(RECONNECT_DELAY)
             seeder = await serve()
             say("[seeder] reconnected")
@@ -349,6 +389,8 @@ async def run(a: argparse.Namespace) -> int:
                 done = (int(m.group(1)), int(m.group(2)))
                 say(f"[download] passive source progress {done[0]}/{done[1]}")
                 if done != last:
+                    if last is not None and done[0] > last[0]:
+                        budget.progress()
                     last, last_change = done, time.monotonic()
                 if "ready to install" in r.lower():
                     break
@@ -407,21 +449,44 @@ async def run(a: argparse.Namespace) -> int:
                 await path(direct=False)
             except Exception as e:  # noqa: BLE001
                 say(f"warning: could not put back the learned path of {R} to {T} ({e})")
-        if node_temp or changed or pulled:
-            try:
-                if not await node.login():
-                    raise Fail(node.why)
-                if pulled and not installed:
-                    say(f"[cleanup] ota cancel: {await node.cli('ota cancel')!r}")
-                if node_temp and not installed:
-                    say(f"[cleanup] set tempradio2 off: {await node.cli('set tempradio2 off')!r}")
-                    await asyncio.sleep(5)        # the node switches back to one profile after that reply
-                for key, value in changed.items():
-                    if not await node.restore(key, value):
-                        say(f"warning: could not put {key} back to {value} on {T}; set it by hand")
-            except Exception as e:  # noqa: BLE001 - best effort; the leases end by themselves
-                say(f"warning: cleanup on {T} failed ({e}); its second profile ends with its lease")
+        await cleanup_node(node, pulled=pulled, installed=installed, node_temp=node_temp, changed=changed)
         await mc.disconnect()
+
+
+async def cleanup_node(node: "Node", *, pulled: bool, installed: bool, node_temp: bool,
+                       changed: dict, tries: int = 3, wait: float = CLEANUP_RETRY_WAIT) -> None:
+    """Put the node back as it was: drop an unfinished download, end the second profile and
+    restore the settings changed for the transfer (`changed`: key -> original value). A
+    verified install rebooted the node, which ends the first two by itself. Never raises;
+    if it can't log in, it says what was left changed."""
+    T = node.name
+    left = [f"{k} is still auto (was {v})" for k, v in changed.items()]
+    if pulled and not installed:
+        left.append("its partial download stays until `ota cancel`")
+    if node_temp and not installed:
+        left.append("its second profile stays on until its lease ends")
+    if not left:
+        return
+    try:
+        for i in range(tries):
+            if await node.login():
+                break
+            if i + 1 < tries:
+                say(f"[cleanup] could not log in to {T} ({node.why}); trying again in {wait:.0f}s")
+                await asyncio.sleep(wait)
+        else:
+            raise Fail(f"could not log in to {T} ({node.why})")
+        if pulled and not installed:
+            say(f"[cleanup] ota cancel: {await node.cli('ota cancel')!r}")
+        if node_temp and not installed:
+            say(f"[cleanup] set tempradio2 off: {await node.cli('set tempradio2 off')!r}")
+            await asyncio.sleep(5)        # the node switches back to one profile after that reply
+        for key, value in changed.items():
+            if not await node.restore(key, value):
+                say(f"warning: could not put {key} back to {value} on {T}; set it by hand")
+    except Exception as e:  # noqa: BLE001 - best effort; report what is left
+        say(f"warning: cleanup on {T} failed ({e}): {'; '.join(left)}"
+            + ("; set them back by hand" if changed else ""))
 
 
 def main() -> int:

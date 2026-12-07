@@ -19,6 +19,17 @@ versioning); each has a `.tar.gz` on the releases page.
   releases, the Starting / Updating now / Off statuses, and update errors that name the
   radio at fault.
 
+### Fixed
+
+- Cleanup after an update (second radio profile method) no longer leaves the node's
+  `tx.reply` / `radio2.cross` changed without saying so. It skips the login when there is
+  nothing to put back, tries a refused login again after 20 s, and if it still can't, the
+  warning lists each setting left changed and its original value. A login the OTA radio's
+  companion refuses now reports the companion's error code.
+- A long update no longer fails because the OTA radio dropped the seeder link three times
+  over the whole transfer. Only drops with no download progress in between count toward the
+  limit of three (second radio profile method).
+
 ## [2.3.0] - 2026-12-07
 
 ### Added

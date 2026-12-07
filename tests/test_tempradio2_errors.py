@@ -39,6 +39,11 @@ class FakeMC:
 
     async def send_login_sync(self, contact, pwd, timeout=0, min_timeout=0):
         outcome = self.logins.pop(0)
+        if outcome.startswith("rejected:"):            # the companion answers with an error code
+            for et, cb in list(self.subs):
+                if et == EventType.ERROR:
+                    cb(SimpleNamespace(type=et, payload={"error_code": int(outcome[9:])}))
+            return None
         if outcome != "unsent":
             self.emit(EventType.MSG_SENT)
         if outcome == "refused":
@@ -82,6 +87,12 @@ class Login(unittest.TestCase):
         self.assertFalse(run(n.login()))
         self.assertIn("the OTA radio Collector (192.0.2.7) did not send", n.why)
         self.assertNotIn("password", n.why)
+
+    def test_rejection_reports_the_companions_error_code(self):
+        n = node(FakeMC(["rejected:4"] * 3))
+        self.assertFalse(run(n.login()))
+        self.assertIn("the OTA radio Collector (192.0.2.7) refused to send the login", n.why)
+        self.assertIn("error 4", n.why)
 
     def test_no_reply_names_both_ends(self):
         n = node(FakeMC(["unsent", "silent", "silent"]))
