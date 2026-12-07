@@ -1958,6 +1958,14 @@ class Collector:
         return (st.ota.get("base_hash", ""), st.firmware, id(self.updates),
                 tuple(r["tag"] for r in self.updates.release_list))
 
+    def update_options_overview(self) -> dict:
+        """For the OTA updates page: what is being worked out, what waits, and how many nodes
+        with a known image have a current Updates… list (done of `of`)."""
+        known = [r.name for r in self.cfg.nodes
+                 if self.states.get(r.name, RepeaterState()).ota.get("base_hash")]
+        done = sum(self.update_options.result(n, self.update_options_key(n)) is not None for n in known)
+        return {**self.update_options.overview(), "done": done, "of": len(known)}
+
     def want_update_options(self, names: Optional[list] = None, front: bool = False) -> None:
         """Work out the Updates… list of these nodes (default: every node with a known image)
         unless it is up to date."""

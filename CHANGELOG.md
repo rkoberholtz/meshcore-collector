@@ -12,6 +12,10 @@ versioning); each has a `.tar.gz` on the releases page.
   running image changes, so the dialog usually opens on a ready list. If it is still being
   worked out, the dialog shows what the collector is doing (which release, which delta)
   and fills in when it is done; the node whose dialog is open goes first.
+- The OTA updates page shows the same work under Release checks: which node is being
+  worked out and what it is doing, which nodes wait, and how many lists are ready.
+- The Help contents are in the left menu, under Help, while the Help page is open,
+  with the section you are reading marked; they were rows of links at the top of the page.
 
 ## [2.4.0] - 2026-12-07
 

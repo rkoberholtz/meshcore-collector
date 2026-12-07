@@ -30,6 +30,13 @@ header { background: var(--card); border-bottom: 1px solid var(--line); }
   transition: width .15s; z-index: 30; }
 .sidenav .brand { margin: 2px 6px 16px; white-space: nowrap; }
 .navlist { display: flex; flex-direction: column; gap: 2px; }
+.helpnav { display: flex; flex-direction: column; margin: 2px 0 4px 20px; padding-left: 10px; border-left: 1px solid var(--line); }
+.helpnav a { padding: 3px 8px; border-radius: 6px; font-size: 12.5px; color: var(--muted); text-decoration: none; }
+.helpnav a.sec { margin-top: 6px; color: var(--text); font-weight: 600; }
+.helpnav a.sec:first-child { margin-top: 0; }
+.helpnav a:hover { background: var(--bg); color: var(--text); }
+.helpnav a[aria-current] { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); }
+body.nav-collapsed .helpnav { display: none; }
 .sidenav hr { border: 0; border-top: 1px solid var(--line); margin: 8px 4px; }
 button.nav { display: flex; align-items: center; gap: 11px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px;
   background: none; color: var(--muted); font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
@@ -50,6 +57,7 @@ body.nav-collapsed button.nav.collapse svg { transform: rotate(180deg); }
   .sidenav { position: fixed; left: 0; top: 0; width: 264px; transform: translateX(-100%); transition: transform .2s;
     box-shadow: 0 10px 30px rgba(0,0,0,.25); }
   body.nav-collapsed .sidenav { width: 264px; } body.nav-collapsed .sidenav .lbl { display: inline; }
+  body.nav-collapsed .helpnav { display: flex; }
   body.nav-open .sidenav { transform: none; }
   body.nav-open .navback { display: block; position: fixed; inset: 0; background: rgba(10,12,16,.45); z-index: 25; }
   button.nav.collapse { display: none; }
@@ -70,15 +78,9 @@ body.nav-collapsed button.nav.collapse svg { transform: rotate(180deg); }
 .helpdoc h3 { font-size: 15px; margin: 22px 0 10px; padding-top: 16px; border-top: 1px solid var(--line); }
 .helpdoc h2 + h3, .helpdoc h2 + p + h3 { margin-top: 8px; }
 .helpdoc h2 + h3 { border-top: 0; padding-top: 0; }
-.helpdoc .toc { display: grid; gap: 8px; margin-top: 4px; }
-.helpdoc .toc > div { display: grid; grid-template-columns: 150px 1fr; align-items: start; gap: 6px; }
-.helpdoc .toc > div > span { display: flex; flex-wrap: wrap; gap: 6px; }
-.helpdoc .toc a.sec { font-weight: 600; border-color: transparent; padding-left: 0; }
-.helpdoc .toc a { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; text-decoration: none; font-size: 12.5px; }
-.helpdoc .toc a:hover { border-color: var(--info); }
 .helpdoc :target, .helpdoc .flash { animation: flash 1.6s ease-out; }
 @keyframes flash { from { background: var(--info-bg); } to { background: transparent; } }
-@media (max-width: 560px) { .helpdoc .toc > div { grid-template-columns: 1fr; } .helpdoc dl { grid-template-columns: 1fr; gap: 2px; } .helpdoc dd { margin-bottom: 8px; } }
+@media (max-width: 560px) { .helpdoc dl { grid-template-columns: 1fr; gap: 2px; } .helpdoc dd { margin-bottom: 8px; } }
 .bar { max-width: 1180px; margin: 0 auto; padding: 12px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .brand { font-weight: 650; font-size: 16px; display: flex; align-items: center; gap: 8px; }
 .brand svg { width: 22px; height: 22px; }
@@ -284,6 +286,37 @@ summary::marker { color: var(--muted); }
     <button class="nav" data-tab="account" title="Account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.2-3.6 4-5.5 7.5-5.5s6.3 1.9 7.5 5.5"/></svg><span class="lbl">Account</span></button>
     <hr>
     <button class="nav" data-tab="help" title="Help"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6M12 16.8h.01"/></svg><span class="lbl">Help</span></button>
+    <nav class="helpnav hidden" id="helpNav" aria-label="Help contents">
+      <a class="sec" href="#help/help-start">Getting started</a>
+      <a class="sec" href="#help/help-sec-nodes">Nodes</a>
+      <a href="#help/help-nodes">Node list</a>
+      <a href="#help/help-nodes-groups">Groups</a>
+      <a href="#help/help-node-editor">Adding and editing nodes</a>
+      <a href="#help/help-node-config">Repeater settings</a>
+      <a href="#help/help-ota-progress">Firmware update card</a>
+      <a class="sec" href="#help/help-sec-radios">Radios</a>
+      <a href="#help/help-radios">Radios and roles</a>
+      <a href="#help/help-radio-editor">Adding a radio</a>
+      <a href="#help/help-radio-check">The OTA check</a>
+      <a href="#help/help-radio-shared">One radio for both</a>
+      <a href="#help/help-companion">Polling radio</a>
+      <a href="#help/help-companion-share">Let others add this companion</a>
+      <a href="#help/help-companion-contacts">Heard contacts</a>
+      <a class="sec" href="#help/help-sec-influx">InfluxDB</a>
+      <a href="#help/help-influx">InfluxDB target</a>
+      <a href="#help/help-grafana">Grafana</a>
+      <a class="sec" href="#help/help-poll">Polling defaults</a>
+      <a class="sec" href="#help/help-sec-ota">OTA updates</a>
+      <a href="#help/help-ota-releases">Release checks</a>
+      <a href="#help/help-ota-defaults">Install defaults</a>
+      <a href="#help/help-ota-install">Installing an update</a>
+      <a href="#help/help-ota-auto">Automatic updates</a>
+      <a href="#help/help-ota-history">Update history</a>
+      <a href="#help/help-ota-programs">Programs and folders</a>
+      <a class="sec" href="#help/help-logs">Logs</a>
+      <a class="sec" href="#help/help-account">Account</a>
+      <a class="sec" href="#help/help-trouble">Troubleshooting</a>
+    </nav>
   </div>
   <button class="nav collapse" type="button" id="navToggle" aria-expanded="true" title="Collapse"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 6l-6 6 6 6M18.5 6l-6 6 6 6"/></svg><span class="lbl">Collapse</span></button>
 </aside>
@@ -457,6 +490,7 @@ summary::marker { color: var(--muted); }
     <div class="card">
       <div class="row" style="margin-bottom:10px"><h2 style="margin:0">Release checks</h2><button class="qhelp" type="button" data-help="help-ota-releases" aria-label="Help: Release checks" title="Help">?</button><span class="spacer"></span>
         <span class="muted small" id="relChecked"></span><span id="relCheck"></span></div>
+      <div class="small" id="relOptions" role="status" style="margin-bottom:8px"></div>
       <div id="relList"></div>
       <form id="updForm" style="margin-top:16px">
         <label class="cb"><input type="checkbox" name="enabled"> Check for new releases</label>
@@ -535,26 +569,8 @@ summary::marker { color: var(--muted); }
       <h2 id="help-top">Help</h2>
       <p>The collector polls MeshCore repeaters and companions over the mesh, writes the results to InfluxDB for Grafana,
         and can install firmware updates on LoRa OTA repeaters. Each
-        <button class="qhelp" type="button" tabindex="-1" aria-hidden="true">?</button> in the app opens its section here.</p>
-      <nav class="toc" aria-label="Help contents">
-        <div><a class="sec" href="#help/help-start">Getting started</a></div>
-        <div><a class="sec" href="#help/help-sec-nodes">Nodes</a><span><a href="#help/help-nodes">Node list</a><a href="#help/help-nodes-groups">Groups</a>
-          <a href="#help/help-node-editor">Adding and editing nodes</a><a href="#help/help-node-config">Repeater settings</a>
-          <a href="#help/help-ota-progress">Firmware update card</a></span></div>
-        <div><a class="sec" href="#help/help-sec-radios">Radios</a><span><a href="#help/help-radios">Radios and roles</a>
-          <a href="#help/help-radio-editor">Adding a radio</a><a href="#help/help-radio-check">The OTA check</a>
-          <a href="#help/help-radio-shared">One radio for both</a><a href="#help/help-companion">Polling radio</a>
-          <a href="#help/help-companion-share">Let others add this companion</a><a href="#help/help-companion-contacts">Heard contacts</a></span></div>
-        <div><a class="sec" href="#help/help-sec-influx">InfluxDB</a><span><a href="#help/help-influx">InfluxDB target</a><a href="#help/help-grafana">Grafana</a></span></div>
-        <div><a class="sec" href="#help/help-poll">Polling defaults</a></div>
-        <div><a class="sec" href="#help/help-sec-ota">OTA updates</a><span><a href="#help/help-ota-releases">Release checks</a>
-          <a href="#help/help-ota-defaults">Install defaults</a><a href="#help/help-ota-install">Installing an update</a>
-          <a href="#help/help-ota-auto">Automatic updates</a><a href="#help/help-ota-history">Update history</a>
-          <a href="#help/help-ota-programs">Programs and folders</a></span></div>
-        <div><a class="sec" href="#help/help-logs">Logs</a></div>
-        <div><a class="sec" href="#help/help-account">Account</a></div>
-        <div><a class="sec" href="#help/help-trouble">Troubleshooting</a></div>
-      </nav>
+        <button class="qhelp" type="button" tabindex="-1" aria-hidden="true">?</button> in the app opens its section here;
+        the contents are in the menu on the left.</p>
     </div>
 
     <div class="card" id="help-start">
@@ -1112,6 +1128,7 @@ $("#tabs").addEventListener("click", e => {
   const b = e.target.closest("button[data-tab]"); if (!b) return;
   $$("#tabs button[data-tab]").forEach(x => { x.classList.toggle("active", x === b); x.toggleAttribute("aria-current", x === b); });
   $$("[data-panel]").forEach(p => p.classList.toggle("hidden", p.dataset.panel !== b.dataset.tab));
+  $("#helpNav").classList.toggle("hidden", b.dataset.tab !== "help");
   history.replaceState(null, "", "#" + b.dataset.tab);
   navOpen(false); refresh();
 });
@@ -1147,6 +1164,7 @@ function openHelp(id) {
   $('#tabs [data-tab="help"]').click();
   const el = id && document.getElementById(id);
   history.replaceState(null, "", el ? `#help/${id}` : "#help");
+  $$("#helpNav a").forEach(a => a.toggleAttribute("aria-current", !!el && a.getAttribute("href") === `#help/${id}`));
   if (!el) { window.scrollTo(0, 0); return; }
   el.scrollIntoView({block: "start"});
   el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
@@ -1326,6 +1344,22 @@ function renderReleases() {
       ((u.skipped || []).length ? `<div class="small" style="margin-top:8px;color:var(--warn)">Skipped ${u.skipped.length === 1 ? "1 release" : `${u.skipped.length} releases`} whose manifest.json can't be used:
         ${u.skipped.map(x => `<div><b>${esc(x.tag)}</b>: ${esc(x.reason)}</div>`).join("")}</div>` : "");
   if (list.dataset.src !== html) { list.innerHTML = html; list.dataset.src = html; }
+  renderOptionsLine(u);
+}
+// The background work behind each node's Updates… list (update_options.py).
+function renderOptionsLine(u) {
+  const o = u.options, el = $("#relOptions");
+  let html = "";
+  if (u.enabled && o) {
+    const next = o.queued?.length ? ` Next: ${esc(joinNames(o.queued))}.` : "";
+    if (o.working) html = `<span class="spin" aria-hidden="true"></span>Working out the update options for
+      <b>${esc(o.working.name)}</b>: ${esc(o.working.text)} · ${secs(status.now - o.working.since)}.${next}`;
+    else if (o.queued?.length) html = `<span class="muted">Update options waiting: ${esc(joinNames(o.queued))}.</span>`;
+    else if (o.of) html = `<span class="muted">Update options ${o.done === o.of ? "worked out for" : `ready for ${o.done} of`}
+      ${o.of === 1 ? "1 node" : `${o.of} nodes`}.</span>`;
+  }
+  el.classList.toggle("hidden", !html);
+  if (el.innerHTML !== html) el.innerHTML = html;
 }
 $("#relList").addEventListener("click", e => { if (e.target.closest("#relMore")) { relShown = Infinity; renderReleases(); } });
 $("#relCheck").addEventListener("click", async e => {

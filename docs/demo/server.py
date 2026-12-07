@@ -145,6 +145,13 @@ def make_app(show_rollout: bool, chain: str = "") -> web.Application:
 
     asked: dict = {}
 
+    # The background work behind the Updates… lists, as the OTA updates page shows it.
+    data["/api/status"]["updates"]["options"] = {
+        "working": {"name": "Ridge North", "since": time.time() - 40,
+                    "text": "looking for LoRa-sized steps to v1.21.0.1-hz.162.1 (1 of 2): "
+                            "delta v1.19.0.1-hz.111.1 → v1.20.0.1-hz.140.1"},
+        "queued": ["Test Bench", "Valley Relay"], "done": 1, "of": 4}
+
     async def node_updates(request):
         """Like the collector: "still working it out" a few times, then the list."""
         name = request.match_info["name"]

@@ -50,6 +50,13 @@ class UpdateOptions:
                 return {"state": "queued", "ahead": ahead}
         return {"state": "idle"}
 
+    def overview(self) -> dict:
+        """For the OTA updates page: the node being worked out (name, text, since) and those
+        waiting, in order."""
+        w = self._working
+        return {"working": {k: w[k] for k in ("name", "text", "since")} if w else None,
+                "queued": [n for n, _ in self._queue]}
+
     async def _run(self) -> None:
         while self._queue:
             name, key = self._queue.pop(0)

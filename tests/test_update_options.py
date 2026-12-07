@@ -103,6 +103,21 @@ class Options(unittest.TestCase):
             self.assertIsNotNone(opt.result("A", 1))   # the worker carried on
         self.run_async(go())
 
+    def test_overview_for_the_ota_page(self):
+        async def go():
+            rec = Recorder()
+            opt = uo.UpdateOptions(rec)
+            self.assertEqual(opt.overview(), {"working": None, "queued": []})
+            opt.want("A", 1)
+            opt.want("B", 1)
+            await settle()
+            ov = opt.overview()
+            self.assertEqual((ov["working"]["name"], ov["working"]["text"], ov["queued"]), ("A", "checking A", ["B"]))
+            rec.release("A"), rec.release("B")
+            await settle()
+            self.assertEqual(opt.overview(), {"working": None, "queued": []})
+        self.run_async(go())
+
     def test_idle_status(self):
         opt = uo.UpdateOptions(Recorder())
         self.assertEqual(opt.status("A"), {"state": "idle"})
@@ -133,6 +148,7 @@ class FakeUpdates:
 
 class FakeCollector:
     update_options_key = mi.Collector.update_options_key
+    update_options_overview = getattr(mi.Collector, "update_options_overview", None)
     want_update_options = mi.Collector.want_update_options
     _work_out_update_options = mi.Collector._work_out_update_options
 
@@ -181,6 +197,19 @@ class Wiring(unittest.TestCase):
             col.want_update_options(["NoImage"], front=True)                     # the dialog asks anyway
             await settle()
             self.assertEqual(col.update_options.result("NoImage", col.update_options_key("NoImage"))["releases"], [])
+        asyncio.run(go())
+
+    def test_overview_counts_nodes_with_a_current_list(self):
+        async def go():
+            col = FakeCollector()
+            self.assertEqual(col.update_options_overview()["done"], 0)
+            self.assertEqual(col.update_options_overview()["of"], 1)          # only nodes with a known image
+            col.want_update_options()
+            await settle()
+            ov = col.update_options_overview()
+            self.assertEqual((ov["done"], ov["of"], ov["working"], ov["queued"]), (1, 1, None, []))
+            col.updates.release_list.insert(0, {"tag": "d", "version": "v4"})   # stale again
+            self.assertEqual(col.update_options_overview()["done"], 0)
         asyncio.run(go())
 
     def test_off_for_once_mode_and_when_updates_are_off(self):
