@@ -493,11 +493,12 @@ class Updates:
             os.replace(out + ".tmp", out)
         return {"status": "ready", "delta_bytes": os.path.getsize(out), "mota": out, "message": ""}
 
-    async def lora_path(self, ota: dict, tag: str) -> dict:
+    async def lora_path(self, ota: dict, tag: str, progress=None) -> dict:
         """When the running image -> release `tag` delta is too big for LoRa, look for a chain
         of LoRa-sized deltas through the releases in between. Greedy: from the current image,
         hop to the newest release (up to `tag`) whose delta fits, then repeat from there.
-        {"hops": [{tag, version, delta_bytes}, ...]} ending at `tag`, or {"hops": [], "message"}."""
+        {"hops": [{tag, version, delta_bytes}, ...]} ending at `tag`, or {"hops": [], "message"}.
+        progress(text), if given, hears each delta it tries."""
         base = self.by_hash.get(ota.get("base_hash", ""))
         target = self.by_tag.get(tag, {}).get((base.env, base.variant)) if base else None
         if base is None or target is None:
@@ -514,6 +515,8 @@ class Updates:
         hops, cur, i = [], base, 0          # steps[:i] are at or behind cur
         while cur is not target:
             for j in range(len(steps) - 1, i - 1, -1):
+                if progress:
+                    progress(f"delta {cur.version or cur.tag or 'running image'} → {steps[j].version or steps[j].tag}")
                 d = await self._delta(cur, steps[j])
                 if d["status"] == "ready":
                     hops.append({"tag": steps[j].tag, "version": steps[j].version,

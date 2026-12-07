@@ -770,8 +770,9 @@ summary::marker { color: var(--muted); }
       <dl>
         <dt>Available updates</dt><dd><b>LoRa OTA</b>: the delta fits (size shown). <b>LoRa OTA in N steps</b>: too big in
           one go, but a chain through the releases in between fits; the steps run in turn, and a failure stops the rest.
-          <b>Bluetooth DFU</b>: too big, or the bootloader can't apply deltas; install over Bluetooth. Opening the list
-          builds any missing deltas, so it can take a moment.</dd>
+          <b>Bluetooth DFU</b>: too big, or the bootloader can't apply deltas; install over Bluetooth. The collector
+          works this list out ahead of time (at startup, for a new release or a new running image); if it is still
+          busy, the dialog shows what it is working on.</dd>
         <dt>Relay</dt><dd>Temporary channel only. A repeater that hears both well forwards the transfer. It needs the same
           admin password and forwarding on; the dialog can turn forwarding on for the run.</dd>
         <dt>Rehearsal, Link check</dt><dd>Before any transfer, a temporary-channel update tests the link for 3 minutes; a
@@ -1899,10 +1900,25 @@ function relMethod(x) {
 let instRels = [], relLoad = 0;
 async function loadInstallReleases(name) {
   const box = $("#instRels"), seq = ++relLoad;
-  box.innerHTML = `<div class="small muted"><span class="spin" aria-hidden="true"></span>Checking which releases can go over LoRa…</div>`;
+  const waiting = text => `<div class="small muted" role="status"><span class="spin" aria-hidden="true"></span>${text}</div>`;
+  box.innerHTML = waiting("Checking which releases can go over LoRa…");
   try {
-    const d = await api(`/api/nodes/${encodeURIComponent(name)}/updates`);
-    if (seq !== relLoad) return;
+    // The collector works the list out in the background (at startup, for a new release or
+    // a new running image); until it's ready, show what it's doing and ask again.
+    let d;
+    for (;;) {
+      d = await api(`/api/nodes/${encodeURIComponent(name)}/updates`);
+      if (seq !== relLoad || !instDlg.open) return;
+      if (!d.pending) break;
+      const took = d.since ? ` · ${secs(Date.now() / 1000 - d.since)}` : "";
+      box.innerHTML = waiting(d.state === "working"
+        ? `Working out the update options: ${esc(d.text)}${took}. Building a delta can take a minute.`
+        : d.state === "queued" && d.ahead?.length
+          ? `Waiting: working out ${esc(joinNames(d.ahead))} first.`
+          : "Checking which releases can go over LoRa…");
+      await new Promise(r => setTimeout(r, 1500));
+      if (seq !== relLoad || !instDlg.open) return;
+    }
     instRels = d.releases || [];
     box.innerHTML = instRels.length ? instRels.map((x, i) => {
       let [cls, how, ok] = relMethod(x);

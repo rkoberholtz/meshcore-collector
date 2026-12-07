@@ -143,12 +143,30 @@ def make_app(show_rollout: bool, chain: str = "") -> web.Application:
             return web.json_response({"lines": []})
         return web.json_response({})
 
+    asked: dict = {}
+
+    async def node_updates(request):
+        """Like the collector: "still working it out" a few times, then the list."""
+        name = request.match_info["name"]
+        asked[name] = asked.get(name, 0) + 1
+        if asked[name] <= 3:
+            return web.json_response({"node": name, "pending": True, "state": "working", "since": time.time() - 8,
+                                      "text": "looking for LoRa-sized steps to v1.21.0.1-hz.162.1 (1 of 2): "
+                                              "delta v1.19.0.1-hz.111.1 → v1.20.0.1-hz.140.1"})
+        rel = lambda tag, v, **kw: {"tag": tag, "version": v, "published": "2026-12-06T12:00:00Z", "upgrade": True, **kw}
+        return web.json_response({"node": name, "releases": [
+            rel("build-5d1c0e7a", CHAIN[2], status="needs_dfu", message="delta too big for in-place OTA",
+                lora_path={"hops": [{"tag": "build-0ae853a1", "version": CHAIN[1], "delta_bytes": 171661},
+                                    {"tag": "build-5d1c0e7a", "version": CHAIN[2], "delta_bytes": 128000}]}),
+            rel("build-0ae853a1", CHAIN[1], status="ready", delta_bytes=171661)]})
+
     async def accept(request):
         return web.json_response({"ok": True})
 
     app = web.Application()
     app.router.add_get("/", index)
     app.router.add_static("/static", ROOT / "static")
+    app.router.add_get("/api/nodes/{name}/updates", node_updates)
     app.router.add_get("/api/{tail:.*}", get)
     for method in ("POST", "PUT", "DELETE"):
         app.router.add_route(method, "/api/{tail:.*}", accept)

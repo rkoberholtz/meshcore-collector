@@ -593,30 +593,21 @@ class Api:
             "Content-Disposition": f'attachment; filename="{filename}-settings.json"'})
 
     async def node_updates(self, request: web.Request) -> web.Response:
-        """The releases a node could be updated to, newest first, each with whether it can go
-        over LoRa (an in-place delta that fits) or needs Bluetooth DFU. Builds missing deltas.
-        A release too big for one delta gets lora_path: LoRa-sized steps through the releases
-        in between, if there are any."""
+        """The releases a node could be updated to (Collector._work_out_update_options), as
+        worked out in the background. Until that is done: {"pending": true, "state":
+        working|queued, ...}, with this node moved to the front; ask again."""
         name = request.match_info["name"]
         if not any(r.name == name for r in self.col.cfg.nodes):
             raise web.HTTPNotFound(text=f"no node named {name!r}")
         if not self.col.cfg.updates.enabled:
             raise web.HTTPConflict(text="update checks are not enabled ([updates] in the config)")
-        st = self.col.states.get(name, mi.RepeaterState())
-        out = []
-        for rel in self.col.updates.candidates(st.ota.get("base_hash", "")):
-            u = await self.col.updates.check(st.ota, tag=rel["tag"]) or {}
-            upgrade = ro.is_upgrade(st.firmware, u.get("latest_version", "") or rel["version"])
-            if upgrade is False:
-                continue
-            row = {**rel, "status": u.get("status"), "message": u.get("message", ""),
-                   "delta_bytes": u.get("delta_bytes"), "upgrade": upgrade}
-            if u.get("status") == "needs_dfu":
-                # Too big in one go: maybe it can be reached in LoRa-sized steps.
-                row["lora_path"] = await self.col.updates.lora_path(st.ota, rel["tag"])
-            out.append(row)
-        return web.json_response({"node": name, "running": st.firmware,
-                                  "base_hash": st.ota.get("base_hash", ""), "releases": out})
+        answer = self.col.update_options.result(name, self.col.update_options_key(name))
+        if answer is None:
+            self.col.want_update_options([name], front=True)
+            return web.json_response({"node": name, "pending": True, **self.col.update_options.status(name)})
+        if "error" in answer:
+            raise web.HTTPInternalServerError(text=f"couldn't work out the updates: {answer['error']}")
+        return web.json_response(answer)
 
     async def install(self, request: web.Request) -> web.Response:
         body = await self._json(request)

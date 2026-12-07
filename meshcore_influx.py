@@ -49,6 +49,7 @@ import autoupdate as au
 import nodeconfig as ncfg
 import radios as rd
 import rollout as ro
+import update_options as uopt
 import updates as upd
 
 log = logging.getLogger("meshcore_influx")
@@ -1148,6 +1149,9 @@ class Collector:
         self._advert_file = os.path.join(os.path.dirname(self.cfg.state_file) or ".", "advert.json")
         self._advert_last_auto = self._load_advert_time()
         self.updates = upd.Updates(self.cfg.updates)
+        # Each node's Updates… list, worked out in the background (update_options.py).
+        self.update_options = uopt.UpdateOptions(self._work_out_update_options)
+        self.work_out_update_options = True          # off for --once: nothing would wait for it
         self._update_check_requested = False
         self.update_checking = False         # a release check is running (for the web UI)
         self.rollout = ro.Rollout(self.cfg.rollout, self._rollout_done)
@@ -1917,6 +1921,7 @@ class Collector:
             await self._write([p.time(int(time.time()), WritePrecision.S)])
         if p or await self._evaluate_pinned(r, st, False):
             self._save_state()
+        self.want_update_options([name])              # its running image may have changed
 
     # ---- firmware updates (no airtime: release index + local delta builds) ----
     async def check_updates(self) -> None:
@@ -1943,6 +1948,55 @@ class Collector:
         if pts or changed:
             await self._write(pts)
             self._save_state()
+        self.want_update_options()                    # startup, a new release, a new running image
+
+    # ---- each node's Updates… list, worked out ahead of time ----
+    def update_options_key(self, name: str) -> tuple:
+        """What a node's Updates… list depends on: its running image and firmware, and the
+        release list."""
+        st = self.states.get(name) or RepeaterState()
+        return (st.ota.get("base_hash", ""), st.firmware, id(self.updates),
+                tuple(r["tag"] for r in self.updates.release_list))
+
+    def want_update_options(self, names: Optional[list] = None, front: bool = False) -> None:
+        """Work out the Updates… list of these nodes (default: every node with a known image)
+        unless it is up to date."""
+        if not self.cfg.updates.enabled or not self.work_out_update_options:
+            return
+        for r in self.cfg.nodes:
+            if names is not None:
+                if r.name not in names:
+                    continue
+            elif not self.states.get(r.name, RepeaterState()).ota.get("base_hash"):
+                continue                              # nothing to compare yet; asked for, it's quick
+            self.update_options.want(r.name, self.update_options_key(r.name), front=front)
+
+    async def _work_out_update_options(self, name: str, progress) -> dict:
+        """The releases a node could be updated to, newest first, each with whether it can go
+        over LoRa (an in-place delta that fits) or needs Bluetooth DFU. Builds missing deltas.
+        A release too big for one delta gets lora_path: LoRa-sized steps through the releases
+        in between, if there are any."""
+        st = self.states.get(name) or RepeaterState()
+        rels = self.updates.candidates(st.ota.get("base_hash", ""))
+        out = []
+        for i, rel in enumerate(rels, 1):
+            label = rel["version"] or rel["tag"]
+            progress(f"checking {label} ({i} of {len(rels)})")
+            u = await self.updates.check(st.ota, tag=rel["tag"]) or {}
+            upgrade = ro.is_upgrade(st.firmware, u.get("latest_version", "") or rel["version"])
+            if upgrade is False:
+                continue
+            row = {**rel, "status": u.get("status"), "message": u.get("message", ""),
+                   "delta_bytes": u.get("delta_bytes"), "upgrade": upgrade}
+            if u.get("status") == "needs_dfu":
+                # Too big in one go: maybe it can be reached in LoRa-sized steps.
+                row["lora_path"] = await self.updates.lora_path(
+                    st.ota, rel["tag"],
+                    progress=lambda step, i=i, label=label: progress(
+                        f"looking for LoRa-sized steps to {label} ({i} of {len(rels)}): {step}"))
+            out.append(row)
+        return {"node": name, "running": st.firmware, "base_hash": st.ota.get("base_hash", ""),
+                "releases": out, "worked_out": time.time()}
 
     async def _evaluate_pinned(self, r, st, force: bool) -> bool:
         """Delta to the release pinned by the node's schedule, if any. True when it changed."""
@@ -2363,6 +2417,7 @@ async def main() -> int:
         return 1
 
     if args.once:
+        col.work_out_update_options = False
         if not col.due(time.time(), args.force):
             log.info("nothing due yet (use --force to poll anyway)")
         ok = await col.poll_due(force_all=args.force)

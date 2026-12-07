@@ -5,6 +5,14 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ## Unreleased
 
+### Changed
+
+- Each node's Updates… list (which releases can go over LoRa, in one delta or in steps) is
+  worked out in the background at startup, when a new release appears and when a node's
+  running image changes, so the dialog usually opens on a ready list. If it is still being
+  worked out, the dialog shows what the collector is doing (which release, which delta)
+  and fills in when it is done; the node whose dialog is open goes first.
+
 ## [2.4.0] - 2026-12-07
 
 ### Changed
