@@ -354,8 +354,11 @@ you whether a newer build is available and whether it can go over the air as a d
 Turn it on with an `[updates]` block (see `config.example.toml`); it needs:
 
 - the **admin** password for each repeater,
-- a firmware build repo on Gitea, Forgejo or GitHub (`repo` = its URL, plus `provider` except for github.com) whose releases carry a `manifest.json` (the
-  `meshcore-hazelwood-firmware` CI builds do),
+- a firmware build repo on Gitea, Forgejo or GitHub (`repo` = its URL, plus `provider` except for github.com) whose releases carry a `manifest.json`
+  (schema 1). The `meshcore-hazelwood-firmware` CI builds do; to build firmware for your
+  own mesh, fork that repository and follow its README, "Build for your own mesh". Its
+  "Release manifest" section describes the format. Upstream's own releases have no
+  manifest, so without such a repo the collector offers no firmware updates,
 - `motatool` on this machine.
 
 Once a day, and after a reboot or firmware change, an admin poll also sends `ota config`,

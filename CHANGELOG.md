@@ -5,6 +5,11 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ## Unreleased
 
+### Changed
+
+- README: how to get a firmware repo for your own mesh (fork the firmware build
+  repository) and what happens without one.
+
 ## [2.1.0] - 2026-12-06
 
 ### Changed
