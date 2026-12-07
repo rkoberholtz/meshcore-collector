@@ -7,6 +7,12 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ### Changed
 
+- A multi-step update shows the whole chain on the update card: "step 2 of 3" in the title,
+  a bar with one segment per step above the milestones, and each step's result (with how
+  long it took) under Steps. Between steps the card says "Step 1 of 3 installed" and
+  "Waiting to start step 2 of 3" instead of a finished-looking "Installed". Update history
+  marks which step each run was. `docs/demo/server.py --chain running|between` shows both
+  states.
 - Web UI help: shorter throughout, and corrected. Low-battery back-off is off by default (the
   numbers were suggestions, not defaults); Cancel no longer promises the transfer resumes;
   any `-<label>.U.L` version suffix counts, not only `-hz`; and it now covers skipped

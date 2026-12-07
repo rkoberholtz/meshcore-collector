@@ -3,7 +3,7 @@
 docs/demo/api.json (anonymised: made-up names, keys and addresses) instead of a running
 collector. No radio, InfluxDB or login. Writes are accepted and ignored.
 
-  .venv/bin/python docs/demo/server.py [--port 8099] [--rollout]
+  .venv/bin/python docs/demo/server.py [--port 8099] [--rollout [--chain running|between]]
 
 --rollout replays a past update's log through rollout.py, stopping part way through the
 transfer, so the UI shows an update in progress. Timestamps are shifted so the data
@@ -96,7 +96,26 @@ def rollout_in_progress(run: dict, log_text: str, node: dict, stop_at: float = 0
     return r.state, [{"seq": n, "ts": ts, "text": t} for n, ts, t in r.lines]
 
 
-def make_app(show_rollout: bool) -> web.Application:
+CHAIN = ["v1.19.0.1-hz.111.1", "v1.20.0.1-hz.140.1", "v1.21.0.1-hz.162.1"]
+
+
+def as_chain(state: dict, history: list, between: bool) -> None:
+    """Make the update in progress step 2 of a 3-step update, or (between) the pause after
+    step 1, for checking how the card shows a multi-step update."""
+    if between:
+        state.update(status="succeeded", finished=time.time() - 60, phase="Installed; waiting for the node to reboot and verify",
+                     to_version=CHAIN[0], progress=None)
+        took = state["finished"] - state["started"]
+        state["chain"] = {"step": 1, "of": 3, "steps": CHAIN, "results": [{"status": "succeeded", "took": took}],
+                          "to_tag": "build-5d1c0e7a", "next": f"step 2 starts once {state['node']} has been re-polled"}
+    else:
+        state.update(from_version=f"hazelwood_repeater {CHAIN[0]} (core v1.19.0)", to_version=CHAIN[1])
+        state["chain"] = {"step": 2, "of": 3, "steps": CHAIN, "results": [{"status": "succeeded", "took": 3120.0}],
+                          "to_tag": "build-5d1c0e7a"}
+    history[0]["chain"] = {"step": 1, "of": 3, "steps": CHAIN}
+
+
+def make_app(show_rollout: bool, chain: str = "") -> web.Application:
     data = shift(copy.deepcopy(DATA), time.time() - DATA["/api/status"]["now"])
     polish(data)
     lines: list = []
@@ -105,6 +124,8 @@ def make_app(show_rollout: bool) -> web.Application:
                    if f"/api/rollout/history/{r['id']}/log" in data and r["status"] == "succeeded")
         node = next(n for n in data["/api/status"]["nodes"] if n["name"] == run["node"])
         state, lines = rollout_in_progress(run, data[f"/api/rollout/history/{run['id']}/log"], node)
+        if chain:
+            as_chain(state, data["/api/rollout/history"]["runs"], chain == "between")
         data["/api/status"]["rollout"].update(state)
         data["/api/rollout"] = {"state": state, "lines": lines}
 
@@ -138,5 +159,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=8099)
     ap.add_argument("--rollout", action="store_true", help="show an update in progress")
+    ap.add_argument("--chain", choices=["running", "between"], help="make it a multi-step update")
     a = ap.parse_args()
-    web.run_app(make_app(a.rollout), host="127.0.0.1", port=a.port)
+    web.run_app(make_app(a.rollout, a.chain or ""), host="127.0.0.1", port=a.port)

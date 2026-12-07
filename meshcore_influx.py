@@ -1555,7 +1555,7 @@ class Collector:
             raise
         self.rollout.state["polling_paused"] = shared
         if chain:
-            self.chain = {"node": name, "steps": chain, "step": 0,
+            self.chain = {"node": name, "steps": chain, "step": 0, "results": [],
                           "params": {"temp_radio": temp_radio, "temp_minutes": temp_minutes,
                                      "relay_name": relay_name, "method": method}}
         if self.chain and self.chain["node"] == name:
@@ -1566,6 +1566,7 @@ class Collector:
         c = self.chain
         self.rollout.state["chain"] = {"step": c["step"] + 1, "of": len(c["steps"]),
                                        "steps": [s["version"] or s["tag"] for s in c["steps"]],
+                                       "results": list(c["results"]),   # {status, took} per finished step
                                        "to_tag": c["steps"][-1]["tag"], **extra}
 
     def cancel_chain(self) -> bool:
@@ -1770,6 +1771,10 @@ class Collector:
                 st.ota["base_hash"] = to_hash
                 asyncio.get_running_loop().create_task(self._refresh_update(name))
         c = self.chain if self.chain and self.chain["node"] == name else None
+        if c is not None:
+            rs = self.rollout.state
+            c["results"].append({"status": rs.get("status"),
+                                 "took": round((rs.get("finished") or 0) - (rs.get("started") or 0), 1)})
         more = c is not None and ok and c["step"] + 1 < len(c["steps"])
         relay = c["params"]["relay_name"] if more else None
         for n, fr in self.forwarding_restore.items():
@@ -1781,6 +1786,8 @@ class Collector:
         elif c is not None:
             if not ok and c["step"] + 1 < len(c["steps"]):
                 self._show_chain(error=f"stopped: step {c['step'] + 1} didn't complete")
+            else:
+                self._show_chain()                  # the last step's result
             self.chain = None
         self.request_poll(name)
 

@@ -167,6 +167,10 @@ ol.howto { margin: 8px 0 0; padding-left: 20px; } ol.howto li { margin: 3px 0; }
 .step.wait .seg i { width: 100%; background: var(--warn); opacity: .55; }
 .step.wait .lbl { color: var(--warn); font-weight: 600; }
 .steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.steps.chain { margin-bottom: 12px; }
+.steps.chain .seg { height: 6px; }
+.chainlist { margin: 0; padding: 0; list-style: none; }
+.chainlist .ic { display: inline-block; width: 1.2em; }
 .step .seg { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
 .step .seg i { display: block; height: 100%; width: 0; background: var(--info); border-radius: 999px; transition: width .4s; }
 .step.done .seg i { width: 100%; background: var(--ok); }
@@ -308,6 +312,7 @@ summary::marker { color: var(--muted); }
         <button class="btn sm danger hidden" id="roCancel">Cancel</button>
         <button class="btn sm hidden" id="roHide">Hide</button>
       </div>
+      <div class="steps chain hidden" id="roChain" role="list" aria-label="Update steps"></div>
       <div class="row small" style="margin-bottom:6px"><b id="roPhase"></b><span class="spacer"></span><span class="muted" id="roDetail" aria-live="polite"></span></div>
       <div class="steps" id="roSteps" role="list" aria-label="Update milestones"></div>
       <div class="muted small hidden" id="roWait" style="margin-top:6px"></div>
@@ -634,7 +639,8 @@ summary::marker { color: var(--muted); }
       </dl>
 
       <h3 id="help-ota-progress">Firmware update card</h3>
-      <p>Shown above the Nodes list while an update runs. One update runs at a time.</p>
+      <p>Shown above the Nodes list while an update runs. One update runs at a time. A multi-step update adds a bar
+        with one segment per step above the milestones, and each step's result under <i>Steps</i>.</p>
       <dl>
         <dt>Milestones</dt><dd><b>Prepare</b>, <b>Rehearsal</b> or <b>Link check</b>, <b>Transfer</b> (blocks sent),
           <b>Install</b>, and <b>Verify</b> (the node reboots and reports the new image).</dd>
@@ -1517,7 +1523,7 @@ function renderHistory() {
       <td data-l="Started" class="num nw"><div class="c">${fmt(r.started)}</div></td>
       <td data-l="Node"><div class="c"><b>${esc(r.node || "?")}</b></div></td>
       <td data-l="Update" class="nw"><div class="c" title="${esc(r.from_version || "")} → ${esc(r.to_version || "")}">${r.to_version ? `${esc(shortVer(r.from_version))} → ${esc(shortVer(r.to_version))}` : "—"}
-        ${r.to_tag ? `<div class="muted small">${esc(r.to_tag)}</div>` : ""}</div></td>
+        ${r.to_tag ? `<div class="muted small">${esc(r.to_tag)}</div>` : ""}${r.chain ? `<div class="muted small">step ${r.chain.step} of ${r.chain.of}</div>` : ""}</div></td>
       <td data-l="Started by"><div class="c">${r.auto ? `Automatic<div class="muted small">${esc(r.auto)}</div>` : "Manual"}
         ${r.relay ? `<div class="muted small">via ${esc(r.relay)}</div>` : ""}${r.method === "tempradio2" ? '<div class="muted small">second radio profile</div>' : ""}</div></td>
       <td data-l="Result"><div class="c"><span class="pill ${cls}">${label}</span>${where}${err}</div></td>
@@ -1563,26 +1569,28 @@ function renderRollout() {
   if (!ro.enabled && !busy || !ro.node || (!busy && roHidden() === String(ro.started))) { card.classList.add("hidden"); return; }
   card.classList.remove("hidden");
   if (ro.started !== roStarted) { roStarted = ro.started; roSeq = 0; $("#rolloutLog").innerHTML = ""; }
-  const [cls, label] = RO_PILLS[ro.status] || ["off", ro.status];
-  $("#roTitle").textContent = `Firmware update: ${ro.node}`;
+  // Between the steps of a multi-step update there's no run, but more steps are coming.
+  const between = !busy && ro.chain?.next && !ro.chain.error;
+  const [cls, label] = between ? ["info", `Step ${ro.chain.step} of ${ro.chain.of} installed`]
+    : RO_PILLS[ro.status] || ["off", ro.status];
+  $("#roTitle").textContent = `Firmware update: ${ro.node}` + (ro.chain ? ` · step ${ro.chain.step} of ${ro.chain.of}` : "");
   $("#roPill").className = "pill " + cls; $("#roPill").textContent = label;
   roWaitLine(ro);
-  renderSteps(ro);
+  renderChain(ro, renderSteps(ro));
   $("#roError").textContent = ro.status === "failed" || ro.status === "cancelled" ? (ro.error || "") : "";
   const end = ro.finished || status.now;
   $("#roElapsed").textContent = ro.started ? (busy ? "running " : "took ") + dur(Math.max(60, end - ro.started)) : "";
-  // Between the steps of a multi-step update there's no run, but Cancel drops the rest.
-  const between = !busy && ro.chain?.next && !ro.chain.error;
+  // Cancel between steps drops the steps not started.
   $("#roCancel").classList.toggle("hidden", !busy && !between); $("#roCancel").disabled = ro.status === "cancelling";
-  $("#roHide").classList.toggle("hidden", busy);
+  $("#roHide").classList.toggle("hidden", busy || between);
   const kb = ro.delta_bytes ? ` · ${(ro.delta_bytes / 1024).toFixed(0)} KB delta` : "";
   $("#roInfo").innerHTML = [
     ["From", `${esc(ro.from_version || "?")} <span class="muted">${esc(ro.from_hash || "")}</span>`],
-    ["To", `${esc(ro.to_version || "?")} <span class="muted">(${esc(ro.to_tag || "")}) ${esc(ro.to_hash || "")}</span>${kb}`],
-    ...(ro.chain ? [["Steps", `Step ${ro.chain.step} of ${ro.chain.of}: ${ro.chain.steps.map((v, i) =>
-        i + 1 === ro.chain.step ? `<b>${esc(v)}</b>` : esc(v)).join(" → ")}` +
+    ["To", `${esc(ro.to_version || "?")} <span class="muted">(${esc(ro.to_tag || "")}) ${esc(ro.to_hash || "")}</span>${kb}` +
+        (ro.chain && ro.chain.step < ro.chain.of ? ` <span class="muted">· then ${esc(ro.chain.steps.at(-1))}</span>` : "")],
+    ...(ro.chain ? [["Steps", chainList(ro) +
         (ro.chain.error ? `<div class="err small">${esc(ro.chain.error)}</div>`
-          : ro.chain.next && !busy ? `<div class="muted small">${esc(ro.chain.next)}</div>` : "")]] : []),
+          : between ? `<div class="muted small">${esc(ro.chain.next)}</div>` : "")]] : []),
     ["Method", esc(METHOD_LABEL[ro.method || "tempradio"])],
     ["OTA channel", esc(ro.temp_radio || "")],
     ...(ro.ota_link ? [["OTA radio", esc(ro.ota_link)]] : []),
@@ -1764,6 +1772,53 @@ function renderSteps(ro) {
     if (lbl.textContent !== stepName(label)) lbl.textContent = stepName(label);
   });
   $("#roDetail").textContent = detail;
+  if (cur >= RO_STEPS.length) return 1;
+  if (cur < 0 || ended) return null;
+  const sp = roStepProgress(ro, RO_STEPS[cur][0]);
+  return (cur + (sp.frac ?? 0.5)) / RO_STEPS.length;
+}
+// A multi-step update: each step's state. results: {status, took} per finished step.
+function chainStates(ro) {
+  const c = ro.chain, busy = RO_BUSY.includes(ro.status), res = c.results || [];
+  return c.steps.map((v, i) => {
+    const r = res[i];
+    if (r) return r.status === "succeeded" ? ["done", `installed, took ${dur(Math.max(60, r.took))}`]
+      : r.status === "failed" ? ["bad", "failed"] : ["stop", "cancelled"];
+    if (i + 1 === c.step) {
+      if (busy) return ["cur", ($("#roDetail").textContent || ro.phase || "running").replace(/^./, ch => ch.toLowerCase())];
+      if (ro.status === "succeeded") return ["done", "installed"];
+      if (ro.status === "failed") return ["bad", "failed"];
+      if (ro.status === "cancelled") return ["stop", "cancelled"];
+    }
+    return ["", c.error || ["failed", "cancelled"].includes(ro.status) ? "not started" : "waiting"];
+  });
+}
+function chainList(ro) {
+  const icon = {done: "✓", bad: "✗", stop: "■", cur: "●", "": "○"};
+  return `<ul class="chainlist">${chainStates(ro).map(([cls, text], i) =>
+    `<li><span class="ic">${icon[cls]}</span>${cls === "cur" ? "<b>" : ""}${esc(ro.chain.steps[i])}${cls === "cur" ? "</b>" : ""}
+      <span class="muted">${esc(text)}</span></li>`).join("")}</ul>`;
+}
+function renderChain(ro, runFrac) {
+  const box = $("#roChain");
+  box.classList.toggle("hidden", !ro.chain);
+  if (!ro.chain) return;
+  const states = chainStates(ro);
+  box.style.gridTemplateColumns = `repeat(${states.length}, 1fr)`;
+  if (box.children.length !== states.length)
+    box.innerHTML = states.map(() => `<div class="step" role="listitem"><div class="seg"><i></i></div><div class="lbl"></div></div>`).join("");
+  states.forEach(([cls, text], i) => {
+    let width = "";
+    if (cls === "cur") {
+      if (runFrac == null) cls += " indet"; else width = `${(100 * runFrac).toFixed(1)}%`;
+    }
+    const el = box.children[i], bar = el.querySelector("i"), className = `step ${cls}`.trim(), label = shortVer(ro.chain.steps[i]);
+    if (el.className !== className) el.className = className;
+    if (bar.style.width !== width) bar.style.width = width;
+    el.setAttribute("aria-label", `Step ${i + 1}, ${ro.chain.steps[i]}: ${text}`);
+    const lbl = el.querySelector(".lbl");
+    if (lbl.textContent !== label) lbl.textContent = label;
+  });
 }
 // The phase line, and the wait panel. After a failed rehearsal the runner sends
 // `normalradio` on the OTA channel; a node that doesn't confirm it may still hold a queued
@@ -1782,6 +1837,8 @@ function roWaitLine(ro) {
   const now = Date.now() / 1000, el = $("#roWait"), box = $("#roWaitBox");
   const quiet = ro.last_output ? now - ro.last_output : 0, cancelling = ro.status === "cancelling";
   let phase = ro.phase || "", text = "";
+  if (!RO_BUSY.includes(ro.status) && ro.chain?.next && !ro.chain.error)
+    phase = `Waiting to start step ${ro.chain.step + 1} of ${ro.chain.of}`;
   if (roWaiting(ro)) {
     const since = ro.waiting_since || ro.last_output || now, total = ro.waiting_until - since;
     const who = joinNames(ro.waiting_on?.length ? ro.waiting_on : [ro.node]);
@@ -1819,7 +1876,7 @@ function roWaitLine(ro) {
 function renderRolloutQuick() {
   const ro = status.rollout;
   roWaitLine(ro);
-  renderSteps(ro);
+  renderChain(ro, renderSteps(ro));
 }
 $("#roCancel").onclick = async () => {
   if (!confirm("Cancel the update? The node is returned to its normal channel first.")) return;
