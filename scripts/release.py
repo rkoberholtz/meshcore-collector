@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and publish a release of meshcore-repeater-stat-influx.
+"""Build and publish a release of MeshCore Collector (meshcore-collector).
 
 A release is a vX.Y.Z tag with a matching "## [X.Y.Z] - YYYY-MM-DD" entry in
 CHANGELOG.md. The archive holds the files tracked at the tag (minus CI files)
@@ -34,7 +34,7 @@ import uuid
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
-NAME = "meshcore-repeater-stat-influx"
+NAME = "meshcore-collector"
 TAG = re.compile(r"v(\d+\.\d+\.\d+)")
 EXCLUDE = re.compile(r"(\.gitea/.*|\.github/.*|\.gitignore)")
 

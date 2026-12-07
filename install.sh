@@ -1,20 +1,23 @@
 #!/usr/bin/env bash
-# Install (or upgrade) the MeshCore repeater -> InfluxDB collector as a systemd service.
+# Install (or upgrade) MeshCore Collector (MeshCore telemetry -> InfluxDB) as a systemd service.
 #
-#   git clone <repo> && cd meshcore-repeater-stat-influx    (or unpack a release .tar.gz and cd into it)
+#   git clone <repo> && cd meshcore-collector    (or unpack a release .tar.gz and cd into it)
 #   sudo ./install.sh                # install / upgrade (web UI on port 8080)
 #   sudo ./install.sh --port 9090    # first install with a different web UI port
 #   sudo ./install.sh --uninstall    # remove service + code (keeps config and state)
 #
 # Layout:
-#   /opt/meshcore-influx/            code + Python venv
-#   /etc/meshcore-influx/config.toml config, also edited by the web UI (owned by the service user)
-#   /var/lib/meshcore-influx/        state.json (low-battery mode, last poll times)
-#   meshcore-influx.service          runs as system user 'meshcore'
+#   /opt/meshcore-collector/            code + Python venv
+#   /etc/meshcore-collector/config.toml config, also edited by the web UI (owned by the service user)
+#   /var/lib/meshcore-collector/        state.json (low-battery mode, last poll times)
+#   meshcore-collector.service          runs as system user 'meshcore'
+#
+# An install under the old name (meshcore-influx) is moved to these paths on upgrade, once
+# the new code is in place: see scripts/migrate-old-name.sh.
 
 set -euo pipefail
 
-NAME=meshcore-influx
+NAME=meshcore-collector
 APP_DIR=/opt/$NAME
 CONF_DIR=/etc/$NAME
 CONF=$CONF_DIR/config.toml
@@ -42,6 +45,13 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ $UNINSTALL -eq 1 ]]; then
+    # An install still under the old name: remove its service and code, keep its data.
+    if [[ -e /etc/systemd/system/meshcore-influx.service ]]; then
+        say "Stopping and removing meshcore-influx.service (the old name)"
+        systemctl disable --now meshcore-influx.service 2>/dev/null || true
+        rm -f /etc/systemd/system/meshcore-influx.service
+        rm -rf /opt/meshcore-influx
+    fi
     say "Stopping and removing $NAME.service"
     systemctl disable --now "$NAME.service" 2>/dev/null || true
     rm -f "$UNIT"
@@ -51,7 +61,8 @@ if [[ $UNINSTALL -eq 1 ]]; then
     exit 0
 fi
 
-[[ -f $SRC_DIR/meshcore_influx.py ]] || die "run this from the project checkout ($SRC_DIR has no meshcore_influx.py)"
+[[ -f $SRC_DIR/meshcore_influx.py && -f $SRC_DIR/scripts/migrate-old-name.sh ]] \
+    || die "run this from the project checkout or an unpacked release ($SRC_DIR has no meshcore_influx.py)"
 
 # ---------------------------------------------------------------- python
 say "Checking Python"
@@ -113,6 +124,13 @@ say "Creating virtualenv and installing dependencies (this can take a minute)"
 "$APP_DIR/.venv/bin/pip" install -q --upgrade -r "$APP_DIR/requirements.txt"
 "$APP_DIR/.venv/bin/python" -c 'import meshcore, influxdb_client, aiohttp, tomli_w, segno' \
     || die "dependency install failed"
+
+# ---------------------------------------------------------------- old name
+# Only now, with the new code ready, stop an install under the old name and move its
+# config and state here; until then it kept running.
+# shellcheck source=scripts/migrate-old-name.sh
+source "$SRC_DIR/scripts/migrate-old-name.sh"
+migrate_old_name
 
 # ---------------------------------------------------------------- config + state
 # The web UI rewrites the config, so the service user owns it (it holds secrets: 600).
@@ -185,7 +203,7 @@ fi
 say "Writing $UNIT"
 cat > "$UNIT" <<EOF
 [Unit]
-Description=MeshCore repeater telemetry -> InfluxDB (with web UI)
+Description=MeshCore Collector: MeshCore telemetry to InfluxDB, with web UI
 Documentation=file://$APP_DIR/README.md
 Wants=network-online.target
 After=network-online.target

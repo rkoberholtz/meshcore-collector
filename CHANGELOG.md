@@ -5,6 +5,16 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ## Unreleased
 
+### Changed
+
+- **Breaking:** the app is now called MeshCore Collector. The repository is
+  `meshcore-collector`, release archives are `meshcore-collector-X.Y.Z.tar.gz`,
+  and the service is `meshcore-collector.service` with
+  `/opt/meshcore-collector`, `/etc/meshcore-collector` and
+  `/var/lib/meshcore-collector`. `install.sh` moves an existing
+  `meshcore-influx` install there on upgrade, keeping config, state and the web
+  password; scripts or monitoring that name `meshcore-influx` need updating.
+
 ### Fixed
 
 - `scripts/release.py` no longer claims a rebuilt `.tar.gz` is byte-identical:

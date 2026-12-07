@@ -83,9 +83,9 @@ class Build(unittest.TestCase):
     def test_contents(self):
         out = Path(tempfile.mkdtemp())
         archive = rel.build("v1.2.3", out, repo=self.repo)
-        self.assertEqual(archive.name, "meshcore-repeater-stat-influx-1.2.3.tar.gz")
+        self.assertEqual(archive.name, "meshcore-collector-1.2.3.tar.gz")
         m = self.members(archive)
-        p = "meshcore-repeater-stat-influx-1.2.3/"
+        p = "meshcore-collector-1.2.3/"
         self.assertEqual(sorted(n for n in m if m[n][0].isfile()),
                          [p + f for f in ("CHANGELOG.md", "VERSION", "app.py", "install.sh", "static/index.html")])
         self.assertEqual(m[p + "VERSION"][1], b"v1.2.3\n")
@@ -113,9 +113,9 @@ class Build(unittest.TestCase):
 class Publish(unittest.TestCase):
     def setUp(self):
         self.out = Path(tempfile.mkdtemp())
-        (self.out / "meshcore-repeater-stat-influx-1.0.0.tar.gz").write_bytes(b"tgz")
-        (self.out / "meshcore-repeater-stat-influx-1.0.0.tar.gz.sha256").write_text(
-            "abc123  meshcore-repeater-stat-influx-1.0.0.tar.gz\n")
+        (self.out / "meshcore-collector-1.0.0.tar.gz").write_bytes(b"tgz")
+        (self.out / "meshcore-collector-1.0.0.tar.gz.sha256").write_text(
+            "abc123  meshcore-collector-1.0.0.tar.gz\n")
         env = mock.patch.dict(os.environ, {"GITEA_REPOSITORY": "o/r"})
         env.start()
         self.addCleanup(env.stop)
@@ -136,11 +136,11 @@ class Publish(unittest.TestCase):
         self.assertEqual(posted[0]["tag_name"], "v1.0.0")
         self.assertIn("- first", posted[0]["body"])
         self.assertIn("abc123", posted[0]["body"])
-        self.assertEqual(uploaded, [(7, "meshcore-repeater-stat-influx-1.0.0.tar.gz"),
-                                    (7, "meshcore-repeater-stat-influx-1.0.0.tar.gz.sha256")])
+        self.assertEqual(uploaded, [(7, "meshcore-collector-1.0.0.tar.gz"),
+                                    (7, "meshcore-collector-1.0.0.tar.gz.sha256")])
 
     def test_needs_the_built_files(self):
-        (self.out / "meshcore-repeater-stat-influx-1.0.0.tar.gz.sha256").unlink()
+        (self.out / "meshcore-collector-1.0.0.tar.gz.sha256").unlink()
         with mock.patch.object(rel, "release_exists", return_value=False), mock.patch.object(rel, "api") as api:
             with self.assertRaises(SystemExit):
                 rel.publish("v1.0.0", self.out)

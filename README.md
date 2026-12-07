@@ -1,4 +1,4 @@
-# meshcore-repeater-stat-influx
+# MeshCore Collector
 
 Polls MeshCore nodes **over the mesh** through a companion radio attached to this
 machine (USB serial, TCP over WiFi or Ethernet, or BLE), and writes the results to InfluxDB for Grafana:
@@ -24,29 +24,29 @@ single telemetry request. With one radio, nodes are polled one at a time.
 ## Install on a Linux server (systemd)
 
 ```sh
-git clone https://git.rickelobe.com/rich/meshcore-repeaters-stat-influx.git
-cd meshcore-repeaters-stat-influx
+git clone https://git.rickelobe.com/rich/meshcore-collector.git
+cd meshcore-collector
 sudo ./install.sh              # or: sudo ./install.sh --port 9090
 ```
 
-Or install a release: download `meshcore-repeater-stat-influx-X.Y.Z.tar.gz` and its
+Or install a release: download `meshcore-collector-X.Y.Z.tar.gz` and its
 `.sha256` from the
-[releases page](https://git.rickelobe.com/rich/meshcore-repeaters-stat-influx/releases), then
+[releases page](https://git.rickelobe.com/rich/meshcore-collector/releases), then
 
 ```sh
-sha256sum -c meshcore-repeater-stat-influx-X.Y.Z.tar.gz.sha256
-tar -xzf meshcore-repeater-stat-influx-X.Y.Z.tar.gz
-cd meshcore-repeater-stat-influx-X.Y.Z
+sha256sum -c meshcore-collector-X.Y.Z.tar.gz.sha256
+tar -xzf meshcore-collector-X.Y.Z.tar.gz
+cd meshcore-collector-X.Y.Z
 sudo ./install.sh
 ```
 
 The installer:
 - creates a `meshcore` system user, with serial and Bluetooth access
-- installs to `/opt/meshcore-influx`, in its own Python virtualenv
-- writes a starter config to `/etc/meshcore-influx/config.toml`, picking up the
+- installs to `/opt/meshcore-collector`, in its own Python virtualenv
+- writes a starter config to `/etc/meshcore-collector/config.toml`, picking up the
   first `/dev/serial/by-id` device it finds
 - asks for the web UI password
-- starts `meshcore-influx.service`
+- starts `meshcore-collector.service`
 - prints the URL
 
 Then open `http://<server>:8080/` and set things up:
@@ -57,20 +57,31 @@ Then open `http://<server>:8080/` and set things up:
 
 **Upgrading:** `git pull && sudo ./install.sh`, or unpack a newer release and run
 `sudo ./install.sh` in it. This keeps your config and state, and restarts the service.
-The installed version is in `/opt/meshcore-influx/VERSION`.
+
+**Upgrading from `meshcore-influx`** (the app's name before 2.0.0, as
+*meshcore-repeater-stat-influx*): `install.sh` moves the install once the new code is
+ready. It stops `meshcore-influx.service`, renames `/etc/meshcore-influx` and
+`/var/lib/meshcore-influx` to `/etc/meshcore-collector` and `/var/lib/meshcore-collector`,
+removes `/opt/meshcore-influx` and the old unit, and starts
+`meshcore-collector.service`. Config, state and the web password come along unchanged.
+If both an old and a new folder exist it stops without changing anything; a run that
+fails part way finishes when run again. Logs from before the move stay under
+`journalctl -u meshcore-influx`. If you cloned the repository, point it at the new URL:
+`git remote set-url origin https://git.rickelobe.com/rich/meshcore-collector.git`.
+The installed version is in `/opt/meshcore-collector/VERSION`.
 
 **Releasing** (maintainers): add the version's entry to `CHANGELOG.md`
 (`## [X.Y.Z] - YYYY-MM-DD`, moved up from *Unreleased*), commit, then push a
 `vX.Y.Z` tag. The release workflow runs the tests, builds the `.tar.gz` and its
 `.sha256` with `scripts/release.py`, tests the unpacked archive, and publishes the
 release. A tag without a changelog entry fails, and a release is never replaced.
-**Uninstalling:** `sudo ./install.sh --uninstall`. This keeps `/etc/meshcore-influx` and
-`/var/lib/meshcore-influx`.
+**Uninstalling:** `sudo ./install.sh --uninstall`. This keeps `/etc/meshcore-collector` and
+`/var/lib/meshcore-collector`.
 
 | | |
 |---|---|
-| Logs | `journalctl -u meshcore-influx -f` (the most recent lines are also on the UI's *Logs* tab) |
-| Reset the web password | `sudo runuser -u meshcore -- /opt/meshcore-influx/.venv/bin/python /opt/meshcore-influx/meshcore_influx.py -c /etc/meshcore-influx/config.toml --set-password` |
+| Logs | `journalctl -u meshcore-collector -f` (the most recent lines are also on the UI's *Logs* tab) |
+| Reset the web password | `sudo runuser -u meshcore -- /opt/meshcore-collector/.venv/bin/python /opt/meshcore-collector/meshcore_influx.py -c /etc/meshcore-collector/config.toml --set-password` |
 | Firewall | `sudo ufw allow 8080/tcp` if ufw is active |
 
 ## Web UI

@@ -292,7 +292,7 @@ def write_raw(path: str, raw: dict) -> None:
     rest = {k: raw[k] for k in order if k in raw}
     blocks = ("radios", *NODE_SECTIONS)
     rest.update({k: v for k, v in raw.items() if k not in order and k not in blocks})
-    text = "# Managed by the meshcore-influx web UI; hand edits are picked up automatically.\n\n"
+    text = "# Managed by the MeshCore Collector web UI; hand edits are picked up automatically.\n\n"
     text += tomli_w.dumps(rest)
     # tomli_w inlines short arrays of tables; keep [[radios]]/[[repeater]]/[[companion]] blocks.
     for section in blocks:
