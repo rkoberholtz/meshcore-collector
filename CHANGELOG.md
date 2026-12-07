@@ -5,6 +5,8 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ## Unreleased
 
+## [2.1.0] - 2026-12-06
+
 ### Changed
 
 - Releases whose `manifest.json` has another schema than 1, or can't be read,
