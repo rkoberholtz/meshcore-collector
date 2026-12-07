@@ -139,6 +139,9 @@ def make_app(show_rollout: bool, chain: str = "") -> web.Application:
         if path in data:
             body = data[path]
             return web.Response(text=body) if isinstance(body, str) else web.json_response(body)
+        if path == "/api/about":                   # the real one, as the collector serves it
+            import web as collector_web
+            return web.json_response(collector_web.about_info())
         if path == "/api/logs":
             return web.json_response({"lines": []})
         return web.json_response({})

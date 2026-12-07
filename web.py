@@ -12,11 +12,14 @@ import asyncio
 import copy
 import datetime
 import glob
+import importlib.metadata
 import json
 import logging
 import os
+import platform
 import re
 import secrets
+import subprocess
 import time
 from pathlib import Path
 
@@ -30,6 +33,39 @@ import rollout as ro
 log = logging.getLogger("meshcore_influx.web")
 
 STATIC = Path(__file__).with_name("static")
+STARTED = time.time()
+SOURCE = "https://github.com/rkoberholtz/meshcore-collector"
+
+
+def collector_version(app_dir: Path = Path(__file__).parent) -> str:
+    """The running version: the VERSION file install.sh writes, else `git describe` in a
+    checkout, else "unknown"."""
+    try:
+        return (app_dir / "VERSION").read_text().strip() or "unknown"
+    except OSError:
+        pass
+    try:
+        out = subprocess.run(["git", "-C", str(app_dir), "describe", "--always", "--dirty", "--tags"],
+                             capture_output=True, text=True, timeout=5)
+        if out.returncode == 0 and out.stdout.strip():
+            return out.stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return "unknown"
+
+
+def about_info() -> dict:
+    """For the About page."""
+    libs = {}
+    for lib in ("meshcore", "aiohttp", "influxdb-client"):
+        try:
+            libs[lib] = importlib.metadata.version(lib)
+        except importlib.metadata.PackageNotFoundError:
+            pass
+    return {"name": "MeshCore Collector", "version": collector_version(), "started": STARTED,
+            "python": platform.python_version(), "libraries": libs, "license": "MIT",
+            "copyright": "© 2026 Rich O.", "source": SOURCE,
+            "changelog": SOURCE + "/blob/main/CHANGELOG.md"}
 SECRET = "__unchanged__"
 SESSION_TTL = 7 * 86400
 COOKIE = "mcsession"
@@ -776,6 +812,7 @@ def build_app(col: "mi.Collector", logbuf: "mi.LogBuffer") -> web.Application:
     app.router.add_post("/api/logout", api.logout)
     app.router.add_post("/api/password", api.change_password)
     app.router.add_get("/api/status", api.status)
+    app.router.add_get("/api/about", lambda request: web.json_response(about_info()))
     app.router.add_get("/api/config", api.get_config)
     app.router.add_put("/api/config/{section}", api.put_section)
     app.router.add_post("/api/influxdb/test", api.test_influx)

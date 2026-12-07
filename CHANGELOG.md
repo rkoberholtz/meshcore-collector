@@ -16,6 +16,12 @@ versioning); each has a `.tar.gz` on the releases page.
   worked out and what it is doing, which nodes wait, and how many lists are ready.
 - The Help contents are in the left menu, under Help, while the Help page is open,
   with the section you are reading marked; they were rows of links at the top of the page.
+- Clicking Help in the menu again opens and closes its contents.
+
+### Added
+
+- An About page in the menu: the collector's version, when it started, the Python and
+  library versions, the source and changelog links and the license.
 
 ## [2.4.0] - 2026-12-07
 

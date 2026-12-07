@@ -37,6 +37,9 @@ header { background: var(--card); border-bottom: 1px solid var(--line); }
 .helpnav a:hover { background: var(--bg); color: var(--text); }
 .helpnav a[aria-current] { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); }
 body.nav-collapsed .helpnav { display: none; }
+button.nav svg.caret { width: 15px; height: 15px; margin-left: auto; transition: transform .15s; }
+button.nav[aria-expanded="true"] svg.caret { transform: rotate(90deg); }
+body.nav-collapsed button.nav svg.caret { display: none; }
 .sidenav hr { border: 0; border-top: 1px solid var(--line); margin: 8px 4px; }
 button.nav { display: flex; align-items: center; gap: 11px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px;
   background: none; color: var(--muted); font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
@@ -57,13 +60,13 @@ body.nav-collapsed button.nav.collapse svg { transform: rotate(180deg); }
   .sidenav { position: fixed; left: 0; top: 0; width: 264px; transform: translateX(-100%); transition: transform .2s;
     box-shadow: 0 10px 30px rgba(0,0,0,.25); }
   body.nav-collapsed .sidenav { width: 264px; } body.nav-collapsed .sidenav .lbl { display: inline; }
-  body.nav-collapsed .helpnav { display: flex; }
+  body.nav-collapsed .helpnav { display: flex; } body.nav-collapsed button.nav svg.caret { display: block; }
   body.nav-open .sidenav { transform: none; }
   body.nav-open .navback { display: block; position: fixed; inset: 0; background: rgba(10,12,16,.45); z-index: 25; }
   button.nav.collapse { display: none; }
   .brand.mob { display: flex; } #menuBtn { display: inline-block; }
 }
-@media (prefers-reduced-motion: reduce) { .sidenav, button.nav.collapse svg { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .sidenav, button.nav.collapse svg, button.nav svg.caret { transition: none; } }
 .qhelp { width: 19px; height: 19px; padding: 0; margin-left: 6px; border-radius: 50%; border: 1px solid var(--line);
   background: none; color: var(--muted); font-size: 11.5px; font-weight: 650; line-height: 1; cursor: pointer; vertical-align: 1px; }
 .qhelp:hover, .qhelp:focus-visible { color: var(--accent); border-color: var(--accent); }
@@ -285,7 +288,7 @@ summary::marker { color: var(--muted); }
     <button class="nav" data-tab="logs" title="Logs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg><span class="lbl">Logs</span></button>
     <button class="nav" data-tab="account" title="Account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.2-3.6 4-5.5 7.5-5.5s6.3 1.9 7.5 5.5"/></svg><span class="lbl">Account</span></button>
     <hr>
-    <button class="nav" data-tab="help" title="Help"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6M12 16.8h.01"/></svg><span class="lbl">Help</span></button>
+    <button class="nav" data-tab="help" title="Help" aria-expanded="false" aria-controls="helpNav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6M12 16.8h.01"/></svg><span class="lbl">Help</span><svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
     <nav class="helpnav hidden" id="helpNav" aria-label="Help contents">
       <a class="sec" href="#help/help-start">Getting started</a>
       <a class="sec" href="#help/help-sec-nodes">Nodes</a>
@@ -317,6 +320,7 @@ summary::marker { color: var(--muted); }
       <a class="sec" href="#help/help-account">Account</a>
       <a class="sec" href="#help/help-trouble">Troubleshooting</a>
     </nav>
+    <button class="nav" data-tab="about" title="About"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6h.01"/></svg><span class="lbl">About</span></button>
   </div>
   <button class="nav collapse" type="button" id="navToggle" aria-expanded="true" title="Collapse"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 6l-6 6 6 6M18.5 6l-6 6 6 6"/></svg><span class="lbl">Collapse</span></button>
 </aside>
@@ -564,6 +568,15 @@ summary::marker { color: var(--muted); }
     </div>
   </section>
   <!-- Help -->
+  <section data-panel="about" class="hidden helpdoc">
+    <div class="card" style="max-width:720px">
+      <h2>About</h2>
+      <p><b>MeshCore Collector</b> polls MeshCore nodes over the mesh through a companion radio, writes the
+        results to InfluxDB for Grafana, and installs firmware updates over LoRa.</p>
+      <dl id="aboutList"><dt>Version</dt><dd class="muted">Loading…</dd></dl>
+    </div>
+  </section>
+
   <section data-panel="help" class="hidden helpdoc">
     <div class="card">
       <h2 id="help-top">Help</h2>
@@ -1126,9 +1139,14 @@ $("#logoutBtn").onclick = async () => { await api("/api/logout", {method: "POST"
 // ------------------------------------------------------------- tabs
 $("#tabs").addEventListener("click", e => {
   const b = e.target.closest("button[data-tab]"); if (!b) return;
+  if (b.dataset.tab === "help" && b.classList.contains("active") && !openingHelp) {   // already there: open/close its contents
+    helpNavOpen($("#helpNav").classList.contains("hidden"));
+    return;
+  }
   $$("#tabs button[data-tab]").forEach(x => { x.classList.toggle("active", x === b); x.toggleAttribute("aria-current", x === b); });
   $$("[data-panel]").forEach(p => p.classList.toggle("hidden", p.dataset.panel !== b.dataset.tab));
-  $("#helpNav").classList.toggle("hidden", b.dataset.tab !== "help");
+  helpNavOpen(b.dataset.tab === "help");
+  if (b.dataset.tab === "about") loadAbout();
   history.replaceState(null, "", "#" + b.dataset.tab);
   navOpen(false); refresh();
 });
@@ -1159,9 +1177,32 @@ $("#navToggle").onclick = () => {
 $("#menuBtn").onclick = () => navOpen(!document.body.classList.contains("nav-open"));
 $("#navBack").onclick = () => navOpen(false);
 document.addEventListener("keydown", e => { if (e.key === "Escape") navOpen(false); });
+function helpNavOpen(on) {
+  $("#helpNav").classList.toggle("hidden", !on);
+  $('#tabs [data-tab="help"]').setAttribute("aria-expanded", on);
+}
+async function loadAbout() {
+  const el = $("#aboutList");
+  try {
+    const a = await api("/api/about");
+    const link = (url, text) => `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(text)}</a>`;
+    const rows = [
+      ["Version", `<b>${esc(a.version)}</b>`],
+      ["Running since", `${esc(new Date(a.started * 1000).toLocaleString())} (${esc(ago(a.started))})`],
+      ["Python", esc(a.python)],
+      ["Libraries", Object.entries(a.libraries).map(([k, v]) => `${esc(k)} ${esc(v)}`).join(" · ")],
+      ["Source", link(a.source, a.source.replace(/^https:\/\//, ""))],
+      ["Changes", link(a.changelog, "CHANGELOG.md")],
+      ["License", `${esc(a.license)} · ${esc(a.copyright)}`],
+    ];
+    el.innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+  } catch (err) { el.innerHTML = `<dt>Version</dt><dd class="err">Couldn't load: ${esc(err.message)}</dd>`; }
+}
 // Help: every ? (and each contents link) opens the Help page at its section, also as #help/<id>.
+let openingHelp = false;
 function openHelp(id) {
-  $('#tabs [data-tab="help"]').click();
+  openingHelp = true;
+  try { $('#tabs [data-tab="help"]').click(); } finally { openingHelp = false; }
   const el = id && document.getElementById(id);
   history.replaceState(null, "", el ? `#help/${id}` : "#help");
   $$("#helpNav a").forEach(a => a.toggleAttribute("aria-current", !!el && a.getAttribute("href") === `#help/${id}`));
