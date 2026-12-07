@@ -377,12 +377,48 @@ you whether a newer build is available and whether it can go over the air as a d
 Turn it on with an `[updates]` block (see `config.example.toml`); it needs:
 
 - the **admin** password for each repeater,
-- a firmware build repo on Gitea, Forgejo or GitHub (`repo` = its URL, plus `provider` except for github.com) whose releases carry a `manifest.json`
-  (schema 1). The `meshcore-hazelwood-firmware` CI builds do; to build firmware for your
-  own mesh, fork that repository and follow its README, "Build for your own mesh". Its
-  "Release manifest" section describes the format. Upstream's own releases have no
-  manifest, so without such a repo the collector offers no firmware updates,
+- a firmware repository on GitHub, Gitea or Forgejo whose releases carry a `manifest.json`
+  (see [Setting up a firmware repository](#setting-up-a-firmware-repository)), with the
+  nodes running a release from it,
 - `motatool` on this machine.
+
+### Setting up a firmware repository
+
+Upstream MeshCore's releases can't be used: the collector reads only releases that
+carry a `manifest.json`. The simplest way to get such a repository is to fork
+[meshcore-hazelwood-firmware](https://github.com/rkoberholtz/meshcore-hazelwood-firmware), whose CI builds and publishes them:
+
+1. Fork it on GitHub.
+2. In `site.toml`, set your mesh's `name` and `label` (so your builds can't be mistaken
+   for Hazelwood's), its radio defaults and your boards.
+3. Open **Actions**, enable workflows (forks start with them off) and run **build**. It
+   then runs daily and publishes a release whenever upstream's firmware changes.
+4. Flash each repeater once over USB or Bluetooth: the
+   [OTAFix bootloader](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases)
+   for its board, then a release from your fork (`.uf2` for USB, `.zip` for Bluetooth DFU).
+5. Point the collector at the fork: **Repository URL** on the OTA updates tab, or `repo`
+   under `[updates]`. Add a read-only **Token** if the repository is private.
+
+Its README covers the details: "Build for your own mesh" for the steps and trimming
+features so deltas fit, "Release manifest" for the format, "Bridge releases" for a
+release too far from the last one.
+
+What the collector needs from a release, if you publish your own another way:
+
+- a `manifest.json` asset with `"schema": 1`, a `firmware_version` in the node's form
+  (`v1.19.0.1-hz.111.1`: upstream version, then `-<label>.<upstream commits>.<local commits>`;
+  releases are ordered by it), and `targets` keyed by PlatformIO environment,
+- for each image a node can run, an artifact entry with the plain `.hex` `file` name,
+  its `variant` (`full-ota` or `reduced-ota`) and `base_hash`: 16 uppercase hex digits,
+  the first 8 bytes of the SHA-256 of the image before its `EndF` trailer, as the node
+  reports it in `ota self`,
+- that `.hex` file as an asset of the same release. The collector checks the hash after
+  downloading it.
+
+Drafts are ignored, and only the newest 50 releases are read. A release whose manifest
+can't be used is listed as skipped on the OTA updates tab, with the reason. For nodes
+flashed with a build that was never released, put its `.hex` (named as the build names
+it) in a folder listed in `archive_dirs`, so the collector can still build a delta from it.
 
 Once a day, and after a reboot or firmware change, an admin poll also sends `ota config`,
 `ota self` and `ota status` (three short CLI exchanges) to record the image the
@@ -402,23 +438,35 @@ shows one of:
 
 | Status | Meaning |
 |---|---|
-| Up to date | runs the newest release |
-| Update ready | the delta fits; its size is shown. The `.mota` is kept in `cache_dir` |
-| Needs Bluetooth DFU | the delta doesn't fit the node's in-place staging space |
+| Up to date | runs the newest release (or its schedule's pinned one) |
+| Update available | a newer release exists; **Updates…** says how it can be installed (below) |
 | Unknown image | the running `base_hash` isn't in any release or archive folder |
-| No delta support | the bootloader can't apply deltas (or OTA storage wasn't probed) |
-| No release / check failed | nothing to compare with, or a download/motatool error |
+| No release / Update check failed | nothing to compare with, or a download/motatool error |
+
+For each newer release the **Updates…** dialog shows how it can get there:
+
+| Option | Meaning |
+|---|---|
+| LoRa OTA | the delta fits the node's in-place staging space; its size is shown. The `.mota` is kept in `cache_dir` |
+| LoRa OTA in N steps | too big in one go, but a chain through the releases in between fits; the steps run in turn, and a failure stops the rest |
+| Bluetooth DFU | too big even in steps, or the bootloader can't apply deltas (or OTA storage wasn't probed) |
+
+Working this out builds deltas, which can take a minute each the first time, so the
+collector does it in the background: at startup, when a new release appears, and when a
+node's running image changes, one node at a time. The OTA updates tab shows what it is
+working on; a dialog opened before its node is done shows the same and fills in.
 
 Nothing is sent to the nodes beyond those queries unless you install an update (below).
-"Check now" next to the newest release re-reads the releases and rechecks every node.
+**Check now** on the Release checks card re-reads the releases and rechecks every node.
 Release checks run apart from polling (they don't use the radio), so they start
 right away even while a poll or settings read is in progress.
 
 ### Installing updates from the web UI
 
-With a `[rollout]` block (see `config.example.toml`), an **Install** button appears next
-to "Update ready". It runs upstream MeshCore's `tools/lora_ota/lora_ota.py` with that
-node's delta, through the **OTA radio**: the radio with the `ota` role under Radios, a
+With installs allowed (**Allow installs from the web UI** on the OTA updates tab, which is
+`enabled` under `[rollout]`; see `config.example.toml`), each node with an update available
+gets an **Updates…** button. Picking a release
+there runs upstream MeshCore's `tools/lora_ota/lora_ota.py` with that node's delta, through the **OTA radio**: the radio with the `ota` role under Radios, a
 `companion_radio_full` on the network (WiFi or Ethernet) that is both controller and seeder
 (ports 5000/5001/5002). The updater moves it to a temporary OTA channel for the whole run.
 You need:
@@ -497,7 +545,7 @@ banner must name a Full Companion with the same public key as the radio's compan
 connection, `ver` must answer, and a bare `tempradio` (a status query) must report
 temporary-radio support. Port 5001 is never probed. Results are kept in `radios.json` next
 to the state file. While the OTA radio can't send updates, the OTA updates page shows a
-notice linking to Radios, **Install** is disabled and automatic updates wait
+notice linking to Radios, installs are disabled and automatic updates wait
 ("OTA radio not ready") instead of counting failures.
 
 ### One radio for polling and updates
@@ -530,7 +578,7 @@ pinned release. Manual installs from the Nodes tab still offer the newest releas
 Each node gets one try per window. A failed or cancelled automatic update is retried in
 the next window; after two in a row the node is **paused** until you press Resume (or a
 manual install succeeds). A relay with forwarding off is turned on for the update and set
-back afterwards, as with the Install dialog. Each node's line in the Nodes tab says what
+back afterwards, as with the Updates… dialog. Each node's line in the Nodes tab says what
 its schedule is waiting for. The schedules are stored in `[auto_update]` in the config.
 
 ### Update history

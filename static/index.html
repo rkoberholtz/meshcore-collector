@@ -312,6 +312,7 @@ summary::marker { color: var(--muted); }
       <a href="#help/help-grafana">Grafana</a>
       <a class="sec" href="#help/help-poll">Polling defaults</a>
       <a class="sec" href="#help/help-sec-ota">OTA updates</a>
+      <a href="#help/help-ota-setup">What you need</a>
       <a href="#help/help-ota-releases">Release checks</a>
       <a href="#help/help-ota-defaults">Install defaults</a>
       <a href="#help/help-ota-install">Installing an update</a>
@@ -763,21 +764,46 @@ summary::marker { color: var(--muted); }
       <p>For repeaters with LoRa OTA firmware. The collector finds new builds in your firmware repository and sends them
         through the OTA radio, by hand or on a schedule.</p>
 
+      <h3 id="help-ota-setup">What you need</h3>
+      <dl>
+        <dt>A firmware repository</dt><dd>On GitHub, Gitea or Forgejo. Each release must carry a
+          <code>manifest.json</code> (schema 1) and the <code>.hex</code> images it lists; the manifest gives each
+          image's target, variant and <code>base_hash</code>. Upstream MeshCore's releases have none, so they can't
+          be used. The easy way to get one: fork
+          <a href="https://github.com/rkoberholtz/meshcore-hazelwood-firmware" target="_blank" rel="noopener">meshcore-hazelwood-firmware</a> on GitHub, set your mesh's
+          name, label and radio in <code>site.toml</code>, then enable Actions and run <b>build</b>. Its README,
+          <i>Build for your own mesh</i>, has the steps, and <i>Release manifest</i> has the format.</dd>
+        <dt>Nodes on that firmware</dt><dd>Flash each repeater once over USB or Bluetooth: the OTAFix bootloader,
+          then a release from your repository. Later updates can go over LoRa. A node running any other build shows
+          <b>Unknown image</b>.</dd>
+        <dt>Admin passwords</dt><dd>Each repeater's admin password, in its node settings.</dd>
+        <dt>An OTA radio</dt><dd>A Full Companion on your network with the <b>Sends OTA updates</b> role, which passes
+          <a href="#help/help-radio-check">the OTA check</a>.</dd>
+        <dt>The updater</dt><dd>The updater, <code>meshcli</code> and <code>motatool</code> on this machine; their
+          paths are in the config file (see <a href="#help/help-ota-programs">Programs and folders</a>).</dd>
+      </dl>
+      <p>Then set the <b>Repository URL</b> below and press <b>Check now</b>: the list should show your releases,
+        and each node's line should say <b>Up to date</b> or <b>Update available</b>.</p>
+
       <h3 id="help-ota-releases">Release checks</h3>
       <p>The collector reads your repository's releases, asks each repeater which image it runs (admin login), and builds a
         small <i>delta</i> to the newest release. Nothing is sent until you install.</p>
       <dl>
-        <dt>Release list</dt><dd>Releases with a <code>manifest.json</code>, newest first, and which nodes run each.
+        <dt>Release list</dt><dd>Releases with a <code>manifest.json</code>, newest first by firmware version, and
+          which nodes run each. The newest 50 releases are read; drafts are left out.
           Releases whose manifest can't be used are listed below as skipped, with the reason. <b>Check now</b> reads them
           again.</dd>
         <dt>Up to date</dt><dd>Runs the newest release (or the schedule's pinned one).</dd>
         <dt>Update available</dt><dd><b>Updates…</b> lists what the node can move to; see
           <a href="#help/help-ota-install">Installing an update</a>.</dd>
-        <dt>Unknown image</dt><dd>The running image isn't in any release, so no delta can be built.</dd>
+        <dt>Unknown image</dt><dd>The running image isn't in any release, so no delta can be built. Flash a release
+          over USB or Bluetooth, or, for an older build you still have, add its <code>.hex</code> folder to
+          <code>archive_dirs</code> in the config.</dd>
         <dt>No release, Update check failed</dt><dd>Nothing to compare with, or an error; the message says which.</dd>
         <dt>Allow installs from the web UI</dt><dd>Shows the <b>Updates…</b> buttons and allows automatic updates. Off,
           the collector only reports.</dd>
-        <dt>Repository URL</dt><dd>As your browser shows it, e.g. <code>https://github.com/owner/name</code>.</dd>
+        <dt>Repository URL</dt><dd>As your browser shows it, e.g. <code>https://github.com/owner/name</code>. For
+          Gitea, an internal address works if this machine can reach it.</dd>
         <dt>Provider</dt><dd>GitHub (automatic for github.com) or Gitea / Forgejo.</dd>
         <dt>Token</dt><dd>Only for a private repository; read access is enough.</dd>
       </dl>
@@ -1129,6 +1155,7 @@ async function boot() {
   }
   $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
   await loadConfig(); await refresh();
+  openFromHash();
   if (!timer) timer = setInterval(refresh, 5000);
 }
 $("#loginForm").addEventListener("submit", async e => {
@@ -1151,7 +1178,7 @@ $("#tabs").addEventListener("click", e => {
   $$("[data-panel]").forEach(p => p.classList.toggle("hidden", p.dataset.panel !== b.dataset.tab));
   $$("#tabs .subnav").forEach(n => { n.dataset.closed = ""; subnavOpen(n.dataset.for, n.dataset.for === b.dataset.tab); });
   if (b.dataset.tab === "about") loadAbout();
-  history.replaceState(null, "", "#" + b.dataset.tab);
+  if (!openingSection) history.replaceState(null, "", "#" + b.dataset.tab);   // a section link sets its own
   navOpen(false); refresh();
 });
 document.addEventListener("click", e => {
@@ -1255,7 +1282,9 @@ function openSection(tab, id) {
     if (find()?.getAttribute("aria-expanded") === "false") find().click();   // closed: open it
     el = find()?.closest("tr");
   } else if (id) el = document.getElementById(id);
-  history.replaceState(null, "", el ? `#${tab}/${id}` : `#${tab}`);
+  // A section not drawn yet (Nodes' groups before the first data) keeps its link, so
+  // openFromHash after boot can still find it.
+  if (el || !id) history.replaceState(null, "", el ? `#${tab}/${id}` : `#${tab}`);
   $$(`#tabs .subnav[data-for="${tab}"] a`).forEach(a => a.toggleAttribute("aria-current", !!el && a.getAttribute("href") === `#${tab}/${id}`));
   if (!el) { window.scrollTo(0, 0); return; }
   el.scrollIntoView({block: "start"});
@@ -1305,12 +1334,16 @@ document.addEventListener("click", e => {
   b?.closest("dialog")?.close();
   openHelp(b ? b.dataset.help : a.getAttribute("href").split("/")[1]);
 });
-{
+// A link to a page or section (#ota, #help/help-ota-setup, #repeaters/group:...). Opened
+// once now and again when boot() has shown the app and loaded its data: until then
+// nothing is laid out to scroll to, and Nodes has no groups yet.
+function openFromHash() {
   let [t, id] = location.hash.slice(1).split("/");
   if (t === "companion") t = "radios";     // the page's old name
-  buildSubnavs();
   if (t) openSection(t, id);
 }
+buildSubnavs();
+openFromHash();
 const activeTab = () => $("#tabs .active").dataset.tab;
 
 // ------------------------------------------------------------- data

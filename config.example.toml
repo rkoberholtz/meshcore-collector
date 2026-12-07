@@ -78,7 +78,8 @@ motatool = "motatool"           # path to the motatool binary
 # archive_dirs = ["/home/me/MeshCore-firmware"]   # .hex images flashed before CI releases existed
 
 [rollout]
-# Install button for "Update ready" nodes: runs MeshCore's tools/lora_ota/lora_ota.py through
+# Installs from the web UI (Updates… on each node; "Allow installs" on the OTA updates tab):
+# runs MeshCore's tools/lora_ota/lora_ota.py (or tempradio2_ota.py) through
 # the radio with the "ota" role in [[radios]]. Needs the repeater's admin password. See the README.
 enabled = false
 # runner = "/opt/meshcore-ota/MeshCore/tools/lora_ota/lora_ota.py"

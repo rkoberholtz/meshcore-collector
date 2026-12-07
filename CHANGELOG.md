@@ -22,8 +22,21 @@ versioning); each has a `.tar.gz` on the releases page.
   scrolls to it, opening a closed group; links like `#ota/histCard` open there.
   Clicking the open page's item again opens and closes its list.
 
+### Fixed
+
+- A link to a page section (`#help/…`, `#ota/…`, `#repeaters/group:…`) opened the page
+  but didn't scroll to the section: it was handled before the signed-in app was shown.
+- README and the config example still described an **Install** button and an "Update
+  ready" status; they now describe **Updates…**, its LoRa OTA / LoRa OTA in N steps /
+  Bluetooth DFU options and the background work behind them.
+
 ### Added
 
+- Help, OTA updates, "What you need": the firmware repository (its releases must carry a
+  `manifest.json` and the `.hex` images it lists; fork meshcore-hazelwood-firmware to get
+  one), flashing nodes once with the OTAFix bootloader and a release, admin passwords, the
+  OTA radio and the updater. The README gains "Setting up a firmware repository", with the
+  steps and what a release must contain.
 - An About page in the menu: the collector's version, when it started, the Python and
   library versions, the source and changelog links and the license.
   A build from a branch other than main says so in its version, e.g.
