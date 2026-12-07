@@ -11,10 +11,13 @@ compare a rebuild with `gunzip -c`, not the .tar.gz bytes.
 Usage:
   release.py notes VERSION       print CHANGELOG.md's entry for VERSION (exit 1 if none)
   release.py build TAG OUT_DIR   write OUT_DIR/<name>-X.Y.Z.tar.gz and its .sha256
-  release.py publish TAG OUT_DIR create the Gitea release TAG, notes from CHANGELOG.md, with
+  release.py publish TAG OUT_DIR create the release TAG, notes from CHANGELOG.md, with
                                  both files attached; refuses if the release exists
 
-publish reads GITEA_SERVER_URL, GITEA_REPOSITORY and GITEA_TOKEN.
+publish goes to Gitea or GitHub (RELEASE_FORGE=gitea|github; default gitea when
+any GITEA_* variable is set, since Gitea Actions also sets GITHUB_*):
+  Gitea:  GITEA_SERVER_URL, GITEA_REPOSITORY, GITEA_TOKEN
+  GitHub: GITHUB_REPOSITORY, GITHUB_TOKEN, GITHUB_API_URL (default https://api.github.com)
 """
 from __future__ import annotations
 
@@ -114,10 +117,32 @@ def _info(name: str, kind: bytes, mode: int, size: int, mtime: int) -> tarfile.T
     return info
 
 
+def forge() -> str:
+    name = os.environ.get("RELEASE_FORGE") or (
+        "gitea" if any(k.startswith("GITEA_") for k in os.environ) else "github")
+    if name not in ("gitea", "github"):
+        raise SystemExit(f"RELEASE_FORGE={name}: use gitea or github")
+    return name
+
+
+def repo() -> str:
+    return os.environ["GITEA_REPOSITORY" if forge() == "gitea" else "GITHUB_REPOSITORY"]
+
+
 def api(method: str, path: str, body: bytes | None = None, content_type: str = "application/json"):
-    url = os.environ["GITEA_SERVER_URL"].rstrip("/") + "/api/v1" + path
+    """A forge API call; `path` is relative to the API root, or a full URL."""
+    if path.startswith(("https://", "http://")):
+        url = path
+    elif forge() == "gitea":
+        url = os.environ["GITEA_SERVER_URL"].rstrip("/") + "/api/v1" + path
+    else:
+        url = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/") + path
     req = urllib.request.Request(url, data=body, method=method)
-    req.add_header("Authorization", "token " + os.environ["GITEA_TOKEN"])
+    if forge() == "gitea":
+        req.add_header("Authorization", "token " + os.environ["GITEA_TOKEN"])
+    else:
+        req.add_unredirected_header("Authorization", "Bearer " + os.environ["GITHUB_TOKEN"])
+        req.add_header("X-GitHub-Api-Version", "2022-11-28")
     req.add_header("Accept", "application/json")
     if body is not None:
         req.add_header("Content-Type", content_type)
@@ -128,7 +153,7 @@ def api(method: str, path: str, body: bytes | None = None, content_type: str = "
 
 def release_exists(tag: str) -> bool:
     try:
-        api("GET", f"/repos/{os.environ['GITEA_REPOSITORY']}/releases/tags/{urllib.parse.quote(tag)}")
+        api("GET", f"/repos/{repo()}/releases/tags/{urllib.parse.quote(tag)}")
         return True
     except urllib.error.HTTPError as err:
         if err.code == 404:
@@ -136,12 +161,17 @@ def release_exists(tag: str) -> bool:
         raise
 
 
-def upload(release_id: int, path: Path) -> None:
+def upload(release: dict, path: Path) -> None:
+    if forge() == "github":
+        # GitHub takes the raw bytes at the release's upload_url ("...assets{?name,label}").
+        url = release["upload_url"].split("{", 1)[0] + f"?name={urllib.parse.quote(path.name)}"
+        api("POST", url, path.read_bytes(), "application/octet-stream")
+        return
     boundary = uuid.uuid4().hex
     body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"attachment\"; "
             f"filename=\"{path.name}\"\r\nContent-Type: application/octet-stream\r\n\r\n").encode()
     body += path.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
-    api("POST", f"/repos/{os.environ['GITEA_REPOSITORY']}/releases/{release_id}/assets"
+    api("POST", f"/repos/{repo()}/releases/{release['id']}/assets"
                 f"?name={urllib.parse.quote(path.name)}", body, f"multipart/form-data; boundary={boundary}")
 
 
@@ -159,10 +189,10 @@ def publish(tag: str, out_dir: Path) -> None:
     payload = {"tag_name": tag, "name": f"{NAME} {version}", "draft": False, "prerelease": False,
                "body": f"{notes}\n\n---\n\n`{archive.name}` SHA-256: `{sha}`\n\n"
                        f"Install or upgrade: unpack it, then `sudo ./install.sh` in the folder (see README.md)."}
-    release = api("POST", f"/repos/{os.environ['GITEA_REPOSITORY']}/releases", json.dumps(payload).encode())
+    release = api("POST", f"/repos/{repo()}/releases", json.dumps(payload).encode())
     for f in (archive, checksum):
         print(f"uploading {f.name}")
-        upload(release["id"], f)
+        upload(release, f)
     print(f"published {tag}")
 
 

@@ -5,6 +5,12 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ## Unreleased
 
+### Added
+
+- Releases can also be built and published on GitHub: a GitHub Actions copy of
+  the release workflow, and `scripts/release.py publish` picks Gitea or GitHub
+  from the environment (`RELEASE_FORGE`).
+
 ### Changed
 
 - Install docs clone from GitHub; examples and placeholders no longer use one

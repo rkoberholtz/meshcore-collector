@@ -1,0 +1,57 @@
+# Publish a release when a vX.Y.Z tag is pushed: run the tests, build the
+# .tar.gz (scripts/release.py; it fails without a CHANGELOG.md entry for the
+# version), run the tests again from the unpacked archive, then create the
+# release with the changelog entry as notes and the archive and its SHA-256
+# attached. An existing release is never replaced.
+# GitHub Actions copy of .gitea/workflows/release.yml (Gitea ignores
+# .github/workflows while .gitea/workflows exists): publishes the release to this
+# repository's GitHub releases through GITHUB_TOKEN.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write     # create the release and upload its files
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RELEASE_FORGE: github
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ github.ref_name }}
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install dependencies
+        run: |
+          python3 -m venv "$HOME/venv"
+          "$HOME/venv/bin/pip" install --quiet -r requirements.txt
+
+      - name: Test
+        run: '"$HOME/venv/bin/python" -m unittest discover tests'
+
+      - name: Build the archive
+        run: python3 scripts/release.py build "$TAG" dist
+
+      - name: Test what ships (the unpacked archive)
+        run: |
+          mkdir -p "$RUNNER_TEMP/unpacked"
+          tar -xzf dist/*.tar.gz -C "$RUNNER_TEMP/unpacked"
+          cd "$RUNNER_TEMP"/unpacked/*/
+          test "$(cat VERSION)" = "$TAG"
+          bash -n install.sh
+          "$HOME/venv/bin/python" -m unittest discover tests
+
+      - name: Publish
+        run: python3 scripts/release.py publish "$TAG" dist

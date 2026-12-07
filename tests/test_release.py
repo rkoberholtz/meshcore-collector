@@ -131,7 +131,7 @@ class Publish(unittest.TestCase):
         with mock.patch.object(rel, "release_exists", return_value=False), \
                 mock.patch.object(rel, "git", return_value=b"## [1.0.0] - 2026-12-06\n\n- first\n"), \
                 mock.patch.object(rel, "api", side_effect=lambda m, p, b=None, *a: posted.append(json.loads(b)) or {"id": 7}), \
-                mock.patch.object(rel, "upload", side_effect=lambda rid, f: uploaded.append((rid, f.name))):
+                mock.patch.object(rel, "upload", side_effect=lambda r, f: uploaded.append((r["id"], f.name))):
             rel.publish("v1.0.0", self.out)
         self.assertEqual(posted[0]["tag_name"], "v1.0.0")
         self.assertIn("- first", posted[0]["body"])
