@@ -5,6 +5,10 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ## Unreleased
 
+### Added
+
+- MIT licence (`LICENSE`).
+
 ## [2.2.0] - 2026-12-06
 
 ### Added

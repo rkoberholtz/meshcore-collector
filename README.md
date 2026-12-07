@@ -635,3 +635,7 @@ Other useful panels:
 - noise_floor_dbm
 - neighbour `snr_db` grouped by `neighbour_name`
 - `meshcore_poll.success` as a state timeline, for "is the repeater reachable"
+
+## License
+
+MIT; see [LICENSE](LICENSE).
