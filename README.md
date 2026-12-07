@@ -24,14 +24,13 @@ single telemetry request. With one radio, nodes are polled one at a time.
 ## Install on a Linux server (systemd)
 
 ```sh
-git clone https://git.rickelobe.com/rich/meshcore-collector.git
+git clone https://github.com/rkoberholtz/meshcore-collector.git
 cd meshcore-collector
 sudo ./install.sh              # or: sudo ./install.sh --port 9090
 ```
 
 Or install a release: download `meshcore-collector-X.Y.Z.tar.gz` and its
-`.sha256` from the
-[releases page](https://git.rickelobe.com/rich/meshcore-collector/releases), then
+`.sha256` from the repository's releases page, then
 
 ```sh
 sha256sum -c meshcore-collector-X.Y.Z.tar.gz.sha256
@@ -66,8 +65,8 @@ removes `/opt/meshcore-influx` and the old unit, and starts
 `meshcore-collector.service`. Config, state and the web password come along unchanged.
 If both an old and a new folder exist it stops without changing anything; a run that
 fails part way finishes when run again. Logs from before the move stay under
-`journalctl -u meshcore-influx`. If you cloned the repository, point it at the new URL:
-`git remote set-url origin https://git.rickelobe.com/rich/meshcore-collector.git`.
+`journalctl -u meshcore-influx`. If you cloned the repository, point it at the new name:
+`git remote set-url origin <the repository URL, ending in /meshcore-collector.git>`.
 The installed version is in `/opt/meshcore-collector/VERSION`.
 
 **Releasing** (maintainers): add the version's entry to `CHANGELOG.md`
@@ -460,7 +459,7 @@ the OTA channel: a route it has learned through another repeater (normal channel
 the steps there, switched to direct while it is on the OTA channel, and put back afterwards;
 relayed updates use the temporary channel. Its channel (`temp_radio2`, default
 `909.5,500,7,5`) is separate: at SF7 the node catches packets while it switches between both
-channels. On KM-Test (RAK4631) an 84 KB delta took about 6 minutes.
+channels. On a RAK4631 repeater an 84 KB delta took about 6 minutes.
 
 ### The OTA check
 

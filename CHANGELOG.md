@@ -7,6 +7,8 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ### Changed
 
+- Install docs clone from GitHub; examples and placeholders no longer use one
+  network's addresses and node names.
 - README: how to get a firmware repo for your own mesh (fork the firmware build
   repository) and what happens without one.
 

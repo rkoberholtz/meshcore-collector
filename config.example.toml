@@ -103,10 +103,10 @@ temp_radio_minutes = 155        # OTA window; lora_ota.py warns below 155 (its w
 # start = "23:00"                # collector's local time; a run may only START in this window
 # end = "03:00"                  # earlier than start = the next morning
 # soak_hours = 24                # install a release only once it is this old
-# canary = "KM-Test"             # others wait until this node runs the release (optional)
+# canary = "Repeater-1"             # others wait until this node runs the release (optional)
 # release = "build-1f209f84"     # pin this release instead of following the newest (optional)
 # method = "tempradio2"          # this schedule's method; default: [rollout] method (relays: tempradio)
-# nodes = [{ name = "KM-Test" }, { name = "Treebeard", relay = "KM-Test" }]   # in install order
+# nodes = [{ name = "Repeater-1" }, { name = "Repeater-2", relay = "Repeater-1" }]   # in install order
 
 [web]
 listen = "0.0.0.0"              # "127.0.0.1" to only allow local access (e.g. behind a reverse proxy)

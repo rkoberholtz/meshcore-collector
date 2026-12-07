@@ -9,7 +9,7 @@ update runs (meshcore_influx.py lends it to the updater).
     [[radios]]
     name = "Heltec V3"
     type = "tcp"            # serial | tcp | ble, with the [connection] fields of that type
-    host = "10.3.0.152"
+    host = "192.168.1.60"
     port = 5000
     ota_host = ""           # USB radios: the IP address for updates (5001) and the console (5002)
     roles = ["poll", "ota"]

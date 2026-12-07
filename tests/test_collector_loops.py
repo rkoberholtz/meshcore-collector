@@ -159,7 +159,7 @@ def run_cli(replies, cmds, give_up_after):
     async def login(*args):
         return {}
     cfg = SimpleNamespace(retries=1, timeout=1)
-    rpt = SimpleNamespace(name="KM-Test")
+    rpt = SimpleNamespace(name="Repeater-1")
     with mock.patch.object(mi, "find_contact", return_value={}), mock.patch.object(mi, "login", login), \
             mock.patch.object(mi, "CliSession", FakeCli):
         out = asyncio.run(mi.repeater_cli(mc, rpt, cfg, cmds, give_up_after=give_up_after))
@@ -201,8 +201,8 @@ class ReadConfig(unittest.TestCase):
         old = {"v": 7, "raw": "7", "err": "", "unsupported": False}
         self.c = SimpleNamespace(
             CONFIG_READ_GIVE_UP=3,
-            config_jobs={"KM-Test": {"state": "reading", "done": 0, "total": 6, "no_reply": 0, "cmd": ""}},
-            node_config={"KM-Test": {"ts": 1.0, "opts": {o.key: dict(old) for o in self.opts}}},
+            config_jobs={"Repeater-1": {"state": "reading", "done": 0, "total": 6, "no_reply": 0, "cmd": ""}},
+            node_config={"Repeater-1": {"ts": 1.0, "opts": {o.key: dict(old) for o in self.opts}}},
             saved=0,
             repeater=lambda name: SimpleNamespace(firmware="", extra=()),
             _config_options=lambda rpt: tuple(self.opts),
@@ -216,8 +216,8 @@ class ReadConfig(unittest.TestCase):
                 progress(i, cmds[i], r)
             return replies
         self.c.node_cli = node_cli
-        asyncio.run(mi.Collector._read_config(self.c, "KM-Test"))
-        return self.c.config_jobs["KM-Test"], self.c.node_config["KM-Test"]["opts"]
+        asyncio.run(mi.Collector._read_config(self.c, "Repeater-1"))
+        return self.c.config_jobs["Repeater-1"], self.c.node_config["Repeater-1"]["opts"]
 
     def test_stopped_read_keeps_settings_it_never_asked(self):
         with self.assertLogs("meshcore_influx", "WARNING"):

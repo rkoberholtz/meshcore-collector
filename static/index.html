@@ -401,7 +401,7 @@ summary::marker { color: var(--muted); }
       <h2>InfluxDB target <button class="qhelp" type="button" data-help="help-influx" aria-label="Help: InfluxDB target" title="Help">?</button></h2>
       <form id="influxForm">
         <div class="grid">
-          <label class="f">URL <input type="text" name="url" placeholder="http://10.3.1.10:8086"></label>
+          <label class="f">URL <input type="text" name="url" placeholder="http://192.168.1.10:8086"></label>
           <label class="f">Organization <input type="text" name="org" placeholder="home"><span class="hint">InfluxDB 1.8: use <code>-</code></span></label>
           <label class="f">Bucket <input type="text" name="bucket" placeholder="meshcore"><span class="hint">InfluxDB 1.8: <code>database/retention_policy</code></span></label>
           <label class="f">Token <input type="password" name="token" autocomplete="off"><span class="hint">InfluxDB 1.8: <code>username:password</code></span></label>
@@ -736,7 +736,7 @@ summary::marker { color: var(--muted); }
 
       <h3 id="help-influx">InfluxDB target</h3>
       <dl>
-        <dt>URL</dt><dd>Where InfluxDB listens, e.g. <code>http://10.3.1.10:8086</code>.</dd>
+        <dt>URL</dt><dd>Where InfluxDB listens, e.g. <code>http://192.168.1.10:8086</code>.</dd>
         <dt>Organization, Bucket, Token</dt><dd>For InfluxDB 2.x and 3.x, as shown in its UI. For InfluxDB 1.8: organization
           <code>-</code>, bucket <code>database/retention_policy</code> (or just the database), token
           <code>username:password</code>.</dd>
@@ -1013,7 +1013,7 @@ summary::marker { color: var(--muted); }
           <span class="hint">Prefer /dev/serial/by-id; it survives reboots and re-plugging. Opening it may reset an ESP32.</span>
         </label>
         <label class="f" data-for="serial">Baud rate <input type="number" name="baudrate" placeholder="115200"></label>
-        <label class="f" data-for="serial">IP address for updates <input type="text" name="ota_host" placeholder="10.3.0.152">
+        <label class="f" data-for="serial">IP address for updates <input type="text" name="ota_host" placeholder="192.168.1.60">
           <span class="hint">Only to send updates: they (port 5001) and its console (5002) go over the network.</span></label>
         <label class="f" data-for="tcp">Host <input type="text" name="host" placeholder="192.168.1.50"></label>
         <label class="f" data-for="tcp">TCP port <input type="number" name="port_tcp" min="1" max="65535" placeholder="5000"></label>
