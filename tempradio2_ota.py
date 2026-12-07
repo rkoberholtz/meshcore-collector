@@ -81,16 +81,49 @@ class Node:
     """CLI to the target through the controller, as the trial did: send, then read the
     controller's queue until the node's reply (txt_type 1) arrives."""
 
-    def __init__(self, mc: MeshCore, contact: dict, password: str):
+    def __init__(self, mc: MeshCore, contact: dict, password: str, radio: str = "the OTA radio",
+                 pause: float = 5):
         self.mc, self.c, self.password = mc, contact, password
         self.prefix = contact["public_key"][:12]
+        self.name = contact.get("adv_name") or self.prefix
+        self.radio, self.pause = radio, pause       # radio: "the OTA radio <name> (<host>)", for messages
+        self.why = ""                               # why the last login() failed
+
+    async def _login_once(self) -> str:
+        """ok; refused (the node said no: wrong password); silent (sent, no answer); unsent
+        (the OTA radio's companion did not send it)."""
+        seen: set[str] = set()
+        subs = [self.mc.subscribe(EventType.MSG_SENT, lambda e: seen.add("sent")),
+                self.mc.subscribe(EventType.LOGIN_FAILED, lambda e: seen.add("refused"))]
+        try:
+            ev = await self.mc.commands.send_login_sync(self.c, self.password, timeout=40, min_timeout=20)
+        finally:
+            for sub in subs:
+                self.mc.unsubscribe(sub)
+        if getattr(ev, "type", None) == EventType.LOGIN_SUCCESS:
+            return "ok"
+        return "refused" if "refused" in seen else "silent" if "sent" in seen else "unsent"
 
     async def login(self, tries: int = 3) -> bool:
-        for _ in range(tries):
-            ev = await self.mc.commands.send_login_sync(self.c, self.password, timeout=40, min_timeout=20)
-            if getattr(ev, "type", None) == EventType.LOGIN_SUCCESS:
-                return True
-            await asyncio.sleep(5)
+        outcomes = []
+        for i in range(tries):
+            outcomes.append(await self._login_once())
+            if outcomes[-1] in ("ok", "refused"):
+                break
+            if i + 1 < tries:
+                await asyncio.sleep(self.pause)
+        if outcomes[-1] == "ok":
+            self.why = ""
+            return True
+        n = f"{len(outcomes)} tr{'y' if len(outcomes) == 1 else 'ies'}"
+        if "refused" in outcomes:
+            self.why = f"{self.name} refused the login: the admin password saved for {self.name} is wrong"
+        elif "silent" in outcomes:
+            self.why = (f"no reply from {self.name} to the login sent by {self.radio} ({n}): "
+                        f"{self.name} may be out of reach of the OTA radio, or the OTA radio is not transmitting")
+        else:
+            self.why = (f"{self.radio} did not send the login ({n}): its companion refused it or did not "
+                        f"answer; check the OTA radio, not {self.name}")
         return False
 
     async def cli(self, cmd: str, timeout: float = 30, tries: int = 2) -> str | None:
@@ -128,7 +161,8 @@ class Node:
         r = await self.cli(cmd, timeout=timeout)
         say(f"[{tag}] {cmd}: {r!r}")
         if r is None or not ok(r):
-            raise Fail(f"{cmd!r} on the node: {r!r}" if r is not None else f"no reply to {cmd!r} from the node")
+            raise Fail(f"{cmd!r} on {self.name}: {r!r}" if r is not None
+                       else f"no reply to {cmd!r} from {self.name}, sent through {self.radio}")
         return r
 
 
@@ -160,11 +194,13 @@ async def run(a: argparse.Namespace) -> int:
     os.makedirs(serve_dir, exist_ok=True)
     shutil.copy(a.mota, serve_dir)
 
+    host = split_host(a.source_cli_tcp, 5002)[0]
+    R = f"the OTA radio ({host})"
     say(f"[source] {console(a.source_cli_tcp, 'ver')}")
     status = console(a.source_cli_tcp, "ota status")
     say(f"[source] ota status: {status}")
     if "tempradio active" in console(a.source_cli_tcp, "get tempradio").lower():
-        raise Fail("the OTA radio already has a temporary radio window open")
+        raise Fail(f"{R} already has a temporary radio window open")
 
     if a.controller_serial:
         # The library's default line states, as lora_ota.py gets through `meshcli -s`.
@@ -173,11 +209,13 @@ async def run(a: argparse.Namespace) -> int:
         host, port = split_host(a.controller_tcp, 5000)
         mc = await MeshCore.create_tcp(host, port)
     if mc is None:
-        raise Fail("could not connect to the OTA radio's controller")
+        raise Fail(f"could not connect to the controller of {R}")
+    if name := (mc.self_info or {}).get("name"):
+        R = f"the OTA radio {name} ({host})"
     await mc.ensure_contacts()
     contact = mc.get_contact_by_key_prefix(a.pubkey[:12])
     if not contact or contact.get("public_key", "").lower() != a.pubkey.lower():
-        raise Fail("the target is not in the OTA radio's contacts")
+        raise Fail(f"{a.pubkey[:12]} (the node to update) is not in the contacts of {R}")
     say(f"[contact] {a.pubkey} -> {contact.get('adv_name', '?')} [{a.pubkey}]")
     # The path the OTA radio learned for the node (normal channel), kept for the steps there
     # and put back after the OTA channel. -1 = flood.
@@ -185,7 +223,8 @@ async def run(a: argparse.Namespace) -> int:
     if learned[0] > 0:
         say(f"[contact] the OTA radio reaches it through {learned[0]} hop(s) ({learned[1]}); "
             "it talks to it directly while on the OTA channel")
-    node = Node(mc, contact, password)
+    node = Node(mc, contact, password, radio=R)
+    T = node.name
 
     async def path(direct: bool) -> None:
         if direct:
@@ -195,7 +234,7 @@ async def run(a: argparse.Namespace) -> int:
         else:
             r = await mc.commands.change_contact_path(contact, learned[1], path_hash_mode=learned[2])
         if r is None or r.type == EventType.ERROR:
-            raise Fail(f"the OTA radio did not accept the {'direct' if direct else 'learned'} path for the node")
+            raise Fail(f"{R} did not accept the {'direct' if direct else 'learned'} path to {T}")
         which = "direct" if direct else "learned (" + (learned[1] or "flood") + ")"
         say(f"[source] path to the node: {which}")
 
@@ -204,19 +243,19 @@ async def run(a: argparse.Namespace) -> int:
     changed: dict[str, str] = {}
     try:
         if not await node.login():
-            raise Fail("could not log in to the node (admin password?)")
+            raise Fail(f"could not log in to {T}: {node.why}")
         say("[auth] logged in")
         selfinfo = await node.must("ota self")
         if (m := re.search(r"base_hash=([0-9A-Fa-f]{16})", selfinfo)) and m.group(1).upper() != pkg["base"]:
-            raise Fail(f"the node runs image {m.group(1).upper()}, but the delta is for {pkg['base']}")
+            raise Fail(f"{T} runs image {m.group(1).upper()}, but the delta is for {pkg['base']}")
         st = await node.must("ota status")
         if "no download" not in st.lower():
-            raise Fail(f"the node already has an OTA download in progress: {st}")
+            raise Fail(f"{T} already has an OTA download in progress: {st}")
         t2 = await node.must("get tempradio2")
         if not t2.strip().startswith(">") or "unknown" in t2.lower():
-            raise Fail(f"the node's firmware has no second radio profile (tempradio2): {t2!r}")
+            raise Fail(f"the firmware on {T} has no second radio profile (tempradio2): {t2!r}")
         if "off" not in t2.lower():
-            raise Fail(f"the node already has a second radio profile active: {t2!r}")
+            raise Fail(f"{T} already has a second radio profile active: {t2!r}")
         saved = {}
         for key in ("tx.reply", "radio2.cross"):
             r = await node.must(f"get {key}")
@@ -236,13 +275,13 @@ async def run(a: argparse.Namespace) -> int:
         r = console(a.source_cli_tcp, f"tempradio {channel},{minutes},{PREAMBLE}")
         say(f"[source] tempradio: {r}")
         if "ok - temp params" not in r.lower():
-            raise Fail(f"the OTA radio refused tempradio: {r}")
+            raise Fail(f"{R} refused tempradio: {r}")
         moved_radio = True
         await asyncio.sleep(3)
         r = console(a.source_cli_tcp, "get tempradio")
         say(f"[source] {r}")
         if f"preamble={PREAMBLE}" not in r:
-            raise Fail(f"the OTA radio's temporary radio is not as requested: {r}")
+            raise Fail(f"the temporary radio of {R} is not as requested: {r}")
 
         serve_log = os.path.join(a.work_dir, "serve.log")
         seeder_host, seeder_port = split_host(a.source_tcp, 5001)
@@ -269,7 +308,7 @@ async def run(a: argparse.Namespace) -> int:
             if seeder.returncode is None:
                 return False
             if reconnects >= MAX_RECONNECTS:
-                raise Fail(f"the OTA radio closed the seeder link {reconnects + 1} times (motatool serve exit "
+                raise Fail(f"{R} closed the seeder link {reconnects + 1} times (motatool serve exit "
                            f"code {seeder.returncode})")
             reconnects += 1
             say(f"[seeder] the source closed the seeder link; reconnecting ({reconnects}/{MAX_RECONNECTS})")
@@ -292,7 +331,7 @@ async def run(a: argparse.Namespace) -> int:
             if r and pkg["mid"] in r.upper():
                 break
             if time.monotonic() - t0 > LINK_CHECK_SECONDS:
-                raise Fail("link check failed: the node did not see the update on the OTA channel")
+                raise Fail(f"link check failed: {T} did not see the update that {R} serves on the OTA channel")
             await asyncio.sleep(10)
         say("[preflight] PASS: the node sees the update on its second profile")
 
@@ -345,10 +384,11 @@ async def run(a: argparse.Namespace) -> int:
                     if m.group(1).upper() == a.expected_installed_body_hash.upper():
                         say(f"[verified] the node runs {m.group(1).upper()}")
                         return 0
-                    raise Fail(f"the node came back with image {m.group(1).upper()}, "
+                    raise Fail(f"{T} came back with image {m.group(1).upper()}, "
                                f"not {a.expected_installed_body_hash.upper()}")
             await asyncio.sleep(15)
-        raise Fail("the node did not answer on its normal channel after the install")
+        raise Fail(f"{T} did not answer {R} on its normal channel after the install"
+                   + (f" ({node.why})" if node.why else ""))
     finally:
         if seeder and seeder.returncode is None:
             seeder.terminate()
@@ -361,15 +401,16 @@ async def run(a: argparse.Namespace) -> int:
                 say(f"[source] normalradio: {console(a.source_cli_tcp, 'normalradio')}")
                 await asyncio.sleep(5)
             except (OSError, Fail) as e:
-                say(f"warning: could not restore the OTA radio's normal channel ({e}); its window ends by itself")
+                say(f"warning: could not restore the normal channel of {R} ({e}); its window ends by itself")
         if direct:
             try:
                 await path(direct=False)
             except Exception as e:  # noqa: BLE001
-                say(f"warning: could not put back the OTA radio's learned path to the node ({e})")
+                say(f"warning: could not put back the learned path of {R} to {T} ({e})")
         if node_temp or changed or pulled:
             try:
-                await node.login()
+                if not await node.login():
+                    raise Fail(node.why)
                 if pulled and not installed:
                     say(f"[cleanup] ota cancel: {await node.cli('ota cancel')!r}")
                 if node_temp and not installed:
@@ -377,9 +418,9 @@ async def run(a: argparse.Namespace) -> int:
                     await asyncio.sleep(5)        # the node switches back to one profile after that reply
                 for key, value in changed.items():
                     if not await node.restore(key, value):
-                        say(f"warning: could not put {key} back to {value} on the node; set it by hand")
+                        say(f"warning: could not put {key} back to {value} on {T}; set it by hand")
             except Exception as e:  # noqa: BLE001 - best effort; the leases end by themselves
-                say(f"warning: cleanup on the node failed ({e}); its second profile ends with its lease")
+                say(f"warning: cleanup on {T} failed ({e}); its second profile ends with its lease")
         await mc.disconnect()
 
 

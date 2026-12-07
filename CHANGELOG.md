@@ -12,6 +12,15 @@ versioning); each has a `.tar.gz` on the releases page.
   Release archives leave out `docs/`.
 - MIT licence (`LICENSE`).
 
+### Fixed
+
+- A failed firmware update (second radio profile method) now says which radio failed. A login
+  failure used to read "could not log in to the node (admin password?)" even when the OTA
+  radio was at fault. It now names the node and the OTA radio, and says which of them it
+  was: the node refused the password, the OTA radio did not send the login, or the login
+  went out and the node never answered. The runner's other errors and warnings also name
+  the node or the OTA radio instead of saying "the node" or "the OTA radio".
+
 ## [2.2.0] - 2026-12-06
 
 ### Added
