@@ -1387,7 +1387,9 @@ function renderReleases() {
   const html = !u.enabled ? '<div class="muted small">Turn on release checks below to list the firmware in your repository.</div>'
     : (u.error ? `<div class="err small" style="margin-bottom:8px">Last check failed: ${esc(u.error)}</div>` : "") +
       (rows ? `<table class="rtable"><thead><tr><th>Release</th><th>Version</th><th>Published</th><th>Running on</th></tr></thead><tbody>${rows}</tbody></table>${more}`
-            : `<div class="muted small">${u.checked ? `No releases with a manifest.json in ${esc(u.repo || "the repository")}.` : "Not checked yet."}</div>`);
+            : `<div class="muted small">${u.checked ? `No releases with a manifest.json in ${esc(u.repo || "the repository")}.` : "Not checked yet."}</div>`) +
+      ((u.skipped || []).length ? `<div class="small" style="margin-top:8px;color:var(--warn)">Skipped ${u.skipped.length === 1 ? "1 release" : `${u.skipped.length} releases`} whose manifest.json can't be used:
+        ${u.skipped.map(x => `<div><b>${esc(x.tag)}</b>: ${esc(x.reason)}</div>`).join("")}</div>` : "");
   if (list.dataset.src !== html) { list.innerHTML = html; list.dataset.src = html; }
 }
 $("#relList").addEventListener("click", e => { if (e.target.closest("#relMore")) { relShown = Infinity; renderReleases(); } });

@@ -38,6 +38,44 @@ TOO_BIG = "exceeds the authenticated staging span"
 VERSION = re.compile(r"v?(\d+(?:\.\d+)*)(?:-[a-z]{1,8}\.(\d+)(?:\.(\d+))?)?")
 
 
+# manifest.json (see the firmware build's README, "Release manifest"). A release with
+# another schema, or a manifest that can't be read, is skipped and reported.
+MANIFEST_SCHEMA = 1
+BASE_HASH = re.compile(r"[0-9A-F]{16}")
+VARIANTS = ("full-ota", "reduced-ota")
+
+
+def manifest_problem(manifest) -> Optional[str]:
+    """Why a release's manifest.json can't be used, or None if it can."""
+    if not isinstance(manifest, dict):
+        return "manifest.json is not a JSON object"
+    if manifest.get("schema") != MANIFEST_SCHEMA:
+        return (f"manifest.json schema {manifest.get('schema')!r}; this collector reads schema "
+                f"{MANIFEST_SCHEMA} (a newer MeshCore Collector may read it)")
+    if not isinstance(manifest.get("targets"), dict):
+        return "manifest.json has no targets"
+    return None
+
+
+def delta_bases(manifest: dict):
+    """(env, artifact) for each usable LoRa OTA delta base in a schema-1 manifest. Entries
+    that aren't one (no base_hash: .uf2, .zip, logs) or are malformed are left out; the
+    file name must be a plain .hex name, since it names a file in the cache."""
+    for env, info in manifest["targets"].items():
+        if not isinstance(info, dict) or not isinstance(info.get("artifacts"), list):
+            continue
+        for a in info["artifacts"]:
+            if not isinstance(a, dict) or "base_hash" not in a:
+                continue
+            f = a.get("file")
+            if (isinstance(a["base_hash"], str) and BASE_HASH.fullmatch(a["base_hash"])
+                    and a.get("variant") in VARIANTS and isinstance(f, str) and f.endswith(".hex")
+                    and f == os.path.basename(f) and f not in (".hex", "..hex")):
+                yield env, a
+            else:
+                log.warning("manifest artifact skipped: %r", {k: a.get(k) for k in ("file", "variant", "base_hash")})
+
+
 def version_key(label: str) -> Optional[tuple]:
     """Sort key for a firmware version label, or None if it isn't one."""
     m = VERSION.match(label or "")
@@ -200,7 +238,8 @@ class Updates:
         self.latest: dict[tuple[str, str], Image] = {}      # (env, variant) -> newest release image
         self.by_tag: dict[str, dict[tuple[str, str], Image]] = {}   # release -> its images, for pinning
         self.release_list: list[dict] = []                   # newest first: tag, version, published
-        self.status: dict = {"checked": None, "error": None, "latest_tag": None, "releases": 0}
+        self.status: dict = {"checked": None, "error": None, "latest_tag": None, "releases": 0, "skipped": []}
+        self._skipped: dict[str, str] = {}      # release tag -> why its manifest can't be used
         self._last_check = 0.0
         self._manifests: dict[str, dict] = {}                # tag -> manifest (cached)
         self._assets: dict[tuple[str, str], str] = {}        # (tag, file) -> GitHub asset API url
@@ -299,23 +338,31 @@ class Updates:
                 for a in rel.get("assets", []):
                     if a.get("url"):
                         self._assets[(tag, a["name"])] = a["url"]
-                if tag not in self._manifests and any(a["name"] == "manifest.json" for a in rel.get("assets", [])):
-                    self._manifests[tag] = json.loads(await self._download(http, tag, "manifest.json"))
+                if (tag not in self._manifests and tag not in self._skipped
+                        and any(a["name"] == "manifest.json" for a in rel.get("assets", []))):
+                    try:
+                        manifest = json.loads(await self._download(http, tag, "manifest.json"))
+                    except ValueError as e:                 # not JSON (UnicodeDecodeError is one)
+                        manifest, problem = None, f"manifest.json is not valid JSON ({e})"
+                    else:
+                        problem = manifest_problem(manifest)
+                    if problem:
+                        self._skipped[tag] = problem
+                        log.warning("release %s skipped: %s", tag, problem)
+                    else:
+                        self._manifests[tag] = manifest
             releases.sort(key=lambda r: release_order(r, self._manifests.get(r["tag_name"])))
             for rel in releases:
                 tag = rel["tag_name"]
                 manifest = self._manifests.get(tag)
                 if manifest is None:
                     continue
-                for env, info in manifest.get("targets", {}).items():
-                    for a in info.get("artifacts", []):
-                        if not a.get("base_hash") or not a.get("variant"):
-                            continue
-                        img = Image(a["base_hash"], env, a["variant"], manifest.get("firmware_version", ""),
-                                    a["file"], tag=tag, published=rel.get("published_at") or rel.get("created_at", ""))
-                        by_hash[img.base_hash] = img     # a release beats an archive copy of the same image
-                        latest[(env, img.variant)] = img
-                        by_tag.setdefault(tag, {})[(env, img.variant)] = img
+                for env, a in delta_bases(manifest):
+                    img = Image(a["base_hash"], env, a["variant"], manifest.get("firmware_version", ""),
+                                a["file"], tag=tag, published=rel.get("published_at") or rel.get("created_at", ""))
+                    by_hash[img.base_hash] = img     # a release beats an archive copy of the same image
+                    latest[(env, img.variant)] = img
+                    by_tag.setdefault(tag, {})[(env, img.variant)] = img
                 if tag in by_tag:
                     release_list.insert(0, {"tag": tag, "version": manifest.get("firmware_version", ""),
                                             "url": rel.get("html_url", ""),
@@ -324,7 +371,9 @@ class Updates:
         newest = releases[-1]["tag_name"] if releases else None
         if newest != self.status["latest_tag"]:
             log.info("firmware releases: %d, newest %s; %d known images", len(releases), newest, len(by_hash))
-        self.status.update(latest_tag=newest, releases=len(releases))
+        present = {r["tag_name"] for r in releases}
+        self.status.update(latest_tag=newest, releases=len(releases),
+                           skipped=[{"tag": t, "reason": r} for t, r in self._skipped.items() if t in present])
 
     async def _local(self, img: Image) -> str:
         """Path to the image's .hex, downloading a release asset into the cache if needed."""

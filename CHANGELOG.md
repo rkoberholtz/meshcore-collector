@@ -7,6 +7,11 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ### Changed
 
+- Releases whose `manifest.json` has another schema than 1, or can't be read,
+  are skipped and listed under the release list with the reason, instead of
+  failing the whole release check. Image entries with a malformed `base_hash`
+  or variant, or a file name that isn't a plain `.hex` name, are ignored: the
+  file name names a file in the download cache.
 - Firmware versions with any build label are understood, not only Hazelwood's
   `-hz.U.L`: `-<label>.U.L` with a label of 1-8 lowercase letters (set in the
   firmware build's `site.toml`). Releases from another site's build of the
