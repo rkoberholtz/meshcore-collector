@@ -528,10 +528,9 @@ summary::marker { color: var(--muted); }
   <section data-panel="help" class="hidden helpdoc">
     <div class="card">
       <h2 id="help-top">Help</h2>
-      <p>The collector polls MeshCore repeaters and companions over the mesh through the companion radio attached to this
-        server, and writes what it learns to InfluxDB for Grafana. It can also install firmware updates on LoRa OTA repeaters.
-        Every <button class="qhelp" type="button" tabindex="-1" aria-hidden="true">?</button> in the app opens the matching
-        section here. The sections follow the menu.</p>
+      <p>The collector polls MeshCore repeaters and companions over the mesh, writes the results to InfluxDB for Grafana,
+        and can install firmware updates on LoRa OTA repeaters. Each
+        <button class="qhelp" type="button" tabindex="-1" aria-hidden="true">?</button> in the app opens its section here.</p>
       <nav class="toc" aria-label="Help contents">
         <div><a class="sec" href="#help/help-start">Getting started</a></div>
         <div><a class="sec" href="#help/help-sec-nodes">Nodes</a><span><a href="#help/help-nodes">Node list</a><a href="#help/help-nodes-groups">Groups</a>
@@ -556,19 +555,17 @@ summary::marker { color: var(--muted); }
     <div class="card" id="help-start">
       <h2>Getting started</h2>
       <ol class="howto">
-        <li><b>Radios → Add radio:</b> the radio attached to this server (USB, TCP or Bluetooth), with <i>Polls nodes</i>
-          ticked. It must run companion radio firmware. The header's <i>Poller</i> pill turns green when it is connected.</li>
-        <li><b>InfluxDB:</b> enter the database details and press <i>Test connection</i>. The <i>InfluxDB</i> pill turns green once points are going in.</li>
-        <li><b>Nodes → Add node:</b> pick repeaters and companions your radio has heard. A node must be in the radio's contact
-          list, which happens when the radio hears its advert.</li>
-        <li><b>Polling defaults:</b> set how often nodes are polled. 15 minutes suits most nodes.</li>
+        <li><b>Radios → Add radio:</b> the companion radio attached to this server (USB, TCP or Bluetooth), with
+          <i>Polls nodes</i> ticked.</li>
+        <li><b>InfluxDB:</b> enter the database details and press <i>Test connection</i>.</li>
+        <li><b>Nodes → Add node:</b> pick from the nodes your radio has heard. A node appears once the radio hears its advert.</li>
+        <li><b>Polling defaults:</b> how often to poll. 15 minutes suits most nodes.</li>
       </ol>
-      <p><b>The header pills</b> show the state of the <b>Poller</b> radio (the one that polls your nodes), the
-        <b>OTA</b> radio (the one that sends firmware updates: green when it is reachable, blue while an update runs) and
-        <b>InfluxDB</b>. Green is fine, red needs attention, grey is not set up. Hover one for details; click it to go to
-        its settings.</p>
-      <p class="muted">Changes apply at once, with no restart. They are saved to the server's <code>config.toml</code>, which can
-        also be edited by hand; the collector reloads it.</p>
+      <p><b>Header pills:</b> <b>Poller</b> (the radio that polls), <b>OTA</b> (the radio that sends updates) and
+        <b>InfluxDB</b>. Green is fine, red needs attention, blue is busy, grey is off or not set up. Hover one for details;
+        click it to open its settings.</p>
+      <p class="muted">Changes apply at once and are saved to the server's <code>config.toml</code>. Edits made to that
+        file by hand are picked up too.</p>
     </div>
 
     <div class="card" id="help-sec-nodes">
@@ -577,106 +574,75 @@ summary::marker { color: var(--muted); }
       <h3 id="help-nodes">Node list</h3>
       <p>Every repeater and remote companion the collector polls.</p>
       <dl>
-        <dt>Status</dt><dd><b>OK</b>: the last poll worked. <b>Failed</b>: it didn't; the reason is under the name.
-          <b>Polling…</b> / <b>Queued</b>: a poll is running or waiting for the radio. <b>Disabled</b>: not polled.</dd>
-        <dt>Battery</dt><dd>From the node's last status reply (or telemetry). <i>low power</i> means it is below the low-battery
-          threshold and is being polled less often; see <a href="#help/help-poll">Polling defaults</a>.</dd>
-        <dt>Last success, Next poll</dt><dd>When the node last answered, and when it is due next. Polls go one at a time
-          through the radio, so a busy mesh can delay them.</dd>
-        <dt>Poll now</dt><dd>Polls the node immediately (it uses airtime like any poll).</dd>
-        <dt>Firmware line</dt><dd>Under a repeater's name: the firmware it reports and, when release checks are on, its update
-          status. See <a href="#help/help-ota-releases">Release checks</a>.</dd>
-        <dt>Auto line</dt><dd>For a repeater on an automatic-update schedule: what that schedule is waiting for.</dd>
+        <dt>Status</dt><dd><b>OK</b>: the last poll worked. <b>Failed</b>: the reason is under the name.
+          <b>Polling…</b> / <b>Queued</b>: running, or waiting for the radio. <b>Disabled</b>: not polled.</dd>
+        <dt>Battery</dt><dd>From the last reply. <i>low power</i>: below the low-battery threshold, so polled less often
+          (see <a href="#help/help-poll">Polling defaults</a>).</dd>
+        <dt>Last success, Next poll</dt><dd>Polls go one at a time, so a busy mesh delays them.</dd>
+        <dt>Poll now</dt><dd>Polls the node right away.</dd>
+        <dt>Firmware line</dt><dd>The firmware a repeater reports and, with release checks on, its update status.</dd>
+        <dt>Auto line</dt><dd>What the repeater's automatic-update schedule is waiting for.</dd>
       </dl>
 
       <h3 id="help-nodes-groups">Groups</h3>
-      <p>Your own sections for the list, e.g. “My nodes” and “Neighbours”. Create, rename, reorder and delete them with
-        <b>Groups</b>; put a node in one from its <b>Edit</b> dialog. Click a group's header to fold it. Ungrouped nodes come
-        last. Deleting a group leaves its nodes ungrouped.</p>
-      <p>Grouped nodes' InfluxDB points carry a <code>group</code> tag with the group's name, from the time they were grouped
-        on; the Grafana dashboards have a matching <i>Group</i> dropdown.</p>
+      <p>Your own sections for the list. Manage them with <b>Groups</b>; put a node in one from its <b>Edit</b> dialog.
+        Deleting a group leaves its nodes ungrouped. Grouped nodes' InfluxDB points carry a <code>group</code> tag, which the
+        Grafana <i>Group</i> filter uses.</p>
 
       <h3 id="help-node-editor">Adding and editing nodes</h3>
       <dl>
-        <dt>Repeater or Companion</dt><dd>A repeater gives status counters, telemetry and its neighbour list, after a login.
-          A companion (someone's chat node) only answers telemetry requests.</dd>
-        <dt>Pick a node</dt><dd>Fills in the details of a node your radio has heard. You can also type them.</dd>
-        <dt>Name</dt><dd>Must match the node's advert name unless a public key prefix is set. It is also the label in InfluxDB
-          and Grafana, so renaming a node starts a new series there.</dd>
-        <dt>Password</dt><dd>Repeaters only. The guest password (or blank, if the repeater allows it) gives status, basic
-          telemetry and neighbours. The admin password adds extra sensor channels, on-device history and firmware updates.
-          Passwords are never sent back to the browser.</dd>
-        <dt>Public key prefix</dt><dd>A few hex characters of the node's key, to tell apart two nodes with the same name.</dd>
-        <dt>Group</dt><dd>Where it appears in the Nodes list; see <a href="#help/help-nodes-groups">Groups</a>.</dd>
-        <dt>Status, Telemetry, Neighbours</dt><dd>Which requests to make. Each costs airtime; neighbours is the largest reply.</dd>
-        <dt>Backfill gaps from on-device history</dt><dd>keymind/Cascade firmware keeps battery voltage and temperature every
-          30 minutes for 7 days. With the admin password, the collector reads back the part it missed after an outage. A reboot
-          clears that history.</dd>
-        <dt>Companion telemetry</dt><dd>A companion answers only if its owner shares telemetry (with everyone, or with your
-          contact), it has this server's radio in its contacts, and it is on and in range. Marking you as a favourite isn't
-          enough. Use <a href="#help/help-companion-share">Let others add this companion</a> to get added.</dd>
-        <dt>Include location</dt><dd>Companions only: also requests GPS position, which records where the owner is. Only with
-          their agreement.</dd>
-        <dt>Overrides</dt><dd>Per-node values for the polling interval and low-battery thresholds; blank uses the
-          <a href="#help/help-poll">defaults</a>. Use low battery 0 for mains-powered nodes.</dd>
+        <dt>Repeater or Companion</dt><dd>A repeater gives status, telemetry and neighbours after a login. A companion
+          (someone's chat node) only answers telemetry requests.</dd>
+        <dt>Pick a node</dt><dd>Fills in the details of a node your radio has heard.</dd>
+        <dt>Name</dt><dd>Must match the node's advert name unless a public key prefix is set. It labels the data in InfluxDB,
+          so renaming starts a new series.</dd>
+        <dt>Password</dt><dd>Repeaters only. The guest password (or blank) gives status, telemetry and neighbours; the admin
+          password adds extra sensors, on-device history and firmware updates. Passwords are never sent back to the browser.</dd>
+        <dt>Public key prefix</dt><dd>A few hex characters of the node's key, to tell apart nodes with the same name.</dd>
+        <dt>Group</dt><dd>Its section in the list; see <a href="#help/help-nodes-groups">Groups</a>.</dd>
+        <dt>Status, Telemetry, Neighbours</dt><dd>Which requests to make. Each costs airtime; neighbours costs the most.</dd>
+        <dt>Backfill gaps from on-device history</dt><dd>keymind/Cascade firmware keeps a week of battery and temperature
+          readings. With the admin password, the collector reads back what it missed. A reboot clears that history.</dd>
+        <dt>Companion telemetry</dt><dd>A companion answers only if its owner shares telemetry with you and has this server's
+          radio as a contact. See <a href="#help/help-companion-share">Let others add this companion</a>.</dd>
+        <dt>Include location</dt><dd>Companions only: also records the owner's GPS position. Only with their agreement.</dd>
+        <dt>Overrides</dt><dd>Per-node poll interval and low-battery values; blank uses the
+          <a href="#help/help-poll">defaults</a>. Set low battery to 0 for mains-powered nodes.</dd>
       </dl>
 
       <h3 id="help-node-config">Repeater settings (Manage)</h3>
-      <p><b>Manage</b>, next to a repeater in the Nodes list, opens the settings the repeater keeps in
-        its own firmware: name and location, radio and routing, adverts, power saving, bridge, GPS and
-        regions. These live on the node; the collector's own settings for the node are under <b>Edit</b>.</p>
+      <p><b>Manage</b> edits the settings stored on the repeater itself. The collector's own settings for the node are under
+        <b>Edit</b>.</p>
       <dl>
-        <dt>Read when</dt><dd>The window shows the settings as the node reported them the last time they were
-          read (“Read 3 min ago”); nothing is fetched in the background, so they are that old. <b>Refresh</b>
-          reads all of them: one CLI command at a time, so a few minutes over the mesh, with a progress bar.
-          The node's normal polls wait until it is done. You can close the window while it runs and come back
-          to it. The <b>↻</b> next to a setting reads just that one, which takes a few seconds.</dd>
-        <dt>Firmware</dt><dd>Which firmware the node runs, when it isn't stock MeshCore. Choosing a variant
-          adds that build's settings — Keymind's Cascade brings 84: a second radio profile, direct and flood
-          retry tuning, its own radio and duty-cycle features, mesh clock correction, battery and power
-          management, operating hours, guest access, MQTT and the RS232 bridge. Settings the node answers
-          <code>??:</code> for are hidden; nothing else changes.</dd>
-        <dt>Extra settings</dt><dd>Any other setting the firmware has, by its CLI name, separated by commas.
-          Each is read with <code>get &lt;name&gt;</code>, written with <code>set &lt;name&gt; &lt;value&gt;</code>
-          and shown as plain text. <b>Save and read the new ones</b> stores them in the collector's config for
-          the node and reads what it just gained.</dd>
-        <dt>Console</dt><dd>Anything the window doesn't cover, at the node's own CLI: <code>get tx</code>,
-          <code>ver</code>, <code>stats</code>, <code>set advert.interval 240</code>, <code>clear stats</code>.
-          One command at a time, over the mesh, and it queues behind a settings read. The reply comes back
-          verbatim; a <code>set</code> of a known setting is read back so the list stays true. Passwords and
-          keys are refused, so nothing secret can be printed into this browser.</dd>
-        <dt>Saving</dt><dd>Every setting has its own <b>Save</b>. The collector writes it, reads it back and shows
-          what the node reports, which is what counts: the firmware rounds some of them (advert intervals to
-          even minutes, AGC reset to multiples of 4, duty cycle through the airtime factor). A refusal is shown
-          under that setting.</dd>
-        <dt>Not on this firmware</dt><dd>Settings the node doesn't have — older firmware, or no bridge, GPS or
-          battery ADC on the board — are counted at the bottom of the window and hidden until you tick
-          <i>Show the … settings this firmware doesn't have</i>.</dd>
-        <dt>Passwords</dt><dd>The guest password and bridge secret are never sent to the browser: the field shows
-          that one is stored, and typing a new one replaces it.</dd>
-        <dt>Careful</dt><dd>New radio settings take the node off the mesh until it is rebooted onto the new channel;
-          forwarding off stops it relaying; a new name is the identity this collector matches, so update the
-          node's entry if it stops being found. All three ask first.</dd>
-        <dt>Export</dt><dd>A JSON file of the settings as last read, with the CLI commands that would set them.
-          Passwords are left out.</dd>
-        <dt>What isn't here</dt><dd>The admin password (it is what this collector logs in with), the private key,
-          the ACL and the region tree (serial-only or interactive).</dd>
+        <dt>Read when</dt><dd>Settings show as last read; nothing is fetched in the background. <b>Refresh</b> reads them
+          all, which takes a few minutes over the mesh, and the node's polls wait until it is done. <b>↻</b> reads one.</dd>
+        <dt>Firmware</dt><dd>Pick the node's firmware if it isn't stock MeshCore, to add that build's settings (Keymind
+          Cascade adds 84). Settings the node doesn't know are hidden.</dd>
+        <dt>Extra settings</dt><dd>Any other setting, by CLI name, comma-separated. Read with <code>get</code>, written
+          with <code>set</code>.</dd>
+        <dt>Console</dt><dd>Runs one CLI command on the node, e.g. <code>ver</code> or <code>stats</code>. Commands that
+          would show passwords or keys are refused.</dd>
+        <dt>Saving</dt><dd>Each setting has its own <b>Save</b>. The value is read back and shown as the node reports it;
+          the firmware rounds some values.</dd>
+        <dt>Not on this firmware</dt><dd>Settings the node lacks are counted at the bottom of the window; tick the box there
+          to show them.</dd>
+        <dt>Passwords</dt><dd>The guest password and bridge secret are never shown; typing a new one replaces it.</dd>
+        <dt>Careful</dt><dd>Radio settings, forwarding and the name ask first: each can take the node off the mesh or stop
+          the collector finding it.</dd>
+        <dt>Export</dt><dd>The settings as JSON, with the CLI commands to restore them. Passwords are left out.</dd>
+        <dt>What isn't here</dt><dd>The admin password (the collector logs in with it) and the private key.</dd>
       </dl>
 
       <h3 id="help-ota-progress">Firmware update card</h3>
-      <p>While an update runs, a card above the Nodes list shows it. One update runs at a time.</p>
+      <p>Shown above the Nodes list while an update runs. One update runs at a time.</p>
       <dl>
-        <dt>Milestones</dt><dd><b>Prepare</b> (checks and arming), <b>Rehearsal</b> or <b>Link check</b> (see
-          <a href="#help/help-ota-install">Installing an update</a>), <b>Transfer</b> (blocks sent / total), <b>Install</b>
-          (the node checks and applies the image) and <b>Verify</b> (the node reboots and confirms the new image on the
-          normal channel).</dd>
-        <dt>Waiting for queued radio commands</dt><dd>If a node didn't confirm the command that returns it to the normal
-          channel, a late copy of that command could still be sent and cut the next OTA window short. The updater then waits
-          about two hours before anything can use the OTA channel. Nothing needs doing.</dd>
-        <dt>Cancel</dt><dd>Returns the node and the OTA radio to their normal channel first. A partial transfer resumes
-          next time.</dd>
-        <dt>Updater output</dt><dd>Key steps, or everything with <i>Show all output</i>. The full log is kept in the run
-          folder and in <a href="#help/help-ota-history">Update history</a>.</dd>
+        <dt>Milestones</dt><dd><b>Prepare</b>, <b>Rehearsal</b> or <b>Link check</b>, <b>Transfer</b> (blocks sent),
+          <b>Install</b>, and <b>Verify</b> (the node reboots and reports the new image).</dd>
+        <dt>Waiting for queued radio commands</dt><dd>A node didn't confirm its return to the normal channel, so the OTA
+          channel stays unused for about two hours in case a late copy of that command arrives. Nothing needs doing.</dd>
+        <dt>Cancel</dt><dd>Returns the node and the OTA radio to their normal channel.</dd>
+        <dt>Updater output</dt><dd>Key steps, or everything with <i>Show all output</i>. The full log stays in
+          <a href="#help/help-ota-history">Update history</a>.</dd>
       </dl>
     </div>
 
@@ -684,51 +650,39 @@ summary::marker { color: var(--muted); }
       <h2>Radios</h2>
 
       <h3 id="help-radios">Radios and roles</h3>
-      <p>Every radio the collector uses, each with its roles. <b>Polls nodes</b>: the radio that polls your repeaters and
-        companions (one radio). <b>Sends OTA updates</b>: the radio that sends firmware updates (at most one). One radio can
-        do both; see <a href="#help/help-radio-shared">One radio for both</a>. Each row shows the connection, whether the
-        polling radio is connected, and whether the radio can send updates. <b>Check</b> runs that check again.</p>
+      <p>Each radio has roles: <b>Polls nodes</b> (one radio) and <b>Sends OTA updates</b> (at most one). One radio can do
+        both. <b>Check</b> tests again whether a radio can send updates.</p>
 
       <h3 id="help-radio-editor">Adding a radio</h3>
       <dl>
-        <dt>Name</dt><dd>Your label for it.</dd>
-        <dt>Connection</dt><dd><b>USB serial</b>: prefer a <code>/dev/serial/by-id/…</code> path, which survives reboots and
-          re-plugging; opening it may reset an ESP32. <b>TCP</b>: IP address and port of a companion on the network (WiFi or
-          Ethernet). <b>Bluetooth LE</b>: address and PIN. While the collector is connected, the phone app can't use the
-          same radio.</dd>
-        <dt>IP address for updates</dt><dd>USB radios only, and only to send updates: the update itself (port 5001) and the
-          radio's console (5002) always go over the network.</dd>
+        <dt>Connection</dt><dd><b>USB serial</b>: use a <code>/dev/serial/by-id/…</code> path, which survives re-plugging.
+          <b>TCP</b>: address and port. <b>Bluetooth LE</b>: address and PIN. The phone app can't use the radio while the
+          collector is connected.</dd>
+        <dt>IP address for updates</dt><dd>USB radios that send updates: the update (port 5001) and the radio's console
+          (5002) go over the network.</dd>
         <dt>Roles</dt><dd>Ticking a role another radio has moves it to this one.</dd>
       </dl>
 
       <h3 id="help-radio-check">The OTA check</h3>
-      <p>When a radio is saved, and daily for the OTA radio, the collector checks whether it can send updates, so a problem
-        shows here instead of during an update. It needs a Full Companion with the LoRa OTA firmware, controlled over USB or
-        TCP port 5000, with its console on port 5002: the console must belong to the same radio and support the temporary
-        OTA channel. Bluetooth radios, other TCP ports (e.g. a virtual companion) and USB radios without an IP address can't
-        send updates; those are known from the settings, without contacting the radio. <i>Couldn't check</i> means the
-        radio didn't answer. The check runs again before every update.</p>
+      <p>Runs when a radio is saved, daily, and before every update. To send updates, a radio must be a Full Companion with
+        LoRa OTA firmware, controlled over USB or TCP port 5000, with its console on port 5002. Bluetooth radios can't.
+        <i>couldn't check</i> means the radio didn't answer.</p>
 
       <h3 id="help-radio-shared">One radio for both</h3>
-      <p>A Full Companion can poll the nodes and send updates. While an update runs, the collector hands the radio to the
-        updater: polling, adverts and companion statistics pause (the Poller pill turns blue), and resume when the update
-        ends, also after a failure or Cancel. Nodes that came due meanwhile are polled right after. Grafana shows a gap, but
-        the counters are cumulative, so only detail is lost.</p>
+      <p>While an update runs, polling and adverts pause (the Poller pill turns blue) and resume when it ends, also after a
+        failure or Cancel. Grafana shows a gap, but counters are cumulative, so no totals are lost.</p>
 
       <h3 id="help-companion">Polling radio</h3>
-      <p>Live statistics of the polling radio, read over its local connection (no airtime): battery, uptime,
-        noise floor, last RSSI and SNR, packet and airtime counters (since the radio booted), and how many contacts it heard in
-        the last hour. Older firmware lacks some of them. <b>Reconnect</b> drops and reopens its connection.</p>
+      <p>Live statistics of the polling radio, read locally with no airtime. Older firmware lacks some.
+        <b>Reconnect</b> reopens its connection.</p>
 
       <h3 id="help-companion-share">Let others add this companion</h3>
-      <p>Other people's companions only answer contacts they know. <b>Send advert</b> announces this radio: <i>zero-hop</i>
-        reaches nodes in direct range and costs almost nothing; <i>flood</i> is repeated across the whole mesh and uses
-        everyone's airtime, so send it rarely. The automatic advert repeats one every 3–168 hours (repeaters default to 47 h).
-        The QR code and link are this radio's contact card for the other owner to scan or paste. They must then allow
-        telemetry for your contact.</p>
+      <p>Other people's companions only answer contacts they know. <b>Send advert</b>: <i>zero-hop</i> reaches nodes in
+        range; <i>flood</i> crosses the whole mesh, so send it rarely. Automatic adverts repeat every 3–168 hours. The owner
+        scans the QR code or pastes the link, then allows telemetry for your contact.</p>
 
       <h3 id="help-companion-contacts">Heard contacts</h3>
-      <p>Everything in the radio's contact list, with hops and when it last advertised. Use <b>Add</b> to start polling one.</p>
+      <p>The radio's contact list, with hops and last advert. <b>Add</b> starts polling one.</p>
     </div>
 
     <div class="card" id="help-sec-influx">
@@ -736,141 +690,116 @@ summary::marker { color: var(--muted); }
 
       <h3 id="help-influx">InfluxDB target</h3>
       <dl>
-        <dt>URL</dt><dd>Where InfluxDB listens, e.g. <code>http://192.168.1.10:8086</code>.</dd>
-        <dt>Organization, Bucket, Token</dt><dd>For InfluxDB 2.x and 3.x, as shown in its UI. For InfluxDB 1.8: organization
-          <code>-</code>, bucket <code>database/retention_policy</code> (or just the database), token
-          <code>username:password</code>.</dd>
-        <dt>Test connection</dt><dd>Writes one <code>meshcore_collector</code> point, so it proves the token can write, not
-          just connect.</dd>
-        <dt>Tiles</dt><dd>When the last write happened, how many points were written, and the last error.</dd>
+        <dt>URL</dt><dd>e.g. <code>http://192.168.1.10:8086</code>.</dd>
+        <dt>Organization, Bucket, Token</dt><dd>As shown in InfluxDB 2.x or 3.x. For 1.8: organization <code>-</code>,
+          bucket <code>database/retention_policy</code> (or just the database), token <code>username:password</code>.</dd>
+        <dt>Test connection</dt><dd>Writes one <code>meshcore_collector</code> point, so it proves the token can write.</dd>
+        <dt>Tiles</dt><dd>The last write, points written, and the last error.</dd>
       </dl>
 
       <h3 id="help-grafana">Grafana</h3>
-      <p>The collector ships two dashboards in its <code>grafana/</code> folder; import each under Dashboards → New → Import,
-        and import them again after an update. <b>MeshCore Mesh</b> shows one repeater in detail plus the companions;
-        <b>MeshCore Node Map</b> shows node positions. In both, <b>Group</b> limits the lists to your groups (<i>All</i>
-        includes ungrouped nodes).</p>
+      <p>Two dashboards ship in <code>grafana/</code>: <b>MeshCore Mesh</b> (nodes in detail) and <b>MeshCore Node Map</b>.
+        Import each under Dashboards → New → Import, and again after updating the collector. <b>Group</b> filters by your
+        groups.</p>
     </div>
 
     <div class="card" id="help-poll">
       <h2>Polling defaults</h2>
-      <p>These apply to every node unless the node's editor overrides them.</p>
+      <p>These apply to every node unless its editor overrides them.</p>
       <dl>
-        <dt>Poll interval</dt><dd>Each poll is 4–6 request/reply exchanges, repeated on every hop, in airtime shared with
-          everyone on the mesh. The counters are cumulative, so a longer interval loses detail, not totals. 900 s (15 min) is
-          a good default; 300 s for a close node, 1800–3600 s for distant nodes or a busy mesh.</dd>
-        <dt>Retries, Timeout</dt><dd>How often a request is retried, and how long to wait for each reply. Timeout 0 uses the
-          radio's own estimate, which grows with the number of hops.</dd>
-        <dt>Local companion stats</dt><dd>How often to read this server's radio statistics (no airtime). 0 turns it off.</dd>
-        <dt>Node locations</dt><dd>How often to record node positions from heard adverts, for the map dashboard (no
-          airtime). 0 turns it off.</dd>
-        <dt>Low-battery back-off</dt><dd>For solar nodes. Below <b>Low battery</b> a node is polled every <b>Low-power
-          interval</b> instead, skipping the ticked requests, until it reaches <b>Recover at</b>. Defaults 3500 / 3750 mV suit
-          a Li-ion cell; LiFePO4 is flatter, try 3200 / 3300. 0 disables it.</dd>
+        <dt>Poll interval</dt><dd>Each poll is a few request/reply exchanges, repeated on every hop. 900 s suits most
+          nodes; use longer for distant nodes or a busy mesh. Counters are cumulative, so longer intervals lose detail,
+          not totals.</dd>
+        <dt>Retries, Timeout</dt><dd>Retries per request, and how long to wait for each reply. Timeout 0 uses the radio's
+          estimate, which grows with hops.</dd>
+        <dt>Local companion stats</dt><dd>How often to read this server's radio (no airtime). 0 turns it off.</dd>
+        <dt>Node locations</dt><dd>How often to record node positions from adverts, for the map (no airtime). 0 turns it
+          off.</dd>
+        <dt>Low-battery back-off</dt><dd>Off unless <b>Low battery</b> is set. Below it, a node is polled every
+          <b>Low-power interval</b>, skipping the ticked requests, until it reaches <b>Recover at</b>. Try 3500 / 3750 mV
+          for Li-ion, 3200 / 3300 for LiFePO4.</dd>
       </dl>
     </div>
 
     <div class="card" id="help-sec-ota">
       <h2>OTA updates</h2>
-      <p>For repeaters with LoRa OTA firmware. The collector finds new builds in your firmware repository and sends them to
-        the nodes through a separate OTA radio, by hand or on a schedule.</p>
+      <p>For repeaters with LoRa OTA firmware. The collector finds new builds in your firmware repository and sends them
+        through the OTA radio, by hand or on a schedule.</p>
 
       <h3 id="help-ota-releases">Release checks</h3>
-      <p>The collector reads the CI releases from your repository, finds the image each repeater runs (using its admin
-        login), and builds a small <i>delta</i> from that image to the newest release. Nothing is sent to the nodes until
-        you install.</p>
+      <p>The collector reads your repository's releases, asks each repeater which image it runs (admin login), and builds a
+        small <i>delta</i> to the newest release. Nothing is sent until you install.</p>
       <dl>
-        <dt>Release list</dt><dd>The releases in your repository that carry a <code>manifest.json</code>, newest first:
-          the version, when it was published, and which of your nodes run it. A release a schedule is pinned to is marked.
-          The tag links to the release page. <b>Check now</b> re-reads the releases; it starts right away, even during a poll.</dd>
+        <dt>Release list</dt><dd>Releases with a <code>manifest.json</code>, newest first, and which nodes run each.
+          Releases whose manifest can't be used are listed below as skipped, with the reason. <b>Check now</b> reads them
+          again.</dd>
         <dt>Up to date</dt><dd>Runs the newest release (or the schedule's pinned one).</dd>
-        <dt>Update available</dt><dd>A newer release exists for the node. <b>Updates…</b> lists the releases it could
-          move to and how each can be installed; see <a href="#help/help-ota-install">Installing an update</a>.</dd>
+        <dt>Update available</dt><dd><b>Updates…</b> lists what the node can move to; see
+          <a href="#help/help-ota-install">Installing an update</a>.</dd>
         <dt>Unknown image</dt><dd>The running image isn't in any release, so no delta can be built.</dd>
-        <dt>No release, Update check failed</dt><dd>Nothing to compare with, or a download or delta-build error; the message
-          says which.</dd>
-        <dt>Allow installs from the web UI</dt><dd>Shows the <b>Updates…</b> buttons and allows automatic updates. With it
-          off, the collector only reports what is available.</dd>
-        <dt>Repository URL</dt><dd>The firmware build repository's address as your browser shows it, e.g.
-          <code>https://github.com/owner/name</code> or <code>http://git.example.com:3000/owner/name</code>. Each
-          release must carry the build's <code>manifest.json</code>.</dd>
-        <dt>Provider</dt><dd>What serves it: GitHub (set automatically for github.com; choose it for GitHub
-          Enterprise) or Gitea / Forgejo.</dd>
-        <dt>Token</dt><dd>Only needed for a private repository; read access to its releases is enough.</dd>
+        <dt>No release, Update check failed</dt><dd>Nothing to compare with, or an error; the message says which.</dd>
+        <dt>Allow installs from the web UI</dt><dd>Shows the <b>Updates…</b> buttons and allows automatic updates. Off,
+          the collector only reports.</dd>
+        <dt>Repository URL</dt><dd>As your browser shows it, e.g. <code>https://github.com/owner/name</code>.</dd>
+        <dt>Provider</dt><dd>GitHub (automatic for github.com) or Gitea / Forgejo.</dd>
+        <dt>Token</dt><dd>Only for a private repository; read access is enough.</dd>
       </dl>
 
       <h3 id="help-ota-defaults">Install defaults</h3>
-      <p>Updates are sent by the radio with the <b>Sends OTA updates</b> role under <a href="#help/help-radios">Radios</a>;
-        the line at the top names it and its state. If it can't send updates, a notice at the top of the OTA updates page
-        says why. The node being updated isn't polled while its update runs.</p>
+      <p>Updates go out through the radio with the <b>Sends OTA updates</b> role. If it can't send, a notice at the top of
+        the page says why. A node isn't polled while it is being updated.</p>
       <dl>
-        <dt>Method</dt><dd><b>Temporary channel</b> (tempradio) moves the node itself to the OTA channel for the window:
-          it is off the normal mesh until the update ends, and a failure can leave a long wait before it is back.
-          <b>Second radio profile</b> (tempradio2) keeps the node on its normal channel and adds the OTA channel as a
-          temporary second profile, so it keeps repeating mesh traffic and stays reachable if anything goes wrong. It
-          needs firmware with tempradio2, and the OTA radio must hear the node directly on the OTA channel (any route
-          it has learned through other repeaters is set aside for the run and put back afterwards); relayed updates use
-          the temporary channel. This sets the default; the Install dialog and each schedule can choose otherwise.</dd>
-        <dt>OTA channel</dt><dd><code>frequency,bw,sf,cr</code>, e.g. <code>909.5,500,5,5</code>. Each method has its own;
-          a higher spreading factor (SF) is slower but reaches weaker links. The second-profile default is SF7, where the
-          node can switch between both channels in time.</dd>
-        <dt>Window</dt><dd>How long (20–720 minutes) the OTA channel stays in use. It must cover the whole transfer; the
-          radios return to normal on their own when it ends.</dd>
+        <dt>Method</dt><dd><b>Second radio profile</b> (tempradio2): the node stays on its normal channel and adds the OTA
+          channel, so it keeps repeating and stays reachable. It needs tempradio2 firmware and a direct link from the OTA
+          radio. <b>Temporary channel</b> (tempradio): the node moves to the OTA channel and is off the mesh until the update
+          ends; relayed updates need it. The Install dialog and each schedule can choose otherwise.</dd>
+        <dt>OTA channel</dt><dd><code>frequency,bw,sf,cr</code>; each method has its own. A higher SF is slower but reaches
+          weaker links.</dd>
+        <dt>Window</dt><dd>20–720 minutes; it must cover the whole transfer. The radios return to normal on their own when
+          it ends.</dd>
       </dl>
 
       <h3 id="help-ota-install">Installing an update</h3>
-      <p><b>Updates…</b> on a node lists the releases newer than the one it runs (up to ten, newest first). Pick one; the
-        install defaults are then filled in, and changes there apply to that run only.</p>
+      <p><b>Updates…</b> lists up to ten newer releases. Options changed there apply to that run only.</p>
       <dl>
-        <dt>Available updates</dt><dd>Each release says how it can reach the node. <b>LoRa OTA</b>: a delta fits the node's
-          in-place staging space (its size is shown) and it can be sent from here. <b>Bluetooth DFU</b>: the delta is too
-          big, or the node's bootloader can't apply deltas (or its OTA storage wasn't checked yet); install it over
-          Bluetooth instead. <b>LoRa OTA in N steps</b>: the release is too big for one delta, but a chain through the
-          releases in between fits (each step's size is shown); picking it installs the steps one after the other
-          with the same options, each once the one before is installed and verified. A failed or cancelled step stops
-          the rest; Cancel between steps drops the steps not started. Opening the list builds any delta not built yet, so it can take a moment.</dd>
-        <dt>Method</dt><dd>As under <a href="#help/help-ota-defaults">Install defaults</a>.</dd>
-        <dt>Relay</dt><dd>For a node the OTA radio barely reaches: a repeater that hears both well forwards the transfer. It
-          also moves to the OTA channel, needs the same admin password, and must have forwarding on. If it is off, the dialog
-          offers to turn it on for the update; it is set back afterwards. Temporary channel only.</dd>
-        <dt>Rehearsal, Link check</dt><dd>A temporary-channel update first tests the link on the OTA channel for 3
-          minutes. A second-profile update instead checks that the node sees the update offered on its second profile.
-          If either fails, everything returns to normal and nothing is transferred.</dd>
-        <dt>Install anyway</dt><dd>Shown when both builds predate the <code>-hz.U.L</code> version scheme, so the collector
-          can't tell which is newer.</dd>
+        <dt>Available updates</dt><dd><b>LoRa OTA</b>: the delta fits (size shown). <b>LoRa OTA in N steps</b>: too big in
+          one go, but a chain through the releases in between fits; the steps run in turn, and a failure stops the rest.
+          <b>Bluetooth DFU</b>: too big, or the bootloader can't apply deltas; install over Bluetooth. Opening the list
+          builds any missing deltas, so it can take a moment.</dd>
+        <dt>Relay</dt><dd>Temporary channel only. A repeater that hears both well forwards the transfer. It needs the same
+          admin password and forwarding on; the dialog can turn forwarding on for the run.</dd>
+        <dt>Rehearsal, Link check</dt><dd>Before any transfer, a temporary-channel update tests the link for 3 minutes; a
+          second-profile update checks that the node sees the update. If either fails, nothing is sent.</dd>
+        <dt>Install anyway</dt><dd>Shown when the collector can't tell which build is newer: the versions lack a
+          <code>-label.U.L</code> suffix such as <code>-hz.933.1</code>.</dd>
       </dl>
 
       <h3 id="help-ota-auto">Automatic updates</h3>
-      <p>Schedules let repeaters update on their own. When <b>Install updates automatically</b> is on, the collector starts a
-        node's update when all of these hold: its schedule's window is open, nothing else is updating, the update is a real
-        upgrade, the release is old enough, and the canary (if any) already runs it. It uses the install defaults.</p>
+      <p>With <b>Install updates automatically</b> on, a node updates when its schedule's window is open, nothing else is
+        updating, the release is a real upgrade and old enough, and the canary (if any) runs it. It uses the install
+        defaults.</p>
       <dl>
-        <dt>Days, May start from, Until</dt><dd>The weekly window in the collector's time zone. An update may only start in
-          the window, but it can finish after it. An end before the start means the next day.</dd>
-        <dt>Release age</dt><dd>A release must be this many hours old before it is installed, so a bad build can be pulled
-          first.</dd>
-        <dt>Release</dt><dd><i>Newest release</i> follows new builds. Pinning a release holds the rollout there until you
-          change it. Nodes already on a newer build are left alone; nothing is downgraded.</dd>
-        <dt>Canary</dt><dd>A node that must run the release before the others get it. It can be on the same schedule; it then
-          updates first and the rest follow in the same window.</dd>
-        <dt>Nodes</dt><dd>The repeaters on the schedule, each direct or via a relay. A node can be on one schedule only.</dd>
-        <dt>Method</dt><dd>How the schedule's updates are sent: the default, or a method of its own (see
-          <a href="#help/help-ota-defaults">Install defaults</a>). Relayed nodes always use the temporary channel.</dd>
-        <dt>Failures</dt><dd>Each node gets one try per window. A failed or cancelled automatic update is retried in the next
-          window; after two in a row the node is <b>Paused</b> until you press <b>Resume</b> or install it by hand.</dd>
-        <dt>Statuses</dt><dd><b>OTA radio not ready</b>: see the notice at the top of the page. <b>Waiting</b>: for the next window. <b>Release too new</b>: still within the release age.
-          <b>Waiting for canary</b>. <b>Install by hand</b>: the collector can't confirm it is an upgrade.
-          <b>Up to date</b> / <b>Nothing to do</b>. <b>Paused</b>.</dd>
+        <dt>Days, May start from, Until</dt><dd>The weekly window, in the collector's time zone. Updates start inside it
+          but may finish later. An end before the start means the next day.</dd>
+        <dt>Release age</dt><dd>Hours a release must wait first, so a bad build can be pulled.</dd>
+        <dt>Release</dt><dd>The newest release, or a pinned one. Nothing is downgraded.</dd>
+        <dt>Canary</dt><dd>Must run the release before the other nodes get it. On the same schedule, it goes first.</dd>
+        <dt>Nodes</dt><dd>The schedule's repeaters, each direct or via a relay. A node can be on one schedule only.</dd>
+        <dt>Method</dt><dd>The default or the schedule's own. Relayed nodes use the temporary channel.</dd>
+        <dt>Failures</dt><dd>One try per node per window. After two failures in a row the node is <b>Paused</b> until you
+          press <b>Resume</b> or install by hand.</dd>
+        <dt>Statuses</dt><dd><b>Waiting</b> (for the window), <b>Release too new</b>, <b>Waiting for canary</b>,
+          <b>Starting</b> / <b>Updating now</b>, <b>Install by hand</b> (can't confirm it's an upgrade), <b>OTA radio not
+          ready</b> (see the notice), <b>Paused</b>, <b>Up to date</b> / <b>Nothing to do</b>, <b>Off</b>.</dd>
       </dl>
 
       <h3 id="help-ota-history">Update history</h3>
-      <p>Every update the collector has run, manual and automatic, newest first: the build it went from and to, who started
-        it (and which schedule), the method, the result and where it stopped, and how long it took. <b>Log</b> shows that
-        run's full output. A run cut short by a collector restart shows as <i>Interrupted</i>.</p>
+      <p>Every update, newest first: from and to, who started it, method, result, where it stopped and how long it took.
+        <b>Log</b> shows the full output. <i>Interrupted</i>: cut short by a collector restart.</p>
 
       <h3 id="help-ota-programs">Programs and folders</h3>
-      <p>The updater, its Python and tools, and the run folder. They can only be changed in the config file, so the web
-        password alone can't change what the collector runs.</p>
+      <p>The updater, its tools and the run folder. They can only be changed in the config file, so the web password alone
+        can't change what the collector runs.</p>
     </div>
 
     <div class="card" id="help-logs">
@@ -887,22 +816,21 @@ summary::marker { color: var(--muted); }
     <div class="card" id="help-trouble">
       <h2>Troubleshooting</h2>
       <dl>
-        <dt>A node shows Failed</dt><dd>Read the reason under its name. “No response” usually means it is out of range,
-          off, or its battery is flat; try again later or check the path in the radio's contacts. A login failure means the
+        <dt>A node shows Failed</dt><dd>“No response”: out of range, off or a flat battery. A login failure: the saved
           password is wrong.</dd>
-        <dt>A companion never answers</dt><dd>Its owner must share telemetry with your contact (not just favourite it), and
-          it must have this server's radio as a contact. Phones come and go, so some failures are normal.</dd>
-        <dt>A rehearsal fails</dt><dd>The link on the OTA channel didn't hold. Try a higher SF, a relay, or a better antenna
-          position. Nothing was transferred.</dd>
-        <dt>An automatic update is paused</dt><dd>Two automatic tries failed. Look at the runs in Update history, fix the
-          cause, then press Resume.</dd>
-        <dt>The InfluxDB pill is red</dt><dd>Hover it for the message, then use <i>Test connection</i> on the InfluxDB
-          page.</dd>
-        <dt>The Poller pill is red</dt><dd>Check the cable or network, then press <i>Reconnect</i> on the
-          Radios page. The phone app can't be connected to the same radio at the same time. Blue means it is lent to an
-          update.</dd>
+        <dt>A companion never answers</dt><dd>Its owner must share telemetry with your contact and have your radio as a
+          contact. Phones come and go, so some failures are normal.</dd>
+        <dt>An update fails</dt><dd>Open its <b>Log</b> in Update history. With the second-profile method, the error says
+          which radio failed: the node being updated or the OTA radio.</dd>
+        <dt>A rehearsal or link check fails</dt><dd>The link on the OTA channel didn't hold. Try a higher SF, a relay, or a
+          better antenna position. Nothing was sent.</dd>
+        <dt>An automatic update is paused</dt><dd>Two tries failed. Check Update history, fix the cause, then press
+          Resume.</dd>
+        <dt>The InfluxDB pill is red</dt><dd>Hover it for the error, then use <i>Test connection</i>.</dd>
+        <dt>The Poller pill is red</dt><dd>Check the cable or network, then press <i>Reconnect</i> under Radios. Close the
+          phone app if it holds the radio.</dd>
         <dt>The OTA pill is red</dt><dd>The OTA radio can't send updates or isn't reachable; the notice on the OTA updates
-          page and the radio's row under Radios say why.</dd>
+          page says why.</dd>
       </dl>
     </div>
   </section>

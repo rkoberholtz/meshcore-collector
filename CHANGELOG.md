@@ -5,6 +5,14 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ## Unreleased
 
+### Changed
+
+- Web UI help: shorter throughout, and corrected. Low-battery back-off is off by default (the
+  numbers were suggestions, not defaults); Cancel no longer promises the transfer resumes;
+  any `-<label>.U.L` version suffix counts, not only `-hz`; and it now covers skipped
+  releases, the Starting / Updating now / Off statuses, and update errors that name the
+  radio at fault.
+
 ## [2.3.0] - 2026-12-07
 
 ### Added
