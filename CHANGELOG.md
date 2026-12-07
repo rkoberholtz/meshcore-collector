@@ -5,6 +5,22 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ## Unreleased
 
+## [2.5.0] - 2026-12-07
+
+### Added
+
+- Help, OTA updates, "What you need": the firmware repository (its releases must carry a
+  `manifest.json` and the `.hex` images it lists; fork meshcore-hazelwood-firmware to get
+  one), flashing nodes once with the OTAFix bootloader and a release, admin passwords, the
+  OTA radio and the updater. The README gains "Setting up a firmware repository", with the
+  steps and what a release must contain.
+- An About page in the menu: the collector's version, when it started, the Python and
+  library versions, the source and changelog links and the license.
+  A build from a branch other than main says so in its version, e.g.
+  `v2.4.0-3-g7cb6615 (dev)`, and the changelog link opens the CHANGELOG of the
+  code that is running (its commit, or its release tag). install.sh records the
+  branch in a BRANCH file next to VERSION.
+
 ### Changed
 
 - Each node's Updates… list (which releases can go over LoRa, in one delta or in steps) is
@@ -29,20 +45,6 @@ versioning); each has a `.tar.gz` on the releases page.
 - README and the config example still described an **Install** button and an "Update
   ready" status; they now describe **Updates…**, its LoRa OTA / LoRa OTA in N steps /
   Bluetooth DFU options and the background work behind them.
-
-### Added
-
-- Help, OTA updates, "What you need": the firmware repository (its releases must carry a
-  `manifest.json` and the `.hex` images it lists; fork meshcore-hazelwood-firmware to get
-  one), flashing nodes once with the OTAFix bootloader and a release, admin passwords, the
-  OTA radio and the updater. The README gains "Setting up a firmware repository", with the
-  steps and what a release must contain.
-- An About page in the menu: the collector's version, when it started, the Python and
-  library versions, the source and changelog links and the license.
-  A build from a branch other than main says so in its version, e.g.
-  `v2.4.0-3-g7cb6615 (dev)`, and the changelog link opens the CHANGELOG of the
-  code that is running (its commit, or its release tag). install.sh records the
-  branch in a BRANCH file next to VERSION.
 
 ## [2.4.0] - 2026-12-07
 
