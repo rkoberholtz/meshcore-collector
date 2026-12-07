@@ -5,6 +5,8 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ## Unreleased
 
+## [2.4.0] - 2026-12-07
+
 ### Changed
 
 - A multi-step update shows the whole chain on the update card: "step 2 of 3" in the title,
