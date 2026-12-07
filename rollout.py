@@ -41,7 +41,8 @@ TEMP_RADIO = re.compile(r"^\d+(\.\d+)?,\d+(\.\d+)?,([5-9]|1[0-2]),[5-8]$")
 PROGRESS = re.compile(r"\[download\] passive source progress (\d+)/(\d+)")
 PHASE_TAG = re.compile(r"^\[([a-z-]+)\]")
 # hazelwood_repeater v1.18.0.2-hz.105.1 (core v1.18.0) / v1.18.0.2-hz.105.1 hazelwood (core ...)
-VERSION = re.compile(r"v(\d+)\.(\d+)\.(\d+)\.(\d+)(?:-hz\.(\d+)(?:\.(\d+))?)?")
+# hz is the firmware build's site label; other builds use their own (1-8 lowercase letters).
+VERSION = re.compile(r"v(\d+)\.(\d+)\.(\d+)\.(\d+)(?:-[a-z]{1,8}\.(\d+)(?:\.(\d+))?)?")
 INSTALLED = "Installed; waiting for the node to reboot and verify"
 # Names for the 64-hex keys in the runner output (the UI shows names): the runner's own
 # contact lines, and the OTA radio's identity line.
@@ -90,8 +91,8 @@ def drain_seconds(temp_radio: str) -> float:
 
 
 def version_key(text: str) -> Optional[tuple]:
-    """Sortable key for a Hazelwood version, or None if there is none in the text.
-    -hz.U.L counts upstream (U) and local (L) commits past the tag; builds from before
+    """Sortable key for a firmware version, or None if there is none in the text.
+    -<label>.U.L (e.g. -hz.U.L) counts upstream (U) and local (L) commits past the tag; builds from before
     that scheme say -hz.N, which sorts below every -hz.U.L of the same tag."""
     m = VERSION.search(text or "")
     if not m:

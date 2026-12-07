@@ -33,8 +33,9 @@ log = logging.getLogger("meshcore_influx.updates")
 # <env>-<full|reduced>-ota-<version>-<commit8>.hex, as build.sh names nRF52 images.
 HEX_NAME = re.compile(r"^(?P<env>.+?)-(?P<variant>full-ota|reduced-ota)-(?P<version>.+)-(?P<commit>[0-9a-f]{8})\.hex$")
 TOO_BIG = "exceeds the authenticated staging span"
-# v1.19.0.1-hz.111.1: upstream version, -hz.<upstream commits since that version's tag>.<local>
-VERSION = re.compile(r"v?(\d+(?:\.\d+)*)(?:-hz\.(\d+)(?:\.(\d+))?)?")
+# v1.19.0.1-hz.111.1: upstream version, -<label>.<upstream commits since that version's tag>.<local>.
+# The label is the firmware build's site label (hz for Hazelwood): 1-8 lowercase letters.
+VERSION = re.compile(r"v?(\d+(?:\.\d+)*)(?:-[a-z]{1,8}\.(\d+)(?:\.(\d+))?)?")
 
 
 def version_key(label: str) -> Optional[tuple]:

@@ -70,6 +70,15 @@ class VersionKey(unittest.TestCase):
                   "v1.19.0.1-hz.111.1", "v1.19.0.1-hz.111.2", "v1.19.0.1-hz.112.1", "v1.20"]
         self.assertEqual(sorted(labels, key=updates.version_key), labels)
 
+    def test_any_site_label(self):
+        """A fork's build label (site.toml) orders like -hz; upstream's own labels add nothing."""
+        self.assertEqual(updates.version_key("v1.19.0.1-pdx.111.2"), updates.version_key("v1.19.0.1-hz.111.2"))
+        labels = ["v1.19.0.1-pdx.100.1", "v1.19.0.1-pdx.111.1", "v1.19.0.1-pdx.111.2", "v1.19.0.2-pdx.3.1"]
+        self.assertEqual(sorted(labels, key=updates.version_key), labels)
+        self.assertEqual(updates.version_key("v1.19.0.1-halo-keymind-cascade-dev-d63a64a0"),
+                         updates.version_key("v1.19.0.1"))
+        self.assertEqual(updates.version_key("v1.19.0.1-toolongabc.5.1"), updates.version_key("v1.19.0.1"))
+
     def test_not_a_version(self):
         self.assertIsNone(updates.version_key(""))
         self.assertIsNone(updates.version_key("nightly"))

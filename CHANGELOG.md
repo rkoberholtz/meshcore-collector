@@ -5,6 +5,13 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ## Unreleased
 
+### Changed
+
+- Firmware versions with any build label are understood, not only Hazelwood's
+  `-hz.U.L`: `-<label>.U.L` with a label of 1-8 lowercase letters (set in the
+  firmware build's `site.toml`). Releases from another site's build of the
+  firmware are ordered and checked for upgrades the same way.
+
 ## [2.0.1] - 2026-12-06
 
 ### Changed
