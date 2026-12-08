@@ -5,6 +5,8 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ## Unreleased
 
+## [2.6.0] - 2026-12-08
+
 ### Added
 
 - Automatic updates go through LoRa-sized steps when a release is too big to send over
