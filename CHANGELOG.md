@@ -5,6 +5,12 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ## Unreleased
 
+### Fixed
+
+- When an automatic update is too big for one LoRa update and there are no LoRa-sized steps,
+  the node's schedule line now says why. If working out the steps failed, it shows the error
+  rather than "update over Bluetooth".
+
 ## [2.6.0] - 2026-12-08
 
 ### Added

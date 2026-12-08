@@ -854,7 +854,8 @@ summary::marker { color: var(--muted); }
         <dt>Canary</dt><dd>Must run the release before the other nodes get it. On the same schedule, it goes first.</dd>
         <dt>Too big for one LoRa update</dt><dd>When the releases in between give LoRa-sized steps (as in the Updates…
           dialog), the node goes through them in turn as one automatic update. Release age and canary apply to the final
-          release. Only the first step must start inside the window; the rest follow even after it closes.</dd>
+          release. Only the first step must start inside the window; the rest follow even after it closes. When there
+          are no such steps, the node's line says why; update it over Bluetooth.</dd>
         <dt>Nodes</dt><dd>The schedule's repeaters, each direct or via a relay. A node can be on one schedule only.</dd>
         <dt>Method</dt><dd>The default or the schedule's own. Relayed nodes use the temporary channel.</dd>
         <dt>Failures</dt><dd>One try per node per window. After two failures in a row the node is <b>Paused</b> until you

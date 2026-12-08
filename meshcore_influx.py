@@ -1852,10 +1852,12 @@ class Collector:
             return cs.update.get("current_tag", "") if cs else ""
 
         upd = self._auto_update_for(sched, st)
-        steps = self._lora_steps(name, upd.get("latest_tag", "")) if upd.get("status") == "needs_dfu" else None
+        steps, no_steps_why, steps_error = (self._lora_steps(name, upd.get("latest_tag", ""))
+                                            if upd.get("status") == "needs_dfu" else (None, "", ""))
         state, reason, until = au.evaluate(sched, name, upd,
                                            ro.is_upgrade(st.firmware, upd.get("latest_version", "")),
-                                           st.auto, clock, published, canary_tag, steps)
+                                           st.auto, clock, published, canary_tag, steps,
+                                           no_steps_why, steps_error)
         if state == "start" and self.ota_ready()["ok"] is False:
             state, reason, until = "radio", f"the OTA radio isn't ready: {self.ota_ready()['reason']}", None
         if not self.cfg.auto_update.enabled and state not in ("paused", "idle"):
@@ -1870,15 +1872,21 @@ class Collector:
                 "failures": st.auto.get("failures", 0), "paused": bool(st.auto.get("paused")),
                 "last": st.auto.get("last")}
 
-    def _lora_steps(self, name: str, tag: str) -> Optional[list]:
-        """The LoRa-sized steps to `tag` from the node's Updates… list ([] if there are none),
-        or None while that list is still being worked out (asked for here)."""
+    def _lora_steps(self, name: str, tag: str) -> tuple[Optional[list], str, str]:
+        """(steps, why there are none, error) for `tag`, from the node's Updates… list.
+        steps is [] when there are none, and None while that list is still being worked out
+        (asked for here) or when working it out failed (error)."""
         answer = self.update_options.result(name, self.update_options_key(name))
         if answer is None:
             self.want_update_options([name])
-            return None
+            return None, "", ""
+        if "error" in answer:
+            return None, "", answer["error"] or "unknown error"
         row = next((r for r in answer.get("releases", []) if r.get("tag") == tag), None)
-        return list(((row or {}).get("lora_path") or {}).get("hops") or [])
+        if row is None:
+            return [], f"{tag} is not in the Updates… list", ""
+        path = row.get("lora_path") or {}
+        return list(path.get("hops") or []), path.get("message", ""), ""
 
     @staticmethod
     def _auto_update_for(sched: "au.Schedule", st: RepeaterState) -> dict:

@@ -109,6 +109,51 @@ class Evaluate(unittest.TestCase):
     def test_pinned_release_too_big(self):
         self.assertEqual(self.run_eval(HOPS, release="build-b")[:2], ("start", "starting build-b in 2 steps"))
 
+    def test_no_steps_says_why(self):
+        sched = au.Schedule("S", ("mon",), "02:00", "05:00", nodes=(("N", ""),))
+        state, reason, _ = au.evaluate(sched, "N", {"status": "needs_dfu", "latest_tag": "build-b"}, True, {},
+                                       NOW, lambda tag: None, lambda node: "", [],
+                                       "no release in between to step through")
+        self.assertEqual(state, "idle")
+        self.assertIn("no LoRa-sized steps (no release in between to step through)", reason)
+
+    def test_failed_to_work_out_steps_says_so(self):
+        sched = au.Schedule("S", ("mon",), "02:00", "05:00", nodes=(("N", ""),))
+        state, reason, _ = au.evaluate(sched, "N", {"status": "needs_dfu", "latest_tag": "build-b"}, True, {},
+                                       NOW, lambda tag: None, lambda node: "", None, "", "motatool: boom")
+        self.assertEqual(state, "idle")
+        self.assertIn("couldn't work out LoRa-sized steps: motatool: boom", reason)
+        self.assertNotIn("Bluetooth", reason)
+
+
+class LoraSteps(unittest.TestCase):
+    """_lora_steps reads the node's Updates… list: (steps, why there are none, error)."""
+
+    def steps(self, answer):
+        col = mi.Collector.__new__(mi.Collector)
+        col.update_options = SimpleNamespace(result=lambda name, key: answer)
+        col.update_options_key = lambda name: "k"
+        col.asked = []
+        col.want_update_options = lambda names: col.asked.extend(names)
+        return col._lora_steps("N", "build-b"), col.asked
+
+    def test_not_worked_out_yet_asks_for_it(self):
+        self.assertEqual(self.steps(None), ((None, "", ""), ["N"]))
+
+    def test_error(self):
+        self.assertEqual(self.steps({"error": "motatool: boom"})[0], (None, "", "motatool: boom"))
+
+    def test_steps(self):
+        row = {"tag": "build-b", "lora_path": {"hops": HOPS, "message": ""}}
+        self.assertEqual(self.steps({"releases": [row]})[0], (HOPS, "", ""))
+
+    def test_no_steps_keeps_the_message(self):
+        row = {"tag": "build-b", "lora_path": {"hops": [], "message": "the bootloader can't apply deltas"}}
+        self.assertEqual(self.steps({"releases": [row]})[0], ([], "the bootloader can't apply deltas", ""))
+
+    def test_release_not_in_the_list(self):
+        self.assertEqual(self.steps({"releases": []})[0], ([], "build-b is not in the Updates… list", ""))
+
 
 class FakeUpdates:
     def __init__(self, hops=HOPS, first_status="ready"):

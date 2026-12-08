@@ -145,12 +145,14 @@ def window_id(start: dt.datetime) -> str:
 
 def evaluate(sched: Schedule, node: str, update: dict, upgrade: Optional[bool], auto: dict,
              now: dt.datetime, published: Callable[[str], Optional[dt.datetime]],
-             canary_tag: Callable[[str], str], steps: Optional[list] = None
+             canary_tag: Callable[[str], str], steps: Optional[list] = None,
+             no_steps_why: str = "", steps_error: str = ""
              ) -> tuple[str, str, Optional[dt.datetime]]:
     """(state, reason, until) for one assigned node. state "start" means start it now.
     `until` is when a waiting state may change by itself (soak end, next window).
     steps: for an update too big for one LoRa delta, the LoRa-sized steps to it (None: not
-    worked out yet; []: there are none)."""
+    worked out yet; []: there are none). no_steps_why: why there are none.
+    steps_error: working out the steps failed (steps is then None)."""
     if auto.get("paused"):
         return "paused", f"paused after {auto.get('failures', FAILURES_TO_PAUSE)} failed automatic updates in a row", None
     status, pin = update.get("status"), sched.release
@@ -159,10 +161,13 @@ def evaluate(sched: Schedule, node: str, update: dict, upgrade: Optional[bool], 
     if pin and status == "no_release":
         return "blocked", update.get("message") or f"pinned release {pin} not found", None
     tag = update.get("latest_tag", "")
+    if status == "needs_dfu" and steps_error:
+        return "idle", f"{tag} is too big for one LoRa update, and it couldn't work out LoRa-sized steps: {steps_error}", None
     if status == "needs_dfu" and steps is None:
         return "idle", f"{tag} is too big for one LoRa update; working out LoRa-sized steps", None
     if status == "needs_dfu" and not steps:
-        return "idle", f"{tag} is too big for one LoRa update, and there are no LoRa-sized steps; update over Bluetooth", None
+        why = f" ({no_steps_why})" if no_steps_why else ""
+        return "idle", f"{tag} is too big for one LoRa update, and there are no LoRa-sized steps{why}; update over Bluetooth", None
     if status not in ("ready", "needs_dfu"):
         return "idle", "no update package ready" + (f" ({status.replace('_', ' ')})" if status else ""), None
     if pin and upgrade is False:
