@@ -693,12 +693,13 @@ class Api:
                 raise web.HTTPBadRequest(text=f"{tag} is too big to send over LoRa; update {name} over Bluetooth")
             if (final := str(body.get("chain_to", "") or "")) and final != tag:
                 # A multi-step update: recompute the steps, and they must start with `tag`.
-                path = await self.col.updates.lora_path(st.ota, final)
-                hops = path.get("hops") or []
-                if not hops or hops[0]["tag"] != tag:
+                try:
+                    update, chain = await self.col.lora_chain(name, final)
+                except ValueError as e:
+                    raise web.HTTPBadRequest(text=f"no LoRa path to {final} through {tag}: {e}") from None
+                if chain[0]["tag"] != tag:
                     raise web.HTTPBadRequest(text=f"no LoRa path to {final} through {tag}: "
-                                                  f"{path.get('message') or 'the steps changed; reopen Updates…'}")
-                chain = [{"tag": h["tag"], "version": h["version"]} for h in hops]
+                                                  "the steps changed; reopen Updates…")
         try:
             minutes = body.get("temp_radio_minutes")
             minutes = None if minutes in (None, "") else int(minutes)

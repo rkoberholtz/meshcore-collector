@@ -852,10 +852,14 @@ summary::marker { color: var(--muted); }
         <dt>Release age</dt><dd>Hours a release must wait first, so a bad build can be pulled.</dd>
         <dt>Release</dt><dd>The newest release, or a pinned one. Nothing is downgraded.</dd>
         <dt>Canary</dt><dd>Must run the release before the other nodes get it. On the same schedule, it goes first.</dd>
+        <dt>Too big for one LoRa update</dt><dd>When the releases in between give LoRa-sized steps (as in the Updates…
+          dialog), the node goes through them in turn as one automatic update. Release age and canary apply to the final
+          release. Only the first step must start inside the window; the rest follow even after it closes.</dd>
         <dt>Nodes</dt><dd>The schedule's repeaters, each direct or via a relay. A node can be on one schedule only.</dd>
         <dt>Method</dt><dd>The default or the schedule's own. Relayed nodes use the temporary channel.</dd>
         <dt>Failures</dt><dd>One try per node per window. After two failures in a row the node is <b>Paused</b> until you
-          press <b>Resume</b> or install by hand.</dd>
+          press <b>Resume</b> or install by hand. A multi-step update is one try: a step that fails or doesn't start
+          counts once, and the next window carries on from the release the node reached.</dd>
         <dt>Statuses</dt><dd><b>Waiting</b> (for the window), <b>Release too new</b>, <b>Waiting for canary</b>,
           <b>Starting</b> / <b>Updating now</b>, <b>Install by hand</b> (can't confirm it's an upgrade), <b>OTA radio not
           ready</b> (see the notice), <b>Paused</b>, <b>Up to date</b> / <b>Nothing to do</b>, <b>Off</b>.</dd>
@@ -1561,12 +1565,16 @@ const AUTO_PILLS = {start: ["info", "Starting"], waiting: ["off", "Waiting"], so
 const when = ts => new Date(ts * 1000).toLocaleString([], {weekday: "short", hour: "2-digit", minute: "2-digit"});
 function autoDescribe(r) {
   const a = r.auto; if (!a) return null;
-  if (isUpdating(r.name) && status.rollout?.auto) return ["info", "Updating now", `automatic update (${a.schedule})`];
+  // Between two steps of a multi-step update nothing runs, but the update is still going.
+  const ro = status.rollout || {}, between = ro.node === r.name && !RO_BUSY.includes(ro.status) && !!ro.chain?.next && !ro.chain.error;
+  if ((isUpdating(r.name) || between) && ro.auto)
+    return ["info", "Updating now", `automatic update (${a.schedule})` + (ro.chain ? `, step ${ro.chain.step} of ${ro.chain.of}` : "")];
   const [cls, label] = AUTO_PILLS[a.state] || ["off", a.state];
   let why = a.reason;
   if (a.state === "soaking" && a.until) why += `; installable from ${when(a.until)}`;
   else if (a.state === "waiting" && a.until) why += ` (${when(a.until)})`;
   else if (a.state === "idle" && a.next_window) why += ` · next window ${when(a.next_window)}`;
+  if (a.steps && !["start", "idle", "paused"].includes(a.state)) why += ` · in ${a.steps} LoRa-sized steps`;
   if (a.state === "idle" && r.update?.status === "up_to_date") return ["ok", "Up to date", why];
   return [a.state === "idle" ? "off" : cls, label, why];
 }

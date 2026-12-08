@@ -9,13 +9,19 @@ update is ready and allowed:
     update "ready" and a real upgrade --> release older than soak_hours --> canary node
     already runs that release --> not paused, not yet tried in this window --> Rollout.start
 
+An update too big for one LoRa delta ("needs_dfu") goes the same way when the releases in
+between give LoRa-sized steps (Updates.lora_path): the steps run in turn as one automatic
+update. The soak time and the canary apply to the release at the end; the steps before it
+are older releases. Only the first step must start inside the window.
+
 A schedule can pin a release: its nodes then go to that release instead of the newest
 (a node already on a newer build is left alone; nothing is downgraded). The soak time and
 the canary apply to the pinned release.
 
 A run may start only inside the window; it can finish after it. A failed or cancelled
 automatic run is retried in the next window; after FAILURES_TO_PAUSE in a row the node is
-paused until it is resumed in the web UI or updated by hand.
+paused until it is resumed in the web UI or updated by hand. A multi-step update counts as
+one run: a step that fails, or doesn't start, is one failure.
 """
 
 import datetime as dt
@@ -139,9 +145,12 @@ def window_id(start: dt.datetime) -> str:
 
 def evaluate(sched: Schedule, node: str, update: dict, upgrade: Optional[bool], auto: dict,
              now: dt.datetime, published: Callable[[str], Optional[dt.datetime]],
-             canary_tag: Callable[[str], str]) -> tuple[str, str, Optional[dt.datetime]]:
+             canary_tag: Callable[[str], str], steps: Optional[list] = None
+             ) -> tuple[str, str, Optional[dt.datetime]]:
     """(state, reason, until) for one assigned node. state "start" means start it now.
-    `until` is when a waiting state may change by itself (soak end, next window)."""
+    `until` is when a waiting state may change by itself (soak end, next window).
+    steps: for an update too big for one LoRa delta, the LoRa-sized steps to it (None: not
+    worked out yet; []: there are none)."""
     if auto.get("paused"):
         return "paused", f"paused after {auto.get('failures', FAILURES_TO_PAUSE)} failed automatic updates in a row", None
     status, pin = update.get("status"), sched.release
@@ -149,9 +158,13 @@ def evaluate(sched: Schedule, node: str, update: dict, upgrade: Optional[bool], 
         return "idle", f"on the pinned release {pin}" if pin else "up to date", None
     if pin and status == "no_release":
         return "blocked", update.get("message") or f"pinned release {pin} not found", None
-    if status != "ready":
-        return "idle", "no update package ready" + (f" ({status.replace('_', ' ')})" if status else ""), None
     tag = update.get("latest_tag", "")
+    if status == "needs_dfu" and steps is None:
+        return "idle", f"{tag} is too big for one LoRa update; working out LoRa-sized steps", None
+    if status == "needs_dfu" and not steps:
+        return "idle", f"{tag} is too big for one LoRa update, and there are no LoRa-sized steps; update over Bluetooth", None
+    if status not in ("ready", "needs_dfu"):
+        return "idle", "no update package ready" + (f" ({status.replace('_', ' ')})" if status else ""), None
     if pin and upgrade is False:
         return "idle", f"runs a newer build than the pinned {pin}; left alone", None
     if upgrade is not True:
@@ -170,7 +183,7 @@ def evaluate(sched: Schedule, node: str, update: dict, upgrade: Optional[bool], 
         return "waiting", "waiting for the next window", sched.next_start(now)
     if auto.get("last", {}).get("window") == window_id(window[0]):
         return "waiting", "already tried in this window; next window", sched.next_start(window[1])
-    return "start", f"starting {tag}", None
+    return "start", f"starting {tag}" + (f" in {len(steps)} steps" if status == "needs_dfu" else ""), None
 
 
 def record_result(auto: dict, ok: bool, result: str) -> None:

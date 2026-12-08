@@ -19,6 +19,7 @@ class FakeCollector:
     _rollout_done = mi.Collector._rollout_done
     cancel_chain = mi.Collector.cancel_chain
     _end_chain = mi.Collector._end_chain
+    _auto_chain_stopped = mi.Collector._auto_chain_stopped
 
     def __init__(self, step=0, results=None):
         self.states, self.forwarding_restore, self.polled, self.next_started = {}, {}, [], 0

@@ -570,13 +570,20 @@ the first assigned node whose update is ready, using the OTA radio defaults, whe
 - the schedule's **canary**, if set, already runs that release. The canary can be on the
   same schedule; it is listed first, so it updates first and the rest follow in the same window.
 
+When the update is too big to send over LoRa in one go, the collector looks for
+LoRa-sized steps through the releases in between, as the Updates… dialog does, and goes
+through them in turn as one automatic update. The release age and the canary apply to the
+release at the end; only the first step has to start inside the window, and the rest follow
+even after it closes. Without such steps the node needs a Bluetooth update.
+
 A schedule can also **pin a release**: its nodes are then taken to that release instead of
 the newest one, so a rollout moves only when you change the pin. Nodes already on a newer
 build are left alone (nothing is downgraded), and the release age and canary apply to the
 pinned release. Manual installs from the Nodes tab still offer the newest release.
 
 Each node gets one try per window. A failed or cancelled automatic update is retried in
-the next window; after two in a row the node is **paused** until you press Resume (or a
+the next window (a multi-step one counts once, and carries on from the release the node
+reached); after two in a row the node is **paused** until you press Resume (or a
 manual install succeeds). A relay with forwarding off is turned on for the update and set
 back afterwards, as with the Updates… dialog. Each node's line in the Nodes tab says what
 its schedule is waiting for. The schedules are stored in `[auto_update]` in the config.

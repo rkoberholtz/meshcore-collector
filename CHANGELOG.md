@@ -5,6 +5,17 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ## Unreleased
 
+### Added
+
+- Automatic updates go through LoRa-sized steps when a release is too big to send over
+  LoRa in one go, as the Updates… dialog does. The steps run in turn as one automatic
+  update:
+  - The release age and the canary apply to the final release.
+  - Only the first step has to start inside the window.
+  - A step that fails or doesn't start counts as one failure.
+  The node's schedule line says when steps are needed, and shows "step N of M" while
+  the update runs.
+
 ### Fixed
 
 - Automatic updates no longer try to start another node while a multi-step update waits

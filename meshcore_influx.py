@@ -1514,10 +1514,11 @@ class Collector:
     async def start_rollout(self, name: str, temp_radio: str = "", allow_non_upgrade: bool = False,
                             temp_minutes: Optional[int] = None, relay_name: str = "",
                             update: Optional[dict] = None, method: str = "",
-                            chain: Optional[list] = None, _next_step: bool = False) -> None:
+                            chain: Optional[list] = None, auto: str = "", _next_step: bool = False) -> None:
         """Raises ValueError/RuntimeError with a user-readable message.
         chain: the steps of a multi-step update ([{tag, version}], this one first); each
-        later one starts on its own once the one before is installed and verified."""
+        later one starts on its own once the one before is installed and verified.
+        auto: the schedule that started it ("" = by hand); a chain's later steps keep it."""
         rpt = next((r for r in self.cfg.nodes if r.name == name), None)
         if rpt is None or rpt.kind != "repeater":
             raise ValueError(f"no repeater named {name!r}")
@@ -1558,15 +1559,31 @@ class Collector:
                 self._release_radio()
             raise
         self.rollout.state["polling_paused"] = shared
+        if auto:
+            self.rollout.state["auto"] = auto
         if chain:
             # started: when step 1 started; the card's total time, and the chain's id in history.
             self.chain = {"node": name, "steps": chain, "step": 0, "results": [],
                           "started": self.rollout.state["started"],
                           "params": {"temp_radio": temp_radio, "temp_minutes": temp_minutes,
-                                     "relay_name": relay_name, "method": method}}
+                                     "relay_name": relay_name, "method": method, "auto": auto}}
         if self.chain and self.chain["node"] == name:
             self._show_chain()
         self.wake.set()
+
+    async def lora_chain(self, name: str, final_tag: str) -> tuple[dict, list]:
+        """A multi-step update of `name` to `final_tag`, worked out from its running image:
+        the first step's update (ready to send) and the steps [{tag, version}]. Raises
+        ValueError saying why there is none."""
+        st = self.states[name]
+        path = await self.updates.lora_path(st.ota, final_tag)
+        hops = path.get("hops") or []
+        if not hops:
+            raise ValueError(f"no LoRa-sized steps to {final_tag}: {path.get('message') or 'none found'}")
+        update = await self.updates.check(st.ota, tag=hops[0]["tag"]) or {}
+        if update.get("status") != "ready":
+            raise ValueError(f"{hops[0]['tag']}: {update.get('message') or update.get('status')}")
+        return update, [{"tag": h["tag"], "version": h["version"]} for h in hops]
 
     def _show_chain(self, **extra) -> None:
         c = self.chain
@@ -1581,10 +1598,23 @@ class Collector:
             return False
         if not self.rollout.running:
             self._show_chain(error="cancelled before the next step started")
+            self._auto_chain_stopped(self.chain, f"cancelled before step {self.chain['step'] + 2}")
             self._end_chain()
         else:
             self.chain = None
         return True
+
+    def _auto_chain_stopped(self, c: dict, result: str) -> None:
+        """An automatic multi-step update stopped between two steps: one failed try, like a
+        failed run (a run that fails is counted in _rollout_done)."""
+        st = self.states.get(c["node"])
+        if not c["params"].get("auto") or st is None:
+            return
+        au.record_result(st.auto, False, result)
+        if st.auto["paused"]:
+            log.error("%s: automatic updates paused after %d failures in a row; resume them in the web UI",
+                      c["node"], st.auto["failures"])
+        self._save_state()
 
     def _end_chain(self) -> None:
         c, self.chain = self.chain, None
@@ -1629,6 +1659,7 @@ class Collector:
                       c["steps"][-1]["tag"], e)
             if self.chain is c:
                 self._show_chain(error=f"step {c['step'] + 2} didn't start: {e}")
+                self._auto_chain_stopped(c, f"stopped: step {c['step'] + 2} didn't start: {e}")
                 self._end_chain()
 
     # ---- radios (radios.py): the OTA check, and lending a shared radio to the updater ----
@@ -1758,11 +1789,17 @@ class Collector:
         """Re-poll right away either way: on success `ota self` confirms the new image,
         on failure it shows what the node is running now."""
         self._release_radio()
+        c = self.chain if self.chain and self.chain["node"] == name else None
         if st := self.states.get(name):
             st.firmware_checked = 0.0
             st.ota_checked = 0.0
             if self.rollout.state.get("auto"):
-                au.record_result(st.auto, ok, self.rollout.state.get("status", ""))
+                # A multi-step update is one automatic update: counted when it ends, so a
+                # step done with more to come doesn't clear earlier failures.
+                if c is not None and ok and c["step"] + 1 < len(c["steps"]):
+                    st.auto.setdefault("last", {})["result"] = f"step {c['step'] + 1} of {len(c['steps'])} installed"
+                else:
+                    au.record_result(st.auto, ok, self.rollout.state.get("status", ""))
                 if st.auto["paused"]:
                     log.error("%s: automatic updates paused after %d failures in a row; resume them in the web UI",
                               name, st.auto["failures"])
@@ -1776,7 +1813,6 @@ class Collector:
             if ok and to_hash and st.ota.get("base_hash") and st.ota["base_hash"] != to_hash:
                 st.ota["base_hash"] = to_hash
                 asyncio.get_running_loop().create_task(self._refresh_update(name))
-        c = self.chain if self.chain and self.chain["node"] == name else None
         if c is not None:
             rs = self.rollout.state
             c["results"].append({"status": rs.get("status"),
@@ -1816,21 +1852,33 @@ class Collector:
             return cs.update.get("current_tag", "") if cs else ""
 
         upd = self._auto_update_for(sched, st)
+        steps = self._lora_steps(name, upd.get("latest_tag", "")) if upd.get("status") == "needs_dfu" else None
         state, reason, until = au.evaluate(sched, name, upd,
                                            ro.is_upgrade(st.firmware, upd.get("latest_version", "")),
-                                           st.auto, clock, published, canary_tag)
+                                           st.auto, clock, published, canary_tag, steps)
         if state == "start" and self.ota_ready()["ok"] is False:
             state, reason, until = "radio", f"the OTA radio isn't ready: {self.ota_ready()['reason']}", None
         if not self.cfg.auto_update.enabled and state not in ("paused", "idle"):
             state, reason, until = "off", "automatic updates are turned off", None
         nxt = sched.next_start(clock)
         return {"schedule": sched.name, "relay": relay, "state": state, "reason": reason,
+                "steps": len(steps) if steps else None,
                 "release": sched.release, "target_version": upd.get("latest_version"),
                 "until": until.timestamp() if until else None,
                 "next_window": nxt.timestamp() if nxt else None,
                 "window_open": sched.window_at(clock) is not None,
                 "failures": st.auto.get("failures", 0), "paused": bool(st.auto.get("paused")),
                 "last": st.auto.get("last")}
+
+    def _lora_steps(self, name: str, tag: str) -> Optional[list]:
+        """The LoRa-sized steps to `tag` from the node's Updates… list ([] if there are none),
+        or None while that list is still being worked out (asked for here)."""
+        answer = self.update_options.result(name, self.update_options_key(name))
+        if answer is None:
+            self.want_update_options([name])
+            return None
+        row = next((r for r in answer.get("releases", []) if r.get("tag") == tag), None)
+        return list(((row or {}).get("lora_path") or {}).get("hops") or [])
 
     @staticmethod
     def _auto_update_for(sched: "au.Schedule", st: RepeaterState) -> dict:
@@ -1880,8 +1928,14 @@ class Collector:
         tag = upd.get("latest_tag", "")
         log.warning("%s: automatic update to %s (schedule %s%s%s)", name, tag, sched.name,
                     ", pinned" if sched.release else "", f", via {relay}" if relay else "")
-        enabled_fwd = False
+        enabled_fwd, chain = False, None
         try:
+            if upd.get("status") == "needs_dfu":
+                # Too big for one LoRa delta: the LoRa-sized steps, worked out again from
+                # the running image (auto_status found them in the Updates… list).
+                upd, chain = await self.lora_chain(name, tag)
+                log.warning("%s: %s is reached in %d steps: %s", name, tag, len(chain),
+                            ", ".join(h["version"] or h["tag"] for h in chain))
             # Same as the Install dialog with "turn forwarding on" ticked: a relay with
             # forwarding off would drop the whole transfer.
             if relay and await self.get_forwarding(relay) == "off":
@@ -1892,7 +1946,8 @@ class Collector:
             if relay and method == "tempradio2":
                 log.warning("%s: relayed through %s, so the temporary-channel method is used", name, relay)
                 method = "tempradio"
-            await self.start_rollout(name, relay_name=relay, update=upd, method=method)
+            await self.start_rollout(name, relay_name=relay, update=upd, method=method, chain=chain,
+                                     auto=sched.name)
         except (ValueError, RuntimeError, asyncio.TimeoutError) as e:
             if enabled_fwd and relay in self.forwarding_restore:
                 self.forwarding_restore[relay]["next_try"] = 0     # nothing started: put it back now
@@ -1903,7 +1958,6 @@ class Collector:
             self._save_state()
             log.error("%s: automatic update could not start: %s", name, e or "timed out")
             return
-        self.rollout.state["auto"] = sched.name
         if enabled_fwd:
             self.rollout.state["relay_forwarding"] = "turned on for this update; set back to off afterwards"
         st.auto["last"] = {"window": au.window_id(window[0]), "tag": tag, "started": time.time(), "result": "running"}
