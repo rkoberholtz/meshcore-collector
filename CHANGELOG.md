@@ -5,6 +5,8 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ## Unreleased
 
+## [2.5.1] - 2026-12-08
+
 ### Changed
 
 - Update history shows a multi-step update as one row: from the first version to the last,
