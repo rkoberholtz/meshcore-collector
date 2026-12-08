@@ -5,6 +5,20 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ## Unreleased
 
+### Changed
+
+- Update history shows a multi-step update as one row: from the first version to the last,
+  its overall result and its total time. The steps button opens each step's own row and Log.
+  It says Running while the update waits between steps. Steps recorded before this version
+  are grouped by node, target and step order.
+
+### Fixed
+
+- The firmware update card's Hide button no longer disappears and comes back on every
+  refresh once an update has finished.
+- On a multi-step update, the card's time is now the whole update's (from step 1's start,
+  including the waits between steps), not the current step's.
+
 ## [2.5.0] - 2026-12-07
 
 ### Added

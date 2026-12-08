@@ -25,7 +25,7 @@ class FakeCollector:
         self.rollout = SimpleNamespace(state={}, running=False)
         self.wake = asyncio.Event()
         self.chain = {"node": "N", "steps": STEPS, "step": step, "results": list(results or []),
-                      "params": {"relay_name": None}}
+                      "started": 500.0, "params": {"relay_name": None}}
 
     def _release_radio(self):
         pass
@@ -84,6 +84,55 @@ class ChainStatus(unittest.TestCase):
         self.assertEqual(len(ch["results"]), 1)
         self.assertIn("cancelled", ch["error"])
         self.assertIsNone(col.chain)
+
+
+    def test_every_state_carries_the_chain_start(self):
+        """The card's total time and history's grouping read chain.started, on every path."""
+        for step, ok in ((0, True), (1, False), (2, True)):
+            col = FakeCollector(step=step, results=[{"status": "succeeded", "took": 60.0}] * step)
+            run(lambda: col.finish(ok))
+            self.assertEqual(col.rollout.state["chain"]["started"], 500.0, (step, ok))
+        col = FakeCollector()
+        run(lambda: col.finish(True))
+        col.cancel_chain()
+        self.assertEqual(col.rollout.state["chain"]["started"], 500.0)
+
+
+class ChainStart(unittest.TestCase):
+    """start_rollout records when step 1 started, and later steps keep that time."""
+
+    def make(self):
+        col = mi.Collector.__new__(mi.Collector)
+        node = SimpleNamespace(name="N", kind="repeater", password="pw")
+        col.cfg = SimpleNamespace(nodes=[node], radios=SimpleNamespace(ota=SimpleNamespace(name="R"), shared=False))
+        col.mc, col.polling, col.chain = None, None, None
+        col.states = {"N": SimpleNamespace(update={}, firmware="fw")}
+        col.wake = asyncio.Event()
+        clock = iter([1000.0, 4000.0])
+
+        def start(*a):
+            col.rollout.state = {"status": "starting", "node": "N", "started": next(clock)}
+        col.rollout = SimpleNamespace(running=False, state={}, start=start)
+
+        async def check_radio(name):
+            return {"ota": "ok"}
+        col.check_radio = check_radio
+        return col
+
+    def test_first_and_next_step(self):
+        col = self.make()
+        asyncio.run(col.start_rollout("N", update={}, chain=STEPS))
+        self.assertEqual(col.chain["started"], 1000.0)
+        self.assertEqual(col.rollout.state["chain"]["started"], 1000.0)
+        col.chain["step"] = 1
+        asyncio.run(col.start_rollout("N", update={}, _next_step=True))
+        self.assertEqual(col.rollout.state["started"], 4000.0)
+        self.assertEqual(col.rollout.state["chain"]["started"], 1000.0)
+
+    def test_single_update_has_no_chain(self):
+        col = self.make()
+        asyncio.run(col.start_rollout("N", update={}))
+        self.assertNotIn("chain", col.rollout.state)
 
 
 if __name__ == "__main__":

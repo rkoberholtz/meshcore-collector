@@ -1559,7 +1559,9 @@ class Collector:
             raise
         self.rollout.state["polling_paused"] = shared
         if chain:
+            # started: when step 1 started; the card's total time, and the chain's id in history.
             self.chain = {"node": name, "steps": chain, "step": 0, "results": [],
+                          "started": self.rollout.state["started"],
                           "params": {"temp_radio": temp_radio, "temp_minutes": temp_minutes,
                                      "relay_name": relay_name, "method": method}}
         if self.chain and self.chain["node"] == name:
@@ -1571,7 +1573,7 @@ class Collector:
         self.rollout.state["chain"] = {"step": c["step"] + 1, "of": len(c["steps"]),
                                        "steps": [s["version"] or s["tag"] for s in c["steps"]],
                                        "results": list(c["results"]),   # {status, took} per finished step
-                                       "to_tag": c["steps"][-1]["tag"], **extra}
+                                       "to_tag": c["steps"][-1]["tag"], "started": c["started"], **extra}
 
     def cancel_chain(self) -> bool:
         """Drop the steps not started yet (between steps there is no run to cancel)."""

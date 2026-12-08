@@ -178,6 +178,8 @@ ol.howto { margin: 8px 0 0; padding-left: 20px; } ol.howto li { margin: 3px 0; }
 .steps.chain .seg { height: 6px; }
 .chainlist { margin: 0; padding: 0; list-style: none; }
 .chainlist .ic { display: inline-block; width: 1.2em; }
+.rtable tr.sub td { background: var(--bg); }
+.rtable tr.sub td:first-child .c { padding-left: 14px; border-left: 2px solid var(--line); }
 .step .seg { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
 .step .seg i { display: block; height: 100%; width: 0; background: var(--info); border-radius: 999px; transition: width .4s; }
 .step.done .seg i { width: 100%; background: var(--ok); }
@@ -227,6 +229,8 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
   .rtable td::before { content: attr(data-l); color: var(--muted); font-size: 12px; flex: none; }
   .rtable td .c { text-align: right; }
   .rtable td.act { width: auto; }
+  .rtable tr.sub td.blank { display: none; }
+  .rtable tr.sub td:first-child .c { padding-left: 0; border-left: 0; }
   .rtable td.act::before { content: none; }
 }
 #cfgDlg { width: min(960px, calc(100vw - 32px)); }
@@ -859,7 +863,9 @@ summary::marker { color: var(--muted); }
 
       <h3 id="help-ota-history">Update history</h3>
       <p>Every update, newest first: from and to, who started it, method, result, where it stopped and how long it took.
-        <b>Log</b> shows the full output. <i>Interrupted</i>: cut short by a collector restart.</p>
+        <b>Log</b> shows the full output. <i>Interrupted</i>: cut short by a collector restart.
+        A multi-step update is one row, timed from the first step's start to the last step's end; its
+        <b>steps</b> button shows each step and its Log. <i>Stopped</i>: a step succeeded but the next didn't start.</p>
 
       <h3 id="help-ota-programs">Programs and folders</h3>
       <p>The updater, its tools and the run folder. They can only be changed in the config file, so the web password alone
@@ -1708,28 +1714,71 @@ async function loadHistory(force = false) {
   sel.innerHTML = `<option value="">All nodes</option>` + nodes.map(n => `<option ${n === cur ? "selected" : ""}>${esc(n)}</option>`).join("");
   renderHistory();
 }
-function renderHistory() {
-  const node = $("#histNode").value, how = $("#histHow").value;
-  const runs = histRuns.filter(r => (!node || r.node === node) && (!how || (how === "auto") === !!r.auto));
-  const fmt = ts => ts ? new Date(ts * 1000).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) : "?";
-  const rows = runs.slice(0, histShown).map(r => {
-    const [cls, label] = HIST_PILLS[r.status] || ["off", r.status || "?"];
-    const took = r.started && r.finished ? hm(r.finished - r.started) : RO_BUSY.includes(r.status) ? "running" : "—";
-    const err = r.error && r.status !== "succeeded" ? `<div class="err">${esc(keyNames(r.error, r.names))}</div>` : "";
-    const where = r.stopped_in && ["failed", "cancelled"].includes(r.status) ? `<div class="muted small">stopped in: ${esc(r.stopped_in)}</div>` : "";
-    return `<tr>
-      <td data-l="Started" class="num nw"><div class="c">${fmt(r.started)}</div></td>
-      <td data-l="Node"><div class="c"><b>${esc(r.node || "?")}</b></div></td>
-      <td data-l="Update" class="nw"><div class="c" title="${esc(r.from_version || "")} → ${esc(r.to_version || "")}">${r.to_version ? `${esc(shortVer(r.from_version))} → ${esc(shortVer(r.to_version))}` : "—"}
-        ${r.to_tag ? `<div class="muted small">${esc(r.to_tag)}</div>` : ""}${r.chain ? `<div class="muted small">step ${r.chain.step} of ${r.chain.of}</div>` : ""}</div></td>
-      <td data-l="Started by"><div class="c">${r.auto ? `Automatic<div class="muted small">${esc(r.auto)}</div>` : "Manual"}
-        ${r.relay ? `<div class="muted small">via ${esc(r.relay)}</div>` : ""}${r.method === "tempradio2" ? '<div class="muted small">second radio profile</div>' : ""}</div></td>
+// The steps of a multi-step update as one item, oldest step first; any other run alone.
+// Steps share chain.started (step 1's start). Runs from before it was recorded join the
+// run just before them for the node when that one succeeded and was the step before.
+function groupRuns(runs) {
+  const items = [], byKey = new Map(), lastOf = new Map();
+  for (const r of [...runs].reverse()) {
+    const c = r.chain, prev = lastOf.get(r.node), p = prev?.runs.at(-1);
+    let key = c?.started != null ? `${r.node}|${c.started}` : null;
+    if (c && key == null && p?.chain && p.chain.started == null && p.status === "succeeded"
+        && p.chain.step + 1 === c.step && p.chain.to_tag === c.to_tag
+        && JSON.stringify(p.chain.steps) === JSON.stringify(c.steps)) key = prev.key;
+    let it = key != null && byKey.get(key);
+    if (!it) { it = {key: key ?? r.id, runs: []}; items.push(it); byKey.set(it.key, it); }
+    it.runs.push(r);
+    lastOf.set(r.node, it);
+  }
+  return items.reverse();
+}
+let histOpen = new Set();
+const histFmt = ts => ts ? new Date(ts * 1000).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) : "?";
+// One table row. Fields default to the run's own; a multi-step update's row passes its own.
+function histRow(r, o = {}) {
+  const [cls, label] = o.pill || HIST_PILLS[r.status] || ["off", r.status || "?"];
+  const started = o.started ?? r.started, finished = o.finished ?? r.finished, last = o.last || r;
+  const took = o.running || RO_BUSY.includes(r.status) ? "running" : started && finished ? hm(finished - started) : "—";
+  const err = last.error && last.status !== "succeeded" ? `<div class="err">${esc(keyNames(last.error, last.names))}</div>` : "";
+  const where = last.stopped_in && ["failed", "cancelled"].includes(last.status) ? `<div class="muted small">stopped in: ${esc(last.stopped_in)}</div>` : "";
+  const to = o.to_version ?? r.to_version, tag = o.to_tag ?? r.to_tag;
+  const step = o.steps ?? (r.chain ? `<div class="muted small">step ${r.chain.step} of ${r.chain.of}</div>` : "");
+  return `<tr class="${o.child ? "sub" : ""}">
+      <td data-l="Started" class="num nw"><div class="c">${histFmt(started)}</div></td>
+      <td data-l="Node"${o.child ? ' class="blank"' : ""}><div class="c">${o.child ? "" : `<b>${esc(r.node || "?")}</b>`}</div></td>
+      <td data-l="Update" class="nw"><div class="c" title="${esc(r.from_version || "")} → ${esc(to || "")}">${to ? `${esc(shortVer(r.from_version))} → ${esc(shortVer(to))}` : "—"}
+        ${tag ? `<div class="muted small">${esc(tag)}</div>` : ""}${step}</div></td>
+      <td data-l="Started by"${o.child ? ' class="blank"' : ""}><div class="c">${o.child ? "" : `${r.auto ? `Automatic<div class="muted small">${esc(r.auto)}</div>` : "Manual"}
+        ${r.relay ? `<div class="muted small">via ${esc(r.relay)}</div>` : ""}${r.method === "tempradio2" ? '<div class="muted small">second radio profile</div>' : ""}`}</div></td>
       <td data-l="Result"><div class="c"><span class="pill ${cls}">${label}</span>${where}${err}</div></td>
       <td data-l="Took" class="num nw"><div class="c">${took}</div></td>
-      <td class="act"><div class="actions">${r.has_log ? `<button class="btn sm" data-log="${esc(r.id)}">Log</button>` : ""}</div></td>
+      <td class="act"><div class="actions">${!o.chainKey && r.has_log ? `<button class="btn sm" data-log="${esc(r.id)}">Log</button>` : ""}</div></td>
     </tr>`;
-  }).join("");
-  const more = runs.length > histShown ? `<div style="margin-top:10px"><button class="btn sm" id="histMore">Show ${Math.min(50, runs.length - histShown)} more</button></div>` : "";
+}
+// The update card's multi-step update, between two of its steps.
+function histChainWaiting(it) {
+  const live = status?.rollout || {}, c = it.runs[0].chain;
+  return c?.started != null && !RO_BUSY.includes(live.status) && live.chain?.started === c.started
+    && live.node === it.runs[0].node && !!live.chain.next && !live.chain.error;
+}
+// A multi-step update: one row from the first step's start to the last step's end; it
+// opens to show each step's own row and Log.
+function histChainRows(it) {
+  const first = it.runs[0], last = it.runs.at(-1), c = last.chain, open = histOpen.has(it.key);
+  const running = histChainWaiting(it) || it.runs.some(r => RO_BUSY.includes(r.status));
+  const pill = running ? HIST_PILLS.running
+    : last.status === "succeeded" && c.step < c.of ? ["warn", "Stopped"] : null;
+  const n = c.step === c.of && !running ? `${c.of} steps` : `${c.step} of ${c.of} steps`;
+  const steps = `<div><button class="btn sm" type="button" data-chain="${esc(it.key)}" aria-expanded="${open}">${open ? "▾" : "▸"} ${n}</button></div>`;
+  return histRow(first, {chainKey: it.key, pill, last, running, finished: last.finished, steps,
+                         to_version: last.to_version, to_tag: c.to_tag || last.to_tag})
+    + (open ? it.runs.map(r => histRow(r, {child: true})).reverse().join("") : "");
+}
+function renderHistory() {
+  const node = $("#histNode").value, how = $("#histHow").value;
+  const items = groupRuns(histRuns).filter(({runs: [r]}) => (!node || r.node === node) && (!how || (how === "auto") === !!r.auto));
+  const rows = items.slice(0, histShown).map(it => it.runs.length > 1 || histChainWaiting(it) ? histChainRows(it) : histRow(it.runs[0])).join("");
+  const more = items.length > histShown ? `<div style="margin-top:10px"><button class="btn sm" id="histMore">Show ${Math.min(50, items.length - histShown)} more</button></div>` : "";
   $("#histList").innerHTML = rows
     ? `<table class="rtable"><thead><tr><th>Started</th><th>Node</th><th>Update</th><th>Started by</th><th>Result</th><th>Took</th><th></th></tr></thead><tbody>${rows}</tbody></table>${more}`
     : `<div class="empty">${histRuns.length ? "No updates match." : "No updates have run yet."}</div>`;
@@ -1740,6 +1789,8 @@ const runLogDlg = $("#runLogDlg");
 runLogDlg.addEventListener("click", e => { if (e.target.closest("[data-close]")) runLogDlg.close(); });
 $("#histList").addEventListener("click", async e => {
   if (e.target.closest("#histMore")) { histShown += 50; renderHistory(); return; }
+  const ch = e.target.closest("button[data-chain]");
+  if (ch) { histOpen.has(ch.dataset.chain) ? histOpen.delete(ch.dataset.chain) : histOpen.add(ch.dataset.chain); renderHistory(); return; }
   const b = e.target.closest("button[data-log]"); if (!b) return;
   const run = histRuns.find(r => r.id === b.dataset.log) || {};
   $("#runLogTitle").textContent = `${run.node || "Update"}, ${run.started ? new Date(run.started * 1000).toLocaleString() : ""}`;
@@ -1768,7 +1819,8 @@ function renderRollout() {
   card.classList.remove("hidden");
   if (ro.started !== roStarted) { roStarted = ro.started; roSeq = 0; $("#rolloutLog").innerHTML = ""; }
   // Between the steps of a multi-step update there's no run, but more steps are coming.
-  const between = !busy && ro.chain?.next && !ro.chain.error;
+  // A boolean: classList.toggle(cls, undefined) flips the class instead of removing it.
+  const between = !busy && !!ro.chain?.next && !ro.chain.error;
   const [cls, label] = between ? ["info", `Step ${ro.chain.step} of ${ro.chain.of} installed`]
     : RO_PILLS[ro.status] || ["off", ro.status];
   $("#roTitle").textContent = `Firmware update: ${ro.node}` + (ro.chain ? ` · step ${ro.chain.step} of ${ro.chain.of}` : "");
@@ -1776,8 +1828,10 @@ function renderRollout() {
   roWaitLine(ro);
   renderChain(ro, renderSteps(ro));
   $("#roError").textContent = ro.status === "failed" || ro.status === "cancelled" ? (ro.error || "") : "";
-  const end = ro.finished || status.now;
-  $("#roElapsed").textContent = ro.started ? (busy ? "running " : "took ") + dur(Math.max(60, end - ro.started)) : "";
+  // A multi-step update: the time since step 1 started, waits between steps included.
+  const going = busy || between, from = ro.chain?.started || ro.started;
+  const end = going ? status.now : ro.finished || status.now;
+  $("#roElapsed").textContent = from ? (going ? "running " : "took ") + dur(Math.max(60, end - from)) : "";
   // Cancel between steps drops the steps not started.
   $("#roCancel").classList.toggle("hidden", !busy && !between); $("#roCancel").disabled = ro.status === "cancelling";
   $("#roHide").classList.toggle("hidden", busy || between);
