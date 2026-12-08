@@ -1857,8 +1857,11 @@ class Collector:
         return min(due) if due else None
 
     def service_auto_updates(self) -> None:
-        """Start at most one automatic update, in schedule order, when the runner is idle."""
+        """Start at most one automatic update, in schedule order, when the runner is idle.
+        Not between the steps of a multi-step update: the runner is idle then, but the next
+        step holds it, and start_rollout would refuse (using up the node's window)."""
         if (not (self.cfg.auto_update.enabled and self.cfg.rollout.enabled) or self.rollout.running
+                or self.chain is not None
                 or (self._auto_task and not self._auto_task.done()) or self.stopping):
             return
         for sched in self.cfg.auto_update.schedules:

@@ -5,6 +5,12 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ## Unreleased
 
+### Fixed
+
+- Automatic updates no longer try to start another node while a multi-step update waits
+  between two of its steps. That try was refused and recorded as "could not start", which
+  used up the node's turn in that window.
+
 ## [2.5.1] - 2026-12-08
 
 ### Changed
