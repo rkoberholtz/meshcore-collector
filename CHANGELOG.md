@@ -25,6 +25,24 @@ versioning); each has a `.tar.gz` on the releases page.
 - When an automatic update is too big for one LoRa update and there are no LoRa-sized steps,
   the node's schedule line now says why. If working out the steps failed, it shows the error
   rather than "update over Bluetooth".
+- A failed rollout no longer leaves its updater running: if the collector can't follow it,
+  the updater is stopped (radios restored) and the rollout stays running until it exits.
+  A motatool delta build that times out or is abandoned, and a tempradio2 seeder that
+  never attaches, are stopped too.
+- Renaming a relay keeps its pending forwarding restore and any queued poll. A node that is
+  being updated can't be renamed or deleted until the update has finished.
+- Passwords, keys and secrets the console refuses can no longer be added as extra settings
+  (they would have been read and shown in plain text). An existing config that lists one
+  still loads, without it.
+- Every change through the web API must be JSON, including ones without a body (poll now,
+  delete, cancel, logout...), so another page on the same host can't trigger them.
+- A save made while the config file was being edited by hand no longer undoes the hand
+  edit; it is refused with "reload the page and make your change again".
+- The config, poll state and other saved files are synced to disk before they replace the
+  old ones, so a power cut can't leave an empty file.
+- The web API refuses "false" for a yes/no setting and fractions for whole-number
+  settings instead of guessing. Radio addresses accept IPv6 and say when a port is invalid.
+  A status reply without a battery reading is still written.
 
 ## [2.6.0] - 2026-12-08
 
