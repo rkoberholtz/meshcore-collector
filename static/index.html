@@ -11,6 +11,10 @@
   --accent: #1f7a55; --accent-ink: #fff; --ok: #1f8a5b; --warn: #c27a0e; --bad: #c8382f; --info: #2f6fcf;
   --ok-bg: #e3f4ec; --warn-bg: #fbf0dc; --bad-bg: #fbe6e4; --info-bg: #e5eefb; --input: #fff;
   --shadow: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.08);
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+  --fs-xs: 12px; --fs-sm: 13px; --fs-md: 14px; --fs-lg: 16px; --fs-xl: 18px;
+  --focus: 0 0 0 2px var(--card), 0 0 0 4px var(--info);
+  --code-bg: #11151b; --code-text: #d6e6d8; --code-prompt: #7fb0ff; --code-dim: #6f7d8c;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -21,7 +25,7 @@
   }
 }
 * { box-sizing: border-box; }
-body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+body { margin: 0; font: var(--fs-md)/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
 header { background: var(--card); border-bottom: 1px solid var(--line); }
 #app { display: grid; grid-template-columns: auto minmax(0, 1fr); min-height: 100vh; }
 .content { min-width: 0; }
@@ -31,7 +35,7 @@ header { background: var(--card); border-bottom: 1px solid var(--line); }
 .sidenav .brand { margin: 2px 6px 16px; white-space: nowrap; }
 .navlist { display: flex; flex-direction: column; gap: 2px; }
 .subnav { display: flex; flex-direction: column; margin: 2px 0 4px 20px; padding-left: 10px; border-left: 1px solid var(--line); }
-.subnav a { padding: 3px 8px; border-radius: 6px; font-size: 12.5px; color: var(--muted); text-decoration: none; }
+.subnav a { padding: 3px 8px; border-radius: 6px; font-size: var(--fs-sm); color: var(--muted); text-decoration: none; }
 .subnav a.sec { margin-top: 6px; color: var(--text); font-weight: 600; }
 .subnav a.sec:first-child { margin-top: 0; }
 .subnav a:hover { background: var(--bg); color: var(--text); }
@@ -68,7 +72,7 @@ body.nav-collapsed button.nav.collapse svg { transform: rotate(180deg); }
 }
 @media (prefers-reduced-motion: reduce) { .sidenav, button.nav.collapse svg, button.nav svg.caret { transition: none; } }
 .qhelp { width: 19px; height: 19px; padding: 0; margin-left: 6px; border-radius: 50%; border: 1px solid var(--line);
-  background: none; color: var(--muted); font-size: 11.5px; font-weight: 650; line-height: 1; cursor: pointer; vertical-align: 1px; }
+  background: none; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; line-height: 1; cursor: pointer; vertical-align: 1px; }
 .qhelp:hover, .qhelp:focus-visible { color: var(--accent); border-color: var(--accent); }
 .helpdoc .card { max-width: 900px; scroll-margin-top: 12px; }
 .helpdoc [id] { scroll-margin-top: 12px; }
@@ -77,8 +81,8 @@ body.nav-collapsed button.nav.collapse svg { transform: rotate(180deg); }
 .helpdoc dt { font-weight: 600; } .helpdoc dd { margin: 0; max-width: 80ch; }
 .helpdoc a { color: var(--info); }
 #relList a { color: var(--info); text-decoration: none; } #relList a:hover { text-decoration: underline; }
-.helpdoc .card > h2 { font-size: 18px; }
-.helpdoc h3 { font-size: 15px; margin: 22px 0 10px; padding-top: 16px; border-top: 1px solid var(--line); }
+.helpdoc .card > h2 { font-size: var(--fs-xl); }
+.helpdoc h3 { font-size: var(--fs-lg); margin: 22px 0 10px; padding-top: 16px; border-top: 1px solid var(--line); }
 .helpdoc h2 + h3, .helpdoc h2 + p + h3 { margin-top: 8px; }
 .helpdoc h2 + h3 { border-top: 0; padding-top: 0; }
 .helpdoc :target, .helpdoc .flash { animation: flash 1.6s ease-out; }
@@ -87,35 +91,36 @@ body.nav-collapsed button.nav.collapse svg { transform: rotate(180deg); }
 @keyframes flash { from { background: var(--info-bg); } to { background: transparent; } }
 @media (max-width: 560px) { .helpdoc dl { grid-template-columns: 1fr; gap: 2px; } .helpdoc dd { margin-bottom: 8px; } }
 .bar { max-width: 1180px; margin: 0 auto; padding: 12px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.brand { font-weight: 650; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+.brand { font-weight: 600; font-size: var(--fs-lg); display: flex; align-items: center; gap: 8px; }
 .brand svg { width: 22px; height: 22px; }
 main { max-width: 1180px; margin: 0 auto; padding: 20px 16px 48px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 18px; margin-bottom: 16px; }
-.card h2 { font-size: 15px; margin: 0 0 12px; }
+.card h2 { font-size: var(--fs-lg); font-weight: 600; margin: 0 0 var(--s3); }
 .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .spacer { flex: 1; }
 .muted { color: var(--muted); }
-.small { font-size: 12.5px; }
-.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 550; white-space: nowrap; }
+.small { font-size: var(--fs-sm); }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; }
 .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .pill.ok { background: var(--ok-bg); color: var(--ok); } .pill.warn { background: var(--warn-bg); color: var(--warn); }
 .pill.bad { background: var(--bad-bg); color: var(--bad); } .pill.info { background: var(--info-bg); color: var(--info); }
 .pill.off { background: var(--line); color: var(--muted); }
 a.pill { text-decoration: none; } a.pill:hover { filter: brightness(.95); } a.pill:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
-.tag { display: inline-block; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; color: var(--muted); }
+.tag { display: inline-block; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: var(--fs-xs); color: var(--muted); }
 .notice { border-left: 4px solid var(--warn); }
 #otaRadioState a { color: var(--info); }
 fieldset.rels { border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px 10px; margin: 0; }
-fieldset.rels legend { font-size: 12.5px; color: var(--muted); padding: 0 4px; }
+fieldset.rels legend { font-size: var(--fs-sm); color: var(--muted); padding: 0 4px; }
 label.rel { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 label.rel:last-child { border-bottom: 0; } label.rel .pill { margin-left: 6px; }
 .pill.hdr::before { content: none; } .pill.hdr svg { width: 15px; height: 15px; margin: -2px 0; }
-button.btn, a.btn { font: inherit; font-weight: 550; border-radius: 7px; padding: 7px 13px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; text-decoration: none; display: inline-block; }
-button.btn:hover { border-color: var(--muted); }
+button.btn, a.btn { font: inherit; font-weight: 500; border-radius: 7px; padding: 7px 13px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; text-decoration: none; display: inline-block; }
+button.btn:hover, a.btn:hover { border-color: var(--muted); }
+button.btn.sm, a.btn.sm { padding: 4px 10px; font-size: var(--fs-sm); }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 button.primary:hover { filter: brightness(1.08); border-color: var(--accent); }
-button.danger { color: var(--bad); }
-button.sm { padding: 4px 9px; font-size: 12.5px; }
+button.danger { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); }
+button.danger:hover:not(:disabled) { background: var(--bad-bg); border-color: var(--bad); }
 button:disabled { opacity: .55; cursor: default; }
 button.busy:disabled { opacity: .8; }
 .spin { display: inline-block; width: .85em; height: .85em; margin-right: 6px; vertical-align: -1px; border: 2px solid currentColor;
@@ -123,43 +128,43 @@ button.busy:disabled { opacity: .8; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } }
 table { width: 100%; border-collapse: collapse; }
-th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+th { text-align: left; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 tr:last-child td { border-bottom: 0; }
 td.num { font-variant-numeric: tabular-nums; }
 .actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 td.act { width: 1%; white-space: nowrap; }
 td.act .actions { flex-wrap: nowrap; }
-.err { color: var(--bad); font-size: 12.5px; margin-top: 3px; }
+.err { color: var(--bad); font-size: var(--fs-sm); margin-top: 3px; }
 .empty { text-align: center; padding: 28px 10px; color: var(--muted); }
 form .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px 16px; }
-label.f { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: 550; }
-label.f .hint { font-weight: 400; color: var(--muted); font-size: 12px; }
+label.f { display: flex; flex-direction: column; gap: 5px; font-size: var(--fs-sm); font-weight: 500; }
+label.f .hint { font-weight: 400; color: var(--muted); font-size: var(--fs-xs); }
 input[type=text], input[type=url], input[type=password], input[type=number], select {
   font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--input); color: var(--text); width: 100%; }
 input:focus, select:focus { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 0; border-color: var(--accent); }
-label.cb { display: inline-flex; align-items: center; gap: 7px; margin-right: 16px; font-size: 13.5px; cursor: pointer; }
+label.cb { display: inline-flex; align-items: center; gap: 7px; margin-right: 16px; font-size: var(--fs-sm); cursor: pointer; }
 fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 14px 0 0; }
-legend { font-size: 12.5px; font-weight: 600; color: var(--muted); padding: 0 6px; }
+legend { font-size: var(--fs-sm); font-weight: 600; color: var(--muted); padding: 0 6px; }
 .formfoot { display: flex; gap: 10px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
-.msg { font-size: 13px; }
+.msg { font-size: var(--fs-sm); }
 .msg.ok { color: var(--ok); } .msg.bad { color: var(--bad); }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .stat { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; box-shadow: var(--shadow); }
-.stat .k { font-size: 12px; color: var(--muted); }
-.stat .v { font-size: 18px; font-weight: 650; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.logs { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; max-height: 65vh; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+.stat .k { font-size: var(--fs-xs); color: var(--muted); }
+.stat .v { font-size: var(--fs-xl); font-weight: 600; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.logs { font: var(--fs-sm)/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; max-height: 65vh; overflow: auto; white-space: pre-wrap; word-break: break-word; }
 .logs .WARNING { color: var(--warn); } .logs .ERROR, .logs .CRITICAL { color: var(--bad); }
 dialog { border: 1px solid var(--line); border-radius: 12px; padding: 0; background: var(--card); color: var(--text); width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 32px); }
 dialog::backdrop { background: rgba(10,12,16,.5); }
-dialog .head { padding: 16px 18px; border-bottom: 1px solid var(--line); font-weight: 650; display: flex; align-items: center; }
+dialog .head { padding: 16px 18px; border-bottom: 1px solid var(--line); font-weight: 600; display: flex; align-items: center; }
 dialog .body { padding: 16px 18px; overflow: auto; }
 #login { max-width: 360px; margin: 12vh auto; }
 .hidden { display: none !important; }
 .share { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 20px; }
 .share .qr { background: #fff; border-radius: 10px; padding: 8px; border: 1px solid var(--line); align-self: start; }
 .share .qr img { width: 100%; display: block; }
-.uri { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; max-height: 5.6em; overflow: auto; }
+.uri { font: var(--fs-xs)/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; max-height: 5.6em; overflow: auto; }
 ol.howto { margin: 8px 0 0; padding-left: 20px; } ol.howto li { margin: 3px 0; }
 @media (max-width: 760px) { .share { grid-template-columns: 1fr; } .share .qr { max-width: 240px; } }
 .bar-track { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
@@ -188,10 +193,10 @@ ol.howto { margin: 8px 0 0; padding-left: 20px; } ol.howto li { margin: 3px 0; }
 .step.indet .seg i { width: 30%; animation: indet 1.6s ease-in-out infinite; }
 @keyframes indet { 0% { transform: translateX(-100%); } 100% { transform: translateX(340%); } }
 @media (prefers-reduced-motion: reduce) { .step.indet .seg i { animation: none; width: 100%; opacity: .5; } }
-.step .lbl { font-size: 11.5px; color: var(--muted); margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.step .lbl { font-size: var(--fs-xs); color: var(--muted); margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .step.cur .lbl { color: var(--text); font-weight: 600; } .step.done .lbl::before { content: "✓ "; color: var(--ok); }
 .step.bad .lbl { color: var(--bad); font-weight: 600; } .step.stop .lbl { color: var(--warn); font-weight: 600; }
-.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; font-size: 13px; }
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; font-size: var(--fs-sm); }
 .kv dt { color: var(--muted); } .kv dd { margin: 0; overflow-wrap: anywhere; }
 #rolloutLog { max-height: 320px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-top: 12px; }
 #rolloutLog .e { color: var(--bad); } #rolloutLog .c { color: var(--info); }
@@ -199,14 +204,14 @@ ol.howto { margin: 8px 0 0; padding-left: 20px; } ol.howto li { margin: 3px 0; }
 #rolloutLog .ln { padding-left: 14.5ch; text-indent: -14.5ch; }
 #rolloutLog .ln .t { color: var(--muted); margin-right: 1ch; }
 #rolloutLog .ln .tag { display: inline-block; min-width: 4.5ch; margin-right: 1ch; padding: 0 .5ch; border-radius: 4px;
-  background: var(--line); color: var(--muted); font-size: 11px; text-indent: 0; text-align: center; }
+  background: var(--line); color: var(--muted); font-size: var(--fs-xs); text-indent: 0; text-align: center; }
 #rolloutLog .detail, #rolloutLog .full, #rolloutLog.all .short { display: none; }
 #rolloutLog.all .detail { display: block; } #rolloutLog.all .full { display: inline; }
 .logbar { display: flex; gap: 12px; align-items: center; margin-top: 8px; }
-#histCard .row select { width: auto; max-width: 100%; }
+#histCard .card-head select { width: auto; max-width: 100%; }
 #histList td.nw .c { white-space: nowrap; }
 .sched { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin-top: 12px; }
-.sched h3 { font-size: 14px; margin: 0; }
+.sched h3 { font-size: var(--fs-md); margin: 0; }
 .sched table { margin-top: 8px; }
 .days { display: flex; flex-wrap: wrap; gap: 4px 0; }
 .snodes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 14px; align-items: center; margin-top: 6px; }
@@ -214,19 +219,19 @@ ol.howto { margin: 8px 0 0; padding-left: 20px; } ol.howto li { margin: 3px 0; }
 tr.grp td { background: var(--bg); padding: 0; border-bottom: 1px solid var(--line); }
 tr.grp button { all: unset; box-sizing: border-box; display: flex; gap: 10px; align-items: baseline; width: 100%; padding: 9px 10px; cursor: pointer; }
 tr.grp button:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
-tr.grp b { font-size: 13.5px; } tr.grp .chev { display: inline-block; width: 1em; transition: transform .15s; color: var(--muted); }
+tr.grp b { font-size: var(--fs-sm); } tr.grp .chev { display: inline-block; width: 1em; transition: transform .15s; color: var(--muted); }
 tr.grp.closed .chev { transform: rotate(-90deg); }
 .glist { display: grid; gap: 8px; margin-top: 4px; }
 .glist .grow { display: flex; gap: 6px; align-items: center; }
 .glist .grow input { flex: 1; min-width: 0; }
-code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius: 4px; }
+code { font-size: var(--fs-sm); background: var(--bg); padding: 1px 5px; border-radius: 4px; }
 @media (max-width: 760px) {
   .rtable tr.grp { padding: 0; } .rtable tr.grp td { display: block; padding: 0; }
   .rtable tr.grp td::before { content: none; }
   .rtable thead { display: none; }
   .rtable tr { display: block; border-bottom: 1px solid var(--line); padding: 8px 0; }
   .rtable td { display: flex; justify-content: space-between; gap: 12px; border: 0; padding: 4px 2px; }
-  .rtable td::before { content: attr(data-l); color: var(--muted); font-size: 12px; flex: none; }
+  .rtable td::before { content: attr(data-l); color: var(--muted); font-size: var(--fs-xs); flex: none; }
   .rtable td .c { text-align: right; }
   .rtable td.act { width: auto; }
   .rtable tr.sub td.blank { display: none; }
@@ -236,40 +241,66 @@ code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius
 #cfgDlg { width: min(960px, calc(100vw - 32px)); }
 .cfg { border-top: 1px solid var(--line); margin-top: 14px; }
 .cfg:first-of-type { border-top: 0; margin-top: 4px; }
-.cfg h3 { font-size: 12px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; margin: 12px 0 2px; }
+.cfg h3 { font-size: var(--fs-xs); font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; margin: 12px 0 2px; }
 .cfg .opt { display: grid; grid-template-columns: minmax(150px, 215px) minmax(0, 1fr) auto; gap: 4px 12px;
   align-items: start; padding: 8px 0; border-bottom: 1px dashed var(--line); }
 .cfg .opt:last-child { border-bottom: 0; }
-.cfg .nm { font-size: 13px; font-weight: 600; }
-.cfg .nm .key { display: block; font: 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); font-weight: 400; }
+.cfg .nm { font-size: var(--fs-sm); font-weight: 600; }
+.cfg .nm .key { display: block; font: var(--fs-xs) ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); font-weight: 400; }
 .cfg .ed { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; min-width: 0; }
 .cfg .ed input[type=text], .cfg .ed input[type=password], .cfg .ed input[type=number], .cfg .ed select { width: auto; max-width: 100%; }
 .cfg .ed input.grow { flex: 1 1 220px; }
 .cfg .ed input.num { width: 96px; }
-.cfg .ro { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.cfg .ro { font: var(--fs-sm) ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
 .cfg .parts { display: grid; grid-template-columns: repeat(4, minmax(72px, 1fr)); gap: 6px 8px; width: 100%; max-width: 330px; }
-.cfg .parts label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted); }
+.cfg .parts label { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-xs); color: var(--muted); }
 .cfg .parts input { width: 100%; }
 @media (max-width: 620px) { .cfg .parts { grid-template-columns: repeat(2, minmax(72px, 1fr)); max-width: none; } }
-.cfg .note { flex-basis: 100%; font-size: 11.5px; color: var(--muted); }
+.cfg .note { flex-basis: 100%; font-size: var(--fs-xs); color: var(--muted); }
 .cfg .note.bad { color: var(--bad); }
 .cfg .note.ok { color: var(--ok); }
 .cfg .acts { display: flex; gap: 4px; align-items: start; }
-.cfg .acts .rd { padding: 4px 8px; font-size: 13px; line-height: 1; }
+.cfg .acts .rd { padding: 4px 8px; font-size: var(--fs-sm); line-height: 1; }
 .cfgsrc { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; background: var(--bg); }
 .cfgsrc .f { max-width: 320px; }
 .cfgsrc .row { margin-top: 8px; }
 summary { cursor: pointer; font-weight: 600; }
 summary::marker { color: var(--muted); }
 #cfgConsole .row { margin-top: 10px; gap: 6px; }
-#cfgConsole input[type=text] { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
-.cfgout { background: #11151b; color: #d6e6d8; border-radius: 8px; padding: 9px 11px; margin: 10px 0 0;
-  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; max-height: 240px; overflow: auto;
+#cfgConsole input[type=text] { font: var(--fs-sm) ui-monospace, SFMono-Regular, Menlo, monospace; }
+.cfgout { background: var(--code-bg); color: var(--code-text); border-radius: 8px; padding: 9px 11px; margin: 10px 0 0;
+  font: var(--fs-xs)/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; max-height: 240px; overflow: auto;
   white-space: pre-wrap; word-break: break-word; }
 .cfgout:empty { display: none; }
-.cfgout .p { color: #7fb0ff; }
-.cfgout .t { color: #6f7d8c; }
+.cfgout .p { color: var(--code-prompt); }
+.cfgout .t { color: var(--code-dim); }
 @media (max-width: 620px) { .cfg .opt { grid-template-columns: 1fr; } .cfg .opt > *:last-child { justify-self: start; } }
+
+/* Shared components and spacing utilities */
+:where(button, a, summary, select, input):focus-visible { outline: none; box-shadow: var(--focus); }
+button.nav:focus-visible { box-shadow: none; }
+.card-head { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; margin-bottom: var(--s3); }
+.card-head h2, .card .card-head h2 { margin: 0; }
+.card-head h2 + .qhelp, .card-head .pill + .qhelp { margin-left: -2px; }
+.card-sub { margin: calc(-1 * var(--s1)) 0 var(--s3); }
+.callout { padding: 10px 12px; border-radius: 8px; background: var(--info-bg); color: var(--text); }
+.sublabel { font-size: var(--fs-sm); font-weight: 500; margin-bottom: 6px; }
+.inline-add { display: flex; gap: 6px; margin-top: var(--s3); }
+.inline-add input { flex: 1; min-width: 0; }
+.row.end { align-items: flex-end; }
+.row.end .inline-ctl { margin-bottom: 8px; }
+label.f.narrow { width: 180px; }
+.cfgsrc .f.wide { max-width: none; }
+.qr-empty { padding: 40px 10px; text-align: center; }
+.cell-note { padding: 10px 12px; }
+.span-all { grid-column: 1 / -1; }
+.warn-text { color: var(--warn); }
+.nowrap { white-space: nowrap; }
+.w-sm { max-width: 480px; } .w-md { max-width: 720px; }
+form.stack { display: grid; gap: var(--s3); } form.stack .formfoot { margin-top: var(--s1); }
+.m-0 { margin: 0; } .mt-0 { margin-top: 0; } .mb-0 { margin-bottom: 0; }
+.mt-1 { margin-top: var(--s1); } .mt-2 { margin-top: var(--s2); } .mt-3 { margin-top: var(--s3); } .mt-4 { margin-top: var(--s4); }
+.mb-1 { margin-bottom: var(--s1); } .mb-2 { margin-bottom: var(--s2); } .mb-3 { margin-bottom: var(--s3); } .mb-4 { margin-bottom: var(--s4); }
 </style>
 </head>
 <body>
@@ -349,31 +380,31 @@ summary::marker { color: var(--muted); }
   <!-- Repeaters -->
   <section data-panel="repeaters">
     <div class="card hidden" id="rolloutCard">
-      <div class="row" style="margin-bottom:10px">
-        <h2 style="margin:0" id="roTitle">Firmware update</h2><span id="roPill" class="pill off"></span><button class="qhelp" type="button" data-help="help-ota-progress" aria-label="Help: Firmware update" title="Help">?</button>
+      <div class="card-head">
+        <h2 id="roTitle">Firmware update</h2><span id="roPill" class="pill off"></span><button class="qhelp" type="button" data-help="help-ota-progress" aria-label="Help: Firmware update" title="Help">?</button>
         <span class="spacer"></span>
         <span class="muted small" id="roElapsed"></span>
         <button class="btn sm danger hidden" id="roCancel">Cancel</button>
         <button class="btn sm hidden" id="roHide">Hide</button>
       </div>
       <div class="steps chain hidden" id="roChain" role="list" aria-label="Update steps"></div>
-      <div class="row small" style="margin-bottom:6px"><b id="roPhase"></b><span class="spacer"></span><span class="muted" id="roDetail" aria-live="polite"></span></div>
+      <div class="row small mb-2"><b id="roPhase"></b><span class="spacer"></span><span class="muted" id="roDetail" aria-live="polite"></span></div>
       <div class="steps" id="roSteps" role="list" aria-label="Update milestones"></div>
-      <div class="muted small hidden" id="roWait" style="margin-top:6px"></div>
+      <div class="muted small hidden mt-2" id="roWait"></div>
       <div class="waitbox hidden" id="roWaitBox" role="status"></div>
       <div class="err" id="roError"></div>
-      <dl class="kv" id="roInfo" style="margin:12px 0 0"></dl>
-      <details id="roLogWrap" style="margin-top:10px"><summary class="small muted">Updater output</summary>
+      <dl class="kv mt-3 mb-0" id="roInfo"></dl>
+      <details class="mt-3" id="roLogWrap"><summary class="small muted">Updater output</summary>
         <div class="logbar small muted">
           <label><input type="checkbox" id="roAll"> Show all output</label>
         </div>
         <div class="logs" id="rolloutLog"></div></details>
     </div>
     <div class="card" id="repList">
-      <div class="row" style="margin-bottom:8px">
-        <h2 style="margin:0">Nodes</h2><button class="qhelp" type="button" data-help="help-nodes" aria-label="Help: Nodes" title="Help">?</button><span class="spacer"></span>
-        <button class="btn" id="groupsBtn">Groups</button>
-        <button class="btn primary" id="addRepBtn">Add node</button>
+      <div class="card-head">
+        <h2>Nodes</h2><button class="qhelp" type="button" data-help="help-nodes" aria-label="Help: Nodes" title="Help">?</button><span class="spacer"></span>
+        <button class="btn sm" id="groupsBtn">Groups</button>
+        <button class="btn sm primary" id="addRepBtn">Add node</button>
       </div>
       <table class="rtable">
         <thead><tr><th>Name</th><th>Type</th><th>Status</th><th>Battery</th><th>Last success</th><th>Next poll</th><th></th></tr></thead>
@@ -385,26 +416,26 @@ summary::marker { color: var(--muted); }
   <!-- Companion -->
   <section data-panel="radios" class="hidden">
     <div class="card" id="radiosCard">
-      <div class="row" style="margin-bottom:4px"><h2 style="margin:0">Radios</h2><button class="qhelp" type="button" data-help="help-radios" aria-label="Help: Radios" title="Help">?</button><span class="spacer"></span>
-        <button class="btn sm" type="button" id="radioAdd">Add radio</button></div>
+      <div class="card-head"><h2>Radios</h2><button class="qhelp" type="button" data-help="help-radios" aria-label="Help: Radios" title="Help">?</button><span class="spacer"></span>
+        <button class="btn sm primary" type="button" id="radioAdd">Add radio</button></div>
       <div id="radioList"></div>
     </div>
     <div class="card">
-      <div class="row" style="margin-bottom:8px">
-        <h2 style="margin:0">Polling radio<span class="muted" id="pollRadioName"></span></h2><button class="qhelp" type="button" data-help="help-companion" aria-label="Help: Polling radio" title="Help">?</button><span class="spacer"></span>
+      <div class="card-head">
+        <h2>Polling radio<span class="muted" id="pollRadioName"></span></h2><button class="qhelp" type="button" data-help="help-companion" aria-label="Help: Polling radio" title="Help">?</button><span class="spacer"></span>
         <span class="muted small" id="localWhen"></span>
         <button class="btn sm" id="localRefresh">Refresh</button>
         <button class="btn sm" type="button" id="reconnectBtn">Reconnect</button>
       </div>
-      <p class="muted small" style="margin-top:0">Counters are since the radio booted.<span class="msg" id="connMsg"></span></p>
-      <div class="stats" id="localStats" style="margin-bottom:0"></div>
+      <p class="card-sub muted small">Counters are since the radio booted.<span class="msg" id="connMsg"></span></p>
+      <div class="stats mb-0" id="localStats"></div>
       <div class="muted small" id="localNote"></div>
     </div>
     <div class="card">
-      <h2>Let others add this companion <button class="qhelp" type="button" data-help="help-companion-share" aria-label="Help: Let others add this companion" title="Help">?</button></h2>
+      <div class="card-head"><h2>Let others add this companion</h2><button class="qhelp" type="button" data-help="help-companion-share" aria-label="Help: Let others add this companion" title="Help">?</button></div>
       <div class="share">
         <div>
-          <p class="small" style="margin-top:0">Send an advert or share the QR code so others can add this radio
+          <p class="small mt-0">Send an advert or share the QR code so others can add this radio
             (<b id="selfName">—</b>) as a contact.</p>
           <div class="row">
             <button class="btn" id="advZero">Send advert (zero-hop)</button>
@@ -412,14 +443,14 @@ summary::marker { color: var(--muted); }
             <span class="msg" id="advMsg"></span>
           </div>
           <p class="muted small">Zero-hop reaches direct range only; flood crosses the whole mesh, so use it sparingly.</p>
-          <form id="advForm" class="row" style="margin-top:10px">
-            <label class="f" style="width:170px">Automatic advert every (h) <input type="number" name="interval_hours" min="0" max="168" placeholder="0 = off"></label>
-            <label class="cb" style="margin-top:20px"><input type="checkbox" name="flood"> flood</label>
-            <button class="btn" type="submit" style="margin-top:20px">Save</button>
-            <span class="msg" id="advCfgMsg" style="margin-top:20px"></span>
+          <form id="advForm" class="row end mt-3">
+            <label class="f narrow">Automatic advert every (h) <input type="number" name="interval_hours" min="0" max="168" placeholder="0 = off"></label>
+            <label class="cb inline-ctl"><input type="checkbox" name="flood"> flood</label>
+            <button class="btn" type="submit">Save</button>
+            <span class="msg inline-ctl" id="advCfgMsg"></span>
           </form>
-          <p class="muted small" style="margin:6px 0 0">3–168 h; 0 = off.</p>
-          <div class="small" style="margin-top:14px"><b>Then ask the other owner to:</b>
+          <p class="muted small mt-2 mb-0">3–168 h; 0 = off.</p>
+          <div class="small mt-3"><b>Then ask the other owner to:</b>
             <ol class="howto">
               <li>Add this companion as a contact (from the advert, or by scanning the QR code).</li>
               <li>Allow telemetry for it, for all contacts or for this one. Favouriting alone isn't enough.</li>
@@ -428,14 +459,14 @@ summary::marker { color: var(--muted); }
           </div>
         </div>
         <div>
-          <div class="qr" id="qrBox"><div class="muted small" style="padding:40px 10px;text-align:center">Connect the companion to show its contact QR code.</div></div>
-          <div class="uri small" id="uriBox" style="margin-top:8px"></div>
-          <button class="btn sm" id="copyUri" style="margin-top:6px">Copy link</button>
+          <div class="qr" id="qrBox"><div class="muted small qr-empty">Connect the companion to show its contact QR code.</div></div>
+          <div class="uri small mt-2" id="uriBox"></div>
+          <button class="btn sm mt-2" id="copyUri">Copy link</button>
         </div>
       </div>
     </div>
     <div class="card">
-      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Heard contacts</h2><button class="qhelp" type="button" data-help="help-companion-contacts" aria-label="Help: Heard contacts" title="Help">?</button></div>
+      <div class="card-head"><h2>Heard contacts</h2><button class="qhelp" type="button" data-help="help-companion-contacts" aria-label="Help: Heard contacts" title="Help">?</button></div>
       <table class="rtable">
         <thead><tr><th>Name</th><th>Type</th><th>Public key</th><th>Hops</th><th>Last advert</th><th></th></tr></thead>
         <tbody id="contactRows"></tbody>
@@ -447,7 +478,7 @@ summary::marker { color: var(--muted); }
   <section data-panel="influx" class="hidden">
     <div class="stats" id="influxStats"></div>
     <div class="card">
-      <h2>InfluxDB target <button class="qhelp" type="button" data-help="help-influx" aria-label="Help: InfluxDB target" title="Help">?</button></h2>
+      <div class="card-head"><h2>InfluxDB target</h2><button class="qhelp" type="button" data-help="help-influx" aria-label="Help: InfluxDB target" title="Help">?</button></div>
       <form id="influxForm">
         <div class="grid">
           <label class="f">URL <input type="text" name="url" placeholder="http://192.168.1.10:8086"></label>
@@ -468,8 +499,8 @@ summary::marker { color: var(--muted); }
   <!-- Polling defaults -->
   <section data-panel="poll" class="hidden">
     <div class="card">
-      <h2>Polling defaults <button class="qhelp" type="button" data-help="help-poll" aria-label="Help: Polling defaults" title="Help">?</button></h2>
-      <p class="muted small" style="margin-top:-6px">Each node can override these.</p>
+      <div class="card-head"><h2>Polling defaults</h2><button class="qhelp" type="button" data-help="help-poll" aria-label="Help: Polling defaults" title="Help">?</button></div>
+      <p class="card-sub muted small">Each node can override these.</p>
       <form id="pollForm">
         <div class="grid">
           <label class="f">Poll interval (seconds) <input type="number" name="interval_seconds" min="60" placeholder="900"><span class="hint">Each poll uses airtime.</span></label>
@@ -484,7 +515,7 @@ summary::marker { color: var(--muted); }
             <label class="f">Recover at (mV) <input type="number" name="recover_battery_mv" min="0" placeholder="3750"></label>
             <label class="f">Low-power interval (s) <input type="number" name="low_battery_interval_seconds" min="60" placeholder="3600"></label>
           </div>
-          <div style="margin-top:12px" class="small">Skip while in low-power mode:
+          <div class="small mt-3">Skip while in low-power mode:
             <label class="cb"><input type="checkbox" name="skip_status"> status</label>
             <label class="cb"><input type="checkbox" name="skip_telemetry"> telemetry</label>
             <label class="cb"><input type="checkbox" name="skip_neighbours"> neighbours</label>
@@ -499,15 +530,15 @@ summary::marker { color: var(--muted); }
   <section data-panel="ota" class="hidden">
     <div class="card notice hidden" id="otaNotice"></div>
     <div class="card">
-      <div class="row" style="margin-bottom:10px"><h2 style="margin:0">Release checks</h2><button class="qhelp" type="button" data-help="help-ota-releases" aria-label="Help: Release checks" title="Help">?</button><span class="spacer"></span>
+      <div class="card-head"><h2>Release checks</h2><button class="qhelp" type="button" data-help="help-ota-releases" aria-label="Help: Release checks" title="Help">?</button><span class="spacer"></span>
         <span class="muted small" id="relChecked"></span><span id="relCheck"></span></div>
-      <div class="small" id="relOptions" role="status" style="margin-bottom:8px"></div>
+      <div class="small mb-2" id="relOptions" role="status"></div>
       <div id="relList"></div>
-      <form id="updForm" style="margin-top:16px">
+      <form class="mt-4" id="updForm">
         <label class="cb"><input type="checkbox" name="enabled"> Check for new releases</label>
         <label class="cb"><input type="checkbox" name="installs"> Allow installs from the web UI</label>
-        <div class="grid" style="margin-top:12px">
-          <label class="f" style="grid-column: 1 / -1">Repository URL <input type="url" name="repo" placeholder="https://github.com/owner/name"
+        <div class="grid mt-3">
+          <label class="f span-all">Repository URL <input type="url" name="repo" placeholder="https://github.com/owner/name"
               pattern="https?://[^/\s]+(/[^/\s]+)*/[^/\s]+/[^/\s]+/?"><span class="hint">As in your browser's address bar</span></label>
           <label class="f">Provider <select name="provider"><option value="gitea">Gitea / Forgejo</option><option value="github">GitHub</option></select>
             <span class="hint">Set from the URL for github.com</span></label>
@@ -518,8 +549,8 @@ summary::marker { color: var(--muted); }
       </form>
     </div>
     <div class="card" id="installCard">
-      <h2>Install defaults <button class="qhelp" type="button" data-help="help-ota-defaults" aria-label="Help: Install defaults" title="Help">?</button></h2>
-      <div class="small" id="otaRadioState" style="margin:-4px 0 12px"></div>
+      <div class="card-head"><h2>Install defaults</h2><button class="qhelp" type="button" data-help="help-ota-defaults" aria-label="Help: Install defaults" title="Help">?</button></div>
+      <div class="card-sub small" id="otaRadioState"></div>
       <form id="rollForm">
         <div class="grid">
           <label class="f">Method <select name="method"><option value="tempradio">Temporary channel (tempradio)</option><option value="tempradio2">Second radio profile (tempradio2)</option></select>
@@ -533,9 +564,9 @@ summary::marker { color: var(--muted); }
       </form>
     </div>
     <div class="card" id="autoCard">
-      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Automatic updates</h2><button class="qhelp" type="button" data-help="help-ota-auto" aria-label="Help: Automatic updates" title="Help">?</button><span class="spacer"></span>
-        <button class="btn sm" type="button" id="autoAdd">Add schedule</button></div>
-      <p class="muted small" style="margin-top:0">Times are <span id="autoTz">collector time</span>. One node at a time,
+      <div class="card-head"><h2>Automatic updates</h2><button class="qhelp" type="button" data-help="help-ota-auto" aria-label="Help: Automatic updates" title="Help">?</button><span class="spacer"></span>
+        <button class="btn sm primary" type="button" id="autoAdd">Add schedule</button></div>
+      <p class="card-sub muted small">Times are <span id="autoTz">collector time</span>. One node at a time,
         with the install defaults. Two failures in a row pause a node.</p>
       <label class="cb"><input type="checkbox" id="autoEnabled"> Install updates automatically</label>
       <span class="msg" id="autoMsg"></span>
@@ -543,32 +574,32 @@ summary::marker { color: var(--muted); }
       <div id="autoList"></div>
     </div>
     <div class="card" id="histCard">
-      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">Update history</h2><button class="qhelp" type="button" data-help="help-ota-history" aria-label="Help: Update history" title="Help">?</button><span class="spacer"></span>
+      <div class="card-head"><h2>Update history</h2><button class="qhelp" type="button" data-help="help-ota-history" aria-label="Help: Update history" title="Help">?</button><span class="spacer"></span>
         <select id="histNode" aria-label="Node"><option value="">All nodes</option></select>
         <select id="histHow" aria-label="Started by"><option value="">Manual and automatic</option>
           <option value="manual">Manual</option><option value="auto">Automatic</option></select></div>
       <div id="histList"></div>
     </div>
     <div class="card">
-      <h2>Programs and folders <button class="qhelp" type="button" data-help="help-ota-programs" aria-label="Help: Programs and folders" title="Help">?</button></h2>
-      <p class="muted small" style="margin-top:-6px">Set in the config file only.</p>
+      <div class="card-head"><h2>Programs and folders</h2><button class="qhelp" type="button" data-help="help-ota-programs" aria-label="Help: Programs and folders" title="Help">?</button></div>
+      <p class="card-sub muted small">Set in the config file only.</p>
       <dl class="kv" id="otaPaths"></dl>
     </div>
   </section>
 
   <!-- Logs -->
   <section data-panel="logs" class="hidden">
-    <div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Recent log</h2><button class="qhelp" type="button" data-help="help-logs" aria-label="Help: Recent log" title="Help">?</button></div>
+    <div class="card"><div class="card-head"><h2>Recent log</h2><button class="qhelp" type="button" data-help="help-logs" aria-label="Help: Recent log" title="Help">?</button></div>
       <div class="logs" id="logBox"></div></div>
   </section>
 
   <!-- Account -->
   <section data-panel="account" class="hidden">
-    <div class="card" style="max-width:480px">
-      <h2>Change password <button class="qhelp" type="button" data-help="help-account" aria-label="Help: Change password" title="Help">?</button></h2>
-      <form id="pwForm">
-        <label class="f">Current password <input type="password" name="current" autocomplete="current-password" required></label><br>
-        <label class="f">New password <input type="password" name="new" autocomplete="new-password" minlength="8" required></label><br>
+    <div class="card w-sm">
+      <div class="card-head"><h2>Change password</h2><button class="qhelp" type="button" data-help="help-account" aria-label="Help: Change password" title="Help">?</button></div>
+      <form id="pwForm" class="stack">
+        <label class="f">Current password <input type="password" name="current" autocomplete="current-password" required></label>
+        <label class="f">New password <input type="password" name="new" autocomplete="new-password" minlength="8" required></label>
         <label class="f">Repeat new password <input type="password" name="new2" autocomplete="new-password" minlength="8" required></label>
         <div class="formfoot"><button class="btn primary" type="submit">Change password</button><span class="msg" id="pwMsg"></span></div>
       </form>
@@ -576,7 +607,7 @@ summary::marker { color: var(--muted); }
   </section>
   <!-- Help -->
   <section data-panel="about" class="hidden helpdoc">
-    <div class="card" style="max-width:720px">
+    <div class="card w-md">
       <h2>About</h2>
       <p><b>MeshCore Collector</b> polls MeshCore nodes over the mesh through a companion radio, writes the
         results to InfluxDB for Grafana, and installs firmware updates over LoRa.</p>
@@ -917,22 +948,22 @@ summary::marker { color: var(--muted); }
   <div class="head"><span id="repDlgTitle">Add repeater</span><button class="qhelp" type="button" data-help="help-node-editor" aria-label="Help: Node settings" title="Help">?</button><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
   <div class="body">
     <form id="repForm">
-      <div id="typeWrap" style="margin-bottom:14px">
+      <div class="mb-3" id="typeWrap">
         <label class="cb"><input type="radio" name="ntype" value="repeater" checked> Repeater</label>
         <label class="cb"><input type="radio" name="ntype" value="companion"> Companion <span class="muted">(someone else's chat node)</span></label>
       </div>
       <label class="f" id="pickWrap"><span id="pickLabel">Pick a node your radio has heard</span>
         <select name="pick"><option value="">— or type the details below —</option></select>
       </label>
-      <p class="small hidden" id="compNote" style="background:var(--info-bg);color:var(--text);padding:10px 12px;border-radius:8px;margin:14px 0 0">
+      <p class="callout small hidden mt-3 mb-0" id="compNote">
         Companions only answer telemetry requests, and only if the owner allows it and has this companion as a contact.</p>
-      <div class="grid" style="margin-top:14px">
+      <div class="grid mt-3">
         <label class="f">Name <input type="text" name="name" required><span class="hint">Must match the advert name unless a key prefix is set. Renaming starts a new Grafana series.</span></label>
         <label class="f" data-only="repeater">Password <input type="password" name="password" autocomplete="off"><span class="hint">Guest is enough; admin unlocks more sensors.</span></label>
         <label class="f">Public key prefix <input type="text" name="pubkey_prefix" placeholder="optional, e.g. a1b2c3d4"><span class="hint">Use if two nodes share a name</span></label>
         <label class="f">Group <select name="group"></select></label>
       </div>
-      <div style="margin-top:14px">
+      <div class="mt-3">
         <label class="cb"><input type="checkbox" name="enabled" checked> Enabled</label>
         <span data-only="repeater">
           <label class="cb"><input type="checkbox" name="status" checked> Status</label>
@@ -949,7 +980,7 @@ summary::marker { color: var(--muted); }
           <label class="f">Recover at (mV) <input type="number" name="recover_battery_mv" min="0"></label>
           <label class="f">Low-power interval (s) <input type="number" name="low_battery_interval_seconds" min="60"></label>
         </div>
-        <div style="margin-top:12px" class="small" data-only="repeater">
+        <div class="small mt-3" data-only="repeater">
           <label class="cb"><input type="checkbox" name="skip_override"> Override low-power skip list:</label>
           <label class="cb"><input type="checkbox" name="skip_status"> status</label>
           <label class="cb"><input type="checkbox" name="skip_telemetry"> telemetry</label>
@@ -971,9 +1002,9 @@ summary::marker { color: var(--muted); }
   <div class="body">
     <form id="instForm">
       <dl class="kv" id="instInfo"></dl>
-      <fieldset class="rels" style="margin-top:14px"><legend>Available updates</legend><div id="instRels"></div></fieldset>
+      <fieldset class="rels mt-3"><legend>Available updates</legend><div id="instRels"></div></fieldset>
       <div id="instOpts" class="hidden">
-      <div class="grid" style="margin-top:16px">
+      <div class="grid mt-4">
         <label class="f">Method <select name="method"><option value="tempradio">Temporary channel (tempradio)</option><option value="tempradio2">Second radio profile (tempradio2)</option></select>
           <span class="hint" data-method="tempradio">The node moves to the OTA channel for the window.</span>
           <span class="hint" data-method="tempradio2">The node keeps its normal channel.</span></label>
@@ -985,12 +1016,12 @@ summary::marker { color: var(--muted); }
           <span class="hint" data-method="tempradio">Also leaves the normal mesh for the window. Needs the same admin password.</span>
           <span class="hint" data-method="tempradio2">Relays need the temporary-channel method.</span></label>
       </div>
-      <div class="small hidden" id="instFwd" style="margin-top:12px"></div>
-      <label class="cb hidden" id="instFwdWrap" style="margin-top:8px"><input type="checkbox" name="relay_enable_forwarding">
+      <div class="small hidden mt-3" id="instFwd"></div>
+      <label class="cb hidden mt-2" id="instFwdWrap"><input type="checkbox" name="relay_enable_forwarding">
         Turn forwarding on for this update; it is set back to off when the update ends</label>
-      <p class="small muted" style="margin:14px 0 0" data-method="tempradio">A 3-minute rehearsal runs first. If the link doesn't hold, nothing is transferred.</p>
-      <p class="small muted" style="margin:14px 0 0" data-method="tempradio2">A link check runs first: the node must see the update on its second profile. It stays on the mesh throughout.</p>
-      <label class="cb hidden" id="instAllowWrap" style="margin-top:12px"><input type="checkbox" name="allow_non_upgrade">
+      <p class="small muted mt-3 mb-0" data-method="tempradio">A 3-minute rehearsal runs first. If the link doesn't hold, nothing is transferred.</p>
+      <p class="small muted mt-3 mb-0" data-method="tempradio2">A link check runs first: the node must see the update on its second profile. It stays on the mesh throughout.</p>
+      <label class="cb hidden mt-3" id="instAllowWrap"><input type="checkbox" name="allow_non_upgrade">
         Install anyway: the version identifiers can't show this is newer (both builds predate the -hz.U.L scheme)</label>
       </div>
       <div class="formfoot">
@@ -1023,13 +1054,14 @@ summary::marker { color: var(--muted); }
         <label class="f" data-for="ble">BLE address <input type="text" name="address" placeholder="AA:BB:CC:DD:EE:FF"></label>
         <label class="f" data-for="ble">BLE PIN <input type="password" name="pin" autocomplete="off"></label>
       </div>
-      <div style="margin-top:14px"><div class="small" style="font-weight:550;margin-bottom:6px">Roles</div>
+      <div class="mt-3"><div class="sublabel">Roles</div>
         <label class="cb"><input type="checkbox" name="role_poll"> Polls nodes</label>
         <label class="cb"><input type="checkbox" name="role_ota"> Sends OTA updates</label>
-        <div class="muted small" id="radioRoleNote" style="margin-top:6px"></div>
+        <div class="muted small mt-2" id="radioRoleNote"></div>
       </div>
-      <div class="small" id="radioCheck" style="margin-top:12px"></div>
-      <div class="formfoot"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" id="radioDelete">Delete</button><span class="msg" id="radioMsg"></span></div>
+      <div class="small mt-3" id="radioCheck"></div>
+      <div class="formfoot"><button class="btn primary" type="submit">Save</button><span class="msg" id="radioMsg"></span>
+        <span class="spacer"></span><button class="btn danger" type="button" id="radioDelete">Delete</button></div>
     </form>
   </div>
 </dialog>
@@ -1037,10 +1069,10 @@ summary::marker { color: var(--muted); }
 <dialog id="grpDlg">
   <div class="head"><span>Node groups</span><button class="qhelp" type="button" data-help="help-nodes-groups" aria-label="Help: Groups" title="Help">?</button><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
   <div class="body">
-    <p class="muted small" style="margin-top:0">Shown in this order on the Nodes list. Put nodes in a group from their Edit dialog.</p>
+    <p class="muted small mt-0">Shown in this order on the Nodes list. Put nodes in a group from their Edit dialog.</p>
     <div class="glist" id="grpList"></div>
-    <form id="grpAdd" class="grow" style="display:flex;gap:6px;margin-top:12px">
-      <input type="text" name="name" maxlength="40" placeholder="New group name" style="flex:1;min-width:0" aria-label="New group name">
+    <form id="grpAdd" class="inline-add">
+      <input type="text" name="name" maxlength="40" placeholder="New group name" aria-label="New group name">
       <button class="btn" type="submit">Add</button>
     </form>
     <div class="formfoot"><button class="btn primary" type="button" id="grpSave">Save</button><span class="msg bad" id="grpMsg"></span></div>
@@ -1049,7 +1081,7 @@ summary::marker { color: var(--muted); }
 
 <dialog id="runLogDlg">
   <div class="head"><span id="runLogTitle">Update log</span><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
-  <div class="body"><pre class="logs" id="runLogText" style="margin:0"></pre></div>
+  <div class="body"><pre class="logs m-0" id="runLogText"></pre></div>
 </dialog>
 
 <dialog id="cfgDlg">
@@ -1058,18 +1090,18 @@ summary::marker { color: var(--muted); }
     <button class="btn sm" type="button" id="cfgRefresh">Refresh</button>
     <button class="btn sm" type="button" data-close>Close</button></div>
   <div class="body">
-    <div class="row small" style="margin-bottom:8px"><span class="muted" id="cfgWhen"></span><span class="spacer"></span><span class="msg" id="cfgMsg"></span></div>
+    <div class="row small mb-2"><span class="muted" id="cfgWhen"></span><span class="spacer"></span><span class="msg" id="cfgMsg"></span></div>
     <div class="cfgsrc">
       <label class="f">Firmware
         <select id="cfgFirmware"></select>
       </label>
-      <div class="muted small" id="cfgFirmwareHelp" style="margin-top:4px"></div>
-      <label class="f" style="margin-top:8px;max-width:none">Extra settings this firmware has
+      <div class="muted small mt-1" id="cfgFirmwareHelp"></div>
+      <label class="f wide mt-2">Extra settings this firmware has
         <input type="text" id="cfgExtra" placeholder="e.g. flood.retry.count, battery.cutoff, recent.repeater">
       </label>
-      <div class="muted small" style="margin-top:2px">CLI names, separated by commas: read with <code>get &lt;name&gt;</code>,
+      <div class="muted small mt-1">CLI names, separated by commas: read with <code>get &lt;name&gt;</code>,
         written with <code>set &lt;name&gt; &lt;value&gt;</code>, and shown as plain text.</div>
-      <div class="row" style="margin-top:8px"><button class="btn sm" type="button" id="cfgSourceSave">Save and read the new ones</button>
+      <div class="row mt-2"><button class="btn sm" type="button" id="cfgSourceSave">Save and read the new ones</button>
         <span class="msg" id="cfgSourceMsg"></span></div>
     </div>
     <details class="cfgsrc" id="cfgConsole">
@@ -1088,8 +1120,8 @@ summary::marker { color: var(--muted); }
     </details>
     <div class="waitbox hidden" id="cfgWait" role="status"></div>
     <div id="cfgList"></div>
-    <label class="cb hidden" style="margin-top:14px" id="cfgUnsupportedWrap"><input type="checkbox" id="cfgUnsupported"> Show the <span id="cfgMissing">0</span> settings this firmware doesn't have</label>
-    <p class="muted small" style="margin:10px 0 0">Each setting is written on its own and then read back, so a change can take a few seconds over the mesh.
+    <label class="cb hidden mt-3" id="cfgUnsupportedWrap"><input type="checkbox" id="cfgUnsupported"> Show the <span id="cfgMissing">0</span> settings this firmware doesn't have</label>
+    <p class="muted small mt-3 mb-0">Each setting is written on its own and then read back, so a change can take a few seconds over the mesh.
       Passwords are kept on the server and are never sent to this browser.</p>
   </div>
 </dialog>
@@ -1113,14 +1145,15 @@ summary::marker { color: var(--muted); }
             <option value="tempradio">Temporary channel (tempradio)</option><option value="tempradio2">Second radio profile (tempradio2)</option></select>
           <span class="hint">Relayed nodes always use the temporary channel.</span></label>
       </div>
-      <div style="margin-top:14px"><div class="small" style="font-weight:550;margin-bottom:6px">Days</div><div class="days" id="schedDays"></div></div>
-      <div style="margin-top:14px"><div class="small" style="font-weight:550">Nodes</div>
+      <div class="mt-3"><div class="sublabel">Days</div><div class="days" id="schedDays"></div></div>
+      <div class="mt-3"><div class="sublabel mb-0">Nodes</div>
         <div class="muted small">A relay with forwarding off has it turned on for the update.</div>
         <div class="snodes" id="schedNodes"></div></div>
       <div class="formfoot">
         <button class="btn primary" type="submit">Save</button>
-        <button class="btn danger hidden" type="button" id="schedDelete">Delete schedule</button>
         <span class="msg bad" id="schedMsg"></span>
+        <span class="spacer"></span>
+        <button class="btn danger hidden" type="button" id="schedDelete">Delete</button>
       </div>
     </form>
   </div>
@@ -1402,7 +1435,7 @@ function renderHeader() {
     : `OTA radio <b>${esc(rd.radio)}</b> (<a href="#radios" data-goto="radios" data-target="radiosCard">Radios</a>)
        ${status.rollout?.enabled ? ` <span class="pill ${ocls}">${rd.ok === false ? "not ready; see the notice above" : esc(otext.replace("OTA radio: ", ""))}</span>${o.ts && ocls !== "bad" ? ` <span class="muted">checked ${ago(o.ts, status.now)}</span>` : ""}`
          : ' <span class="muted">· installs are off; turn them on under Release checks.</span>'}
-       ${rd.shared ? '<div class="muted" style="margin-top:4px">It also polls the nodes; polling pauses while an update runs.</div>' : ""}`;
+       ${rd.shared ? '<div class="muted mt-1">It also polls the nodes; polling pauses while an update runs.</div>' : ""}`;
   headerPill($("#hdrInflux"), ...(status.dry_run ? ["warn", "InfluxDB: dry run (points are printed, not written)"]
     : !i.configured ? ["off", "InfluxDB: not set up"] : i.ok === false ? ["bad", `InfluxDB: error${i.error ? ` (${i.error})` : ""}`]
     : i.ok ? ["ok", "InfluxDB: writing"] : ["info", "InfluxDB: waiting for the first write"]));
@@ -1470,7 +1503,7 @@ function renderRepeaters() {
       <span class="chev" aria-hidden="true">▾</span><b>${esc(g || "Ungrouped")}</b>
       <span class="muted small">${members.length} node${members.length === 1 ? "" : "s"}${members.length ? ` · ${ok} healthy` : ""}</span></button></td></tr>`;
     const body = shut ? "" : members.length ? members.map(row).join("")
-      : `<tr><td colspan="7" class="muted small" style="padding:10px 12px">No nodes in this group.</td></tr>`;
+      : `<tr><td colspan="7" class="muted small cell-note">No nodes in this group.</td></tr>`;
     return head + body;
   }).join("");
   renderNodesSubnav(groups.length ? [...groups, ...(reps.some(r => !groups.includes(r.group)) ? [""] : [])] : []);
@@ -1510,12 +1543,12 @@ function renderReleases() {
       <td data-l="Running on"><div class="c">${on.length ? esc(on.join(", ")) : '<span class="muted">—</span>'}</div></td>
     </tr>`;
   }).join("");
-  const more = rels.length > relShown ? `<div style="margin-top:8px"><button class="btn sm" type="button" id="relMore">Show all ${rels.length}</button></div>` : "";
+  const more = rels.length > relShown ? `<div class="mt-2"><button class="btn sm" type="button" id="relMore">Show all ${rels.length}</button></div>` : "";
   const html = !u.enabled ? '<div class="muted small">Turn on release checks below to list the firmware in your repository.</div>'
-    : (u.error ? `<div class="err small" style="margin-bottom:8px">Last check failed: ${esc(u.error)}</div>` : "") +
+    : (u.error ? `<div class="err small mb-2">Last check failed: ${esc(u.error)}</div>` : "") +
       (rows ? `<table class="rtable"><thead><tr><th>Release</th><th>Version</th><th>Published</th><th>Running on</th></tr></thead><tbody>${rows}</tbody></table>${more}`
             : `<div class="muted small">${u.checked ? `No releases with a manifest.json in ${esc(u.repo || "the repository")}.` : "Not checked yet."}</div>`) +
-      ((u.skipped || []).length ? `<div class="small" style="margin-top:8px;color:var(--warn)">Skipped ${u.skipped.length === 1 ? "1 release" : `${u.skipped.length} releases`} whose manifest.json can't be used:
+      ((u.skipped || []).length ? `<div class="small warn-text mt-2">Skipped ${u.skipped.length === 1 ? "1 release" : `${u.skipped.length} releases`} whose manifest.json can't be used:
         ${u.skipped.map(x => `<div><b>${esc(x.tag)}</b>: ${esc(x.reason)}</div>`).join("")}</div>` : "");
   if (list.dataset.src !== html) { list.innerHTML = html; list.dataset.src = html; }
   renderOptionsLine(u);
@@ -1585,7 +1618,7 @@ function autoLine(r) {
   // The node's update pill already says up to date / no package; keep only the next window then.
   const a = r.auto, dup = a.state === "idle" && (a.reason === "up to date" || a.reason.startsWith("no update package ready"));
   const why = dup ? (a.next_window ? `next window ${when(a.next_window)}` : "") : d[2];
-  return `<div class="muted small" style="margin-top:3px">Auto (${esc(a.schedule)})${why ? `: ${esc(why)}` : ""}</div>`;
+  return `<div class="muted small mt-1">Auto (${esc(a.schedule)})${why ? `: ${esc(why)}` : ""}</div>`;
 }
 function renderAuto() {
   const au = status.auto_update || {}, cfg = config.auto_update || {}, list = $("#autoList");
@@ -1612,16 +1645,16 @@ function renderAuto() {
     return `<div class="sched">
       <div class="row"><h3>${esc(s.name)}</h3>${open}<span class="spacer"></span>
         <button class="btn sm" data-act="edit-sched" data-i="${i}">Edit</button></div>
-      <div class="muted small" style="margin-top:4px">${esc(days)} · may start ${esc(s.start)}–${esc(s.end)}${s.end < s.start ? " (next day)" : ""}
+      <div class="muted small mt-1">${esc(days)} · may start ${esc(s.start)}–${esc(s.end)}${s.end < s.start ? " (next day)" : ""}
         · ${s.release ? `<b>pinned to ${esc(s.release)}</b>` : "newest release"}, at least ${s.soak_hours ?? 24} h old${s.canary ? ` · after ${esc(s.canary)}` : ""}${s.method ? ` · ${METHOD_LABEL[s.method] || esc(s.method)}` : ""}${lv.next_window && !lv.window_open ? ` · next window ${when(lv.next_window)}` : ""}</div>
       ${rows ? `<table class="rtable"><thead><tr><th>Node</th><th>Reached</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>`
-             : '<div class="muted small" style="margin-top:8px">No nodes on this schedule yet.</div>'}
+             : '<div class="muted small mt-2">No nodes on this schedule yet.</div>'}
     </div>`;
   }).join("");
   const assigned = new Set(scheds.flatMap(s => (s.nodes || []).map(n => n.name)));
   const loose = status.nodes.filter(n => n.type === "repeater" && !assigned.has(n.name)).map(n => n.name);
-  const tail = scheds.length ? (loose.length ? `<div class="muted small" style="margin-top:10px">Not on a schedule: ${esc(loose.join(", "))}</div>` : "")
-                             : '<div class="muted small" style="margin-top:10px">No schedules yet.</div>';
+  const tail = scheds.length ? (loose.length ? `<div class="muted small mt-3">Not on a schedule: ${esc(loose.join(", "))}</div>` : "")
+                             : '<div class="muted small mt-3">No schedules yet.</div>';
   if (list.dataset.src !== html + tail) { list.innerHTML = html + tail; list.dataset.src = html + tail; }
 }
 async function saveAuto(schedules, enabled = !!config.auto_update?.enabled) {
@@ -1787,7 +1820,7 @@ function renderHistory() {
   const node = $("#histNode").value, how = $("#histHow").value;
   const items = groupRuns(histRuns).filter(({runs: [r]}) => (!node || r.node === node) && (!how || (how === "auto") === !!r.auto));
   const rows = items.slice(0, histShown).map(it => it.runs.length > 1 || histChainWaiting(it) ? histChainRows(it) : histRow(it.runs[0])).join("");
-  const more = items.length > histShown ? `<div style="margin-top:10px"><button class="btn sm" id="histMore">Show ${Math.min(50, items.length - histShown)} more</button></div>` : "";
+  const more = items.length > histShown ? `<div class="mt-3"><button class="btn sm" id="histMore">Show ${Math.min(50, items.length - histShown)} more</button></div>` : "";
   $("#histList").innerHTML = rows
     ? `<table class="rtable"><thead><tr><th>Started</th><th>Node</th><th>Update</th><th>Started by</th><th>Result</th><th>Took</th><th></th></tr></thead><tbody>${rows}</tbody></table>${more}`
     : `<div class="empty">${histRuns.length ? "No updates match." : "No updates have run yet."}</div>`;
@@ -2115,7 +2148,7 @@ function roWaitLine(ro) {
       box.innerHTML = `<div class="row"><b>Waiting for queued radio commands to clear</b><span class="spacer"></span>
         <b class="left"></b></div><div class="bar-track"><div class="bar-fill warn"></div></div>
         <div class="small muted times"></div><dl class="small"></dl>
-        <div class="small muted" style="margin-top:6px">Cancel takes effect when the wait ends.</div>`;
+        <div class="small muted mt-2">Cancel takes effect when the wait ends.</div>`;
     box.querySelector(".left").textContent = `${hm(ro.waiting_until - now)} left`;
     box.querySelector(".bar-fill").style.width = `${(100 * Math.min(1, (now - since) / total)).toFixed(1)}%`;
     box.querySelector(".times").textContent =
@@ -2313,7 +2346,7 @@ function renderInfluxStats() {
     ["Last write", ago(i.last_write, status.now)],
     ["Points written", i.points.toLocaleString() + '<span class="muted small"> since start</span>'],
   ].map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("")
-   + (i.error ? `<div class="stat" style="grid-column:1/-1"><div class="k">Last error</div><div class="err">${esc(i.error)}</div></div>` : "");
+   + (i.error ? `<div class="stat span-all"><div class="k">Last error</div><div class="err">${esc(i.error)}</div></div>` : "");
 }
 
 async function loadContacts() {
@@ -2396,11 +2429,11 @@ function renderRadios() {
       <div class="row"><h3>${esc(r.name)}</h3>${r.roles.map(x => `<span class="tag">${ROLE_LABEL[x] || esc(x)}</span>`).join(" ")}<span class="spacer"></span>
         <button class="btn sm" data-act="radio-check" data-name="${esc(r.name)}">Check</button>
         <button class="btn sm" data-act="radio-edit" data-name="${esc(r.name)}">Edit</button></div>
-      <div class="muted small" style="margin-top:4px">${esc(r.summary)}</div>
-      ${conn ? `<div class="small" style="margin-top:6px">${conn}</div>` : ""}
-      <div class="small" style="margin-top:6px" data-check="${esc(r.name)}">${radioCheckLine(r.check)}</div>
+      <div class="muted small mt-1">${esc(r.summary)}</div>
+      ${conn ? `<div class="small mt-2">${conn}</div>` : ""}
+      <div class="small mt-2" data-check="${esc(r.name)}">${radioCheckLine(r.check)}</div>
     </div>`;
-  }).join("") || '<div class="muted small" style="margin-top:8px">No radios yet. Add the radio attached to this server, and the one that sends updates (it can be the same).</div>';
+  }).join("") || '<div class="muted small mt-2">No radios yet. Add the radio attached to this server, and the one that sends updates (it can be the same).</div>';
   if (list.dataset.src !== html) { list.innerHTML = html; list.dataset.src = html; }
 }
 function renderOtaNotice() {
@@ -2409,7 +2442,7 @@ function renderOtaNotice() {
   n.classList.toggle("hidden", !show);
   if (!show) return;
   const html = `<div class="row"><div><b>${rd.radio ? `${esc(rd.radio)} can't send OTA updates` : "No radio sends OTA updates"}</b>
-      <div class="small muted" style="margin-top:2px">${rd.radio ? esc(rd.reason.charAt(0).toUpperCase() + rd.reason.slice(1)) + "." : "Give a radio the Sends OTA updates role."} Installs and automatic updates wait until this is fixed.</div></div>
+      <div class="small muted mt-1">${rd.radio ? esc(rd.reason.charAt(0).toUpperCase() + rd.reason.slice(1)) + "." : "Give a radio the Sends OTA updates role."} Installs and automatic updates wait until this is fixed.</div></div>
       <span class="spacer"></span><a class="btn sm" href="#radios" data-goto="radios" data-target="radiosCard">Go to Radios</a></div>`;
   if (n.dataset.src !== html) { n.innerHTML = html; n.dataset.src = html; }
 }
@@ -2967,7 +3000,7 @@ function renderGroupRows() {
   const count = g => status.nodes.filter(n => n.group === g).length;
   $("#grpList").innerHTML = grpRows.length ? grpRows.map((g, i) => `<div class="grow">
       <input type="text" maxlength="40" value="${esc(g.name)}" data-i="${i}" aria-label="Group name">
-      <span class="muted small" style="white-space:nowrap">${g.was ? `${count(g.was)} node${count(g.was) === 1 ? "" : "s"}` : "new"}</span>
+      <span class="muted small nowrap">${g.was ? `${count(g.was)} node${count(g.was) === 1 ? "" : "s"}` : "new"}</span>
       <button class="btn sm" type="button" data-move="-1" data-i="${i}" ${i ? "" : "disabled"} aria-label="Move up">↑</button>
       <button class="btn sm" type="button" data-move="1" data-i="${i}" ${i < grpRows.length - 1 ? "" : "disabled"} aria-label="Move down">↓</button>
       <button class="btn sm danger" type="button" data-del="${i}">Delete</button></div>`).join("")
@@ -3021,7 +3054,7 @@ function renderLocal() {
   else if (!c.connected) notes.push(c.configured ? "Not connected." : "No radio polls the nodes; give one that role above.");
   if (L.error) notes.push(`Error: ${esc(L.error)}`);
   if (L.unsupported?.length) notes.push(`Not supported by this companion's firmware: ${esc(L.unsupported.join(", "))}.`);
-  $("#localNote").innerHTML = notes.length ? `<div style="margin-top:10px">${notes.join(" ")}</div>` : "";
+  $("#localNote").innerHTML = notes.length ? `<div class="mt-3">${notes.join(" ")}</div>` : "";
 }
 let shownUri = null;
 function renderAdvert() {
@@ -3036,7 +3069,7 @@ function renderAdvert() {
   if (c.uri !== shownUri) {
     shownUri = c.uri || null;
     $("#qrBox").innerHTML = shownUri ? `<img alt="Contact QR code" src="/api/companion/qr.svg?u=${encodeURIComponent(shownUri.slice(-16))}">`
-      : '<div class="muted small" style="padding:40px 10px;text-align:center">Connect the companion to show its contact QR code.</div>';
+      : '<div class="muted small qr-empty">Connect the companion to show its contact QR code.</div>';
     $("#uriBox").textContent = shownUri || "";
     $("#copyUri").classList.toggle("hidden", !shownUri);
   }
