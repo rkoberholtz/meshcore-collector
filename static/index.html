@@ -306,6 +306,7 @@ body.nav-collapsed .navsec { margin: 8px 6px; height: 1px; background: var(--lin
 body.nav-collapsed .navsec:first-child { display: none; }
 @media (max-width: 760px) { body.nav-collapsed .navsec { height: auto; background: none; margin: 14px 10px 4px; } }
 @media (max-width: 760px) { .pill.hdr .plbl { display: none; } .pill.hdr { padding: 5px 8px; } }
+.pagesec { margin: var(--s5) 2px var(--s3); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .pagetitle { margin: 0; font-size: var(--fs-xl); font-weight: 600; }
 .helpwrap:not(.hidden) { display: grid; grid-template-columns: minmax(0, 900px) 210px; gap: var(--s5); align-items: start; }
 .helpwrap .helpbody { grid-row: 1; grid-column: 1; min-width: 0; }
@@ -521,12 +522,33 @@ body.nav-collapsed .navsec:first-child { display: none; }
   <!-- OTA updates -->
   <section data-panel="ota" class="hidden">
     <div class="card notice hidden" id="otaNotice"></div>
-    <div class="card">
-      <div class="card-head"><h2>Release checks</h2><button class="qhelp" type="button" data-help="help-ota-releases" aria-label="Help: Release checks" title="Help">?</button><span class="spacer"></span>
+    <div class="card" id="relCard">
+      <div class="card-head"><h2>Releases</h2><button class="qhelp" type="button" data-help="help-ota-releases" aria-label="Help: Releases" title="Help">?</button><span class="spacer"></span>
         <span class="muted small" id="relChecked"></span><span id="relCheck"></span></div>
       <div class="small mb-2" id="relOptions" role="status"></div>
       <div id="relList"></div>
-      <form class="mt-4" id="updForm">
+    </div>
+    <div class="card" id="autoCard">
+      <div class="card-head"><h2>Automatic updates</h2><button class="qhelp" type="button" data-help="help-ota-auto" aria-label="Help: Automatic updates" title="Help">?</button><span class="spacer"></span>
+        <button class="btn sm primary" type="button" id="autoAdd">Add schedule</button></div>
+      <p class="card-sub muted small">Times are <span id="autoTz">collector time</span>. One node at a time,
+        with the install defaults. Two failures in a row pause a node.</p>
+      <label class="cb"><input type="checkbox" id="autoEnabled"> Install updates automatically</label>
+      <span class="msg" id="autoMsg"></span>
+      <div class="small err hidden" id="autoWarn">Needs “Allow installs from the web UI” under Release checks.</div>
+      <div id="autoList"></div>
+    </div>
+    <div class="card" id="histCard">
+      <div class="card-head"><h2>Update history</h2><button class="qhelp" type="button" data-help="help-ota-history" aria-label="Help: Update history" title="Help">?</button><span class="spacer"></span>
+        <select id="histNode" aria-label="Node"><option value="">All nodes</option></select>
+        <select id="histHow" aria-label="Started by"><option value="">Manual and automatic</option>
+          <option value="manual">Manual</option><option value="auto">Automatic</option></select></div>
+      <div id="histList"></div>
+    </div>
+    <div class="pagesec" role="heading" aria-level="2">Settings</div>
+    <div class="card" id="relSettings">
+      <div class="card-head"><h2>Release checks</h2><button class="qhelp" type="button" data-help="help-ota-releases" aria-label="Help: Release checks" title="Help">?</button></div>
+      <form id="updForm">
         <label class="cb"><input type="checkbox" name="enabled"> Check for new releases</label>
         <label class="cb"><input type="checkbox" name="installs"> Allow installs from the web UI</label>
         <div class="grid mt-3">
@@ -554,23 +576,6 @@ body.nav-collapsed .navsec:first-child { display: none; }
         </div>
         <div class="formfoot"><button class="btn primary" type="submit">Save</button><span class="msg" id="rollMsg"></span></div>
       </form>
-    </div>
-    <div class="card" id="autoCard">
-      <div class="card-head"><h2>Automatic updates</h2><button class="qhelp" type="button" data-help="help-ota-auto" aria-label="Help: Automatic updates" title="Help">?</button><span class="spacer"></span>
-        <button class="btn sm primary" type="button" id="autoAdd">Add schedule</button></div>
-      <p class="card-sub muted small">Times are <span id="autoTz">collector time</span>. One node at a time,
-        with the install defaults. Two failures in a row pause a node.</p>
-      <label class="cb"><input type="checkbox" id="autoEnabled"> Install updates automatically</label>
-      <span class="msg" id="autoMsg"></span>
-      <div class="small err hidden" id="autoWarn">Needs “Allow installs from the web UI” under Release checks.</div>
-      <div id="autoList"></div>
-    </div>
-    <div class="card" id="histCard">
-      <div class="card-head"><h2>Update history</h2><button class="qhelp" type="button" data-help="help-ota-history" aria-label="Help: Update history" title="Help">?</button><span class="spacer"></span>
-        <select id="histNode" aria-label="Node"><option value="">All nodes</option></select>
-        <select id="histHow" aria-label="Started by"><option value="">Manual and automatic</option>
-          <option value="manual">Manual</option><option value="auto">Automatic</option></select></div>
-      <div id="histList"></div>
     </div>
     <div class="card">
       <div class="card-head"><h2>Programs and folders</h2><button class="qhelp" type="button" data-help="help-ota-programs" aria-label="Help: Programs and folders" title="Help">?</button></div>
@@ -1571,7 +1576,7 @@ function renderReleases() {
     </tr>`;
   }).join("");
   const more = rels.length > relShown ? `<div class="mt-2"><button class="btn sm" type="button" id="relMore">Show all ${rels.length}</button></div>` : "";
-  const html = !u.enabled ? '<div class="muted small">Turn on release checks below to list the firmware in your repository.</div>'
+  const html = !u.enabled ? '<div class="muted small">Turn on release checks under <a href="#ota/relSettings" data-goto="ota" data-target="relSettings">Settings</a> to list the firmware in your repository.</div>'
     : (u.error ? `<div class="err small mb-2">Last check failed: ${esc(u.error)}</div>` : "") +
       (rows ? `<table class="rtable"><thead><tr><th>Release</th><th>Version</th><th>Published</th><th>Running on</th></tr></thead><tbody>${rows}</tbody></table>${more}`
             : `<div class="muted small">${u.checked ? `No releases with a manifest.json in ${esc(u.repo || "the repository")}.` : "Not checked yet."}</div>`) +
