@@ -27,6 +27,11 @@ class Status(unittest.TestCase):
         self.assertNotIn("unknown", line)
         self.assertTrue(line.endswith(f" {TS}"))
 
+    def test_a_missing_battery_reading_is_left_out(self):
+        line = lp(mi.status_point(NODE, KEY, {"bat": None, "noise_floor": -110}, TS))
+        self.assertNotIn("battery", line)
+        self.assertIn("noise_floor_dbm=-110i", line)
+
     def test_nothing_known_writes_nothing(self):
         self.assertIsNone(mi.status_point(NODE, KEY, {"unknown": 1}, TS))
 

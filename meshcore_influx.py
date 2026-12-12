@@ -622,7 +622,7 @@ def status_point(rpt: NodeCfg, key: str, st: dict, ts: int) -> Optional[Point]:
             v = float(st[src]) if src in FLOAT_STATUS_FIELDS else int(st[src])
             p = p.field(dst, v)
             n += 1
-    if "bat" in st:
+    if st.get("bat") is not None:
         p = p.field("battery_v", st["bat"] / 1000.0)
     return p.time(ts, WritePrecision.S) if n else None
 
