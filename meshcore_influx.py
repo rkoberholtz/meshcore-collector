@@ -287,6 +287,10 @@ def read_raw(path: str) -> dict:
         return tomllib.load(f)
 
 
+class ConfigChanged(ValueError):
+    """The config file changed on disk after the settings a save was built on were read."""
+
+
 def write_raw(path: str, raw: dict) -> None:
     """Atomically rewrite the config (comments are not preserved), keeping it private."""
     order = ["connection", "influxdb", "poll", "advert", "updates", "rollout", "auto_update", "groups", "web"]
@@ -1198,7 +1202,11 @@ class Collector:
         A node that is being updated (the target or relay of a running update, or a
         multi-step update between steps) keeps its name until the update has finished:
         the update's result is recorded under it."""
-        self.reload_if_changed()      # don't clobber edits made on disk meanwhile
+        if self._config_mtime() != self._mtime:
+            # raw was built on the settings from before a hand edit: saving it would undo the edit
+            self.reload_if_changed()
+            raise ConfigChanged("the config file was changed on the server meanwhile; "
+                                "reload the page and make your change again")
         cfg = Config.from_raw(raw)
         busy = set(self.rollout.busy_nodes) | ({self.chain["node"]} if self.chain else set())
         kept = {r.name for r in cfg.nodes} - set((renamed or {}).values())

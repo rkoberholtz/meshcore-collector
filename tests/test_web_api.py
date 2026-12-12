@@ -1,5 +1,7 @@
 """The web API against a real Collector on a temporary config file: sign-in and sessions,
 secrets that never reach the browser, and config edits that are saved and applied."""
+import copy
+import os
 import sys
 import tempfile
 import time
@@ -225,6 +227,29 @@ class Api(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(r.status, 400)
         self.assertEqual(self.path.read_text(), before)
         self.assertEqual((await self.client.put("/api/config/web", json={})).status, 404)
+
+    # ---- edits made to the file by hand meanwhile
+    def hand_edit(self, old, new):
+        st = self.path.stat()
+        self.path.write_text(self.path.read_text().replace(old, new))
+        os.utime(self.path, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
+
+    async def test_a_save_built_before_a_hand_edit_is_refused_and_the_edit_kept(self):
+        raw = copy.deepcopy(self.col.raw)          # what a request built its change on
+        raw["poll"]["interval_seconds"] = 600
+        self.hand_edit("interval_seconds = 900", "interval_seconds = 1200")
+        with self.assertRaises(mi.ConfigChanged):
+            await self.col.update_config(raw)
+        self.assertEqual(self.saved()["poll"]["interval_seconds"], 1200)
+        self.assertEqual(self.col.cfg.nodes[0].interval, 1200)        # the hand edit is applied
+        await self.col.update_config(copy.deepcopy(self.col.raw))   # built on the new file: saved
+        self.assertEqual(self.saved()["poll"]["interval_seconds"], 1200)
+
+    async def test_the_api_answers_409(self):
+        await self.login()
+        with mock.patch.object(self.col, "update_config", mock.AsyncMock(side_effect=mi.ConfigChanged("changed"))):
+            r = await self.client.put("/api/config/poll", json={"interval_seconds": 600})
+        self.assertEqual(r.status, 409)
 
     # ---- nodes
     async def test_add_node_saves_it_and_queues_a_poll(self):

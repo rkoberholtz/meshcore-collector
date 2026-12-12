@@ -191,6 +191,8 @@ class Api:
     async def _apply(self, raw: dict, renamed=None) -> web.Response:
         try:
             await self.col.update_config(raw, renamed)
+        except mi.ConfigChanged as e:
+            raise web.HTTPConflict(text=str(e)) from None
         except ValueError as e:
             raise web.HTTPBadRequest(text=str(e)) from None
         except OSError as e:
