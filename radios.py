@@ -193,8 +193,22 @@ def static_reason(r: Radio) -> Optional[str]:
 
 
 def split_host(value: str, port: int) -> tuple[str, int]:
-    host, _, p = value.rpartition(":") if ":" in value else (value, "", "")
-    return (host, int(p)) if p else (value, port)
+    """(host, port) from "host", "host:port", an IPv6 address, or "[IPv6]:port"."""
+    value = value.strip()
+    if value.startswith("["):
+        host, _, rest = value[1:].partition("]")
+        if rest and not rest.startswith(":"):
+            raise ValueError(f"{value!r}: expected [address]:port")
+        p = rest[1:] if rest else None
+    elif value.count(":") == 1:
+        host, p = value.split(":")
+    else:                                   # a name, IPv4, or a bare IPv6 address
+        host, p = value, None
+    if p is None:
+        return host, port
+    if not p.isdigit() or not 0 < int(p) < 65536:
+        raise ValueError(f"{value!r}: the port must be a number from 1 to 65535")
+    return host, int(p)
 
 
 def _until_prompt(c: socket.socket, what: str) -> bytes:

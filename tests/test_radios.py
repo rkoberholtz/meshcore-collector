@@ -104,5 +104,15 @@ class SplitHost(unittest.TestCase):
         self.assertEqual(rd.split_host("radio.lan", 5002), ("radio.lan", 5002))
 
 
+    def test_ipv6(self):
+        self.assertEqual(rd.split_host("fd00::6", 5002), ("fd00::6", 5002))
+        self.assertEqual(rd.split_host("[fd00::6]", 5002), ("fd00::6", 5002))
+        self.assertEqual(rd.split_host("[fd00::6]:6002", 5002), ("fd00::6", 6002))
+
+    def test_bad_port_says_so(self):
+        for value in ("radio.lan:abc", "radio.lan:", "radio.lan:70000", "[fd00::6]:x"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "port"):
+                rd.split_host(value, 5002)
+
 if __name__ == "__main__":
     unittest.main()
