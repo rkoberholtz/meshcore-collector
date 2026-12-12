@@ -307,6 +307,29 @@ body.nav-collapsed .navsec:first-child { display: none; }
 @media (max-width: 760px) { body.nav-collapsed .navsec { height: auto; background: none; margin: 14px 10px 4px; } }
 @media (max-width: 760px) { .pill.hdr .plbl { display: none; } .pill.hdr { padding: 5px 8px; } }
 .pagesec { margin: var(--s5) 2px var(--s3); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.iconbtn { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 7px;
+  background: none; color: var(--muted); cursor: pointer; }
+.iconbtn:hover { background: var(--bg); color: var(--text); }
+.iconbtn svg { width: 18px; height: 18px; }
+dialog .head .iconbtn { margin: -6px -8px -6px 4px; }
+dialog .head a.btn + .iconbtn, dialog .head button.btn + .iconbtn { margin-left: 8px; }
+dialog .head .btn.sm + .btn.sm, dialog .head a.btn.sm + .btn.sm { margin-left: 6px; }
+.qhelp { position: relative; }
+.qhelp::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; }
+button.danger.solid { background: var(--bad); border-color: var(--bad); color: #fff; }
+button.danger.solid:hover:not(:disabled) { background: var(--bad); filter: brightness(1.08); }
+dialog.ask { width: min(440px, calc(100vw - 32px)); }
+dialog.ask h3 { margin: 0 0 6px; font-size: var(--fs-lg); }
+dialog.ask p { margin: 0; }
+dialog.ask .formfoot { margin-top: var(--s5); }
+.toasts { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: grid; gap: 8px; max-width: min(420px, calc(100vw - 32px)); }
+.toast { padding: 10px 14px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--info);
+  box-shadow: 0 6px 20px rgba(0,0,0,.18); font-size: var(--fs-sm); }
+.toast.bad { border-left-color: var(--bad); } .toast.ok { border-left-color: var(--ok); }
+td.fwcell { min-width: 150px; }
+td.fwcell .small + .small { margin-top: 4px; }
+.loginbrand { margin-bottom: 4px; } .loginbrand h2 { margin: 0; font-size: var(--fs-lg); }
+#login { padding: 24px; }
 .pagetitle { margin: 0; font-size: var(--fs-xl); font-weight: 600; }
 .helpwrap:not(.hidden) { display: grid; grid-template-columns: minmax(0, 900px) 210px; gap: var(--s5); align-items: start; }
 .helpwrap .helpbody { grid-row: 1; grid-column: 1; min-width: 0; }
@@ -329,7 +352,8 @@ body.nav-collapsed .navsec:first-child { display: none; }
 <body>
 
 <div id="login" class="card hidden">
-  <h2>MeshCore Collector</h2>
+  <div class="brand loginbrand"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="20" r="4" fill="var(--accent)"/><path d="M8 20a8 8 0 0 1 16 0M3 20a13 13 0 0 1 26 0" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round"/></svg><h2>MeshCore Collector</h2></div>
+  <p class="muted small mt-0">Sign in to manage nodes, radios and updates.</p>
   <form id="loginForm">
     <label class="f">Password <input type="password" name="password" autocomplete="current-password" autofocus required></label>
     <div class="formfoot"><button class="btn primary" type="submit">Sign in</button><span id="loginMsg" class="msg bad"></span></div>
@@ -400,7 +424,7 @@ body.nav-collapsed .navsec:first-child { display: none; }
         <button class="btn sm primary" id="addRepBtn">Add node</button>
       </div>
       <table class="rtable">
-        <thead><tr><th>Name</th><th>Type</th><th>Status</th><th>Battery</th><th>Last success</th><th>Next poll</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Type</th><th>Status</th><th>Battery</th><th>Last success</th><th>Next poll</th><th>Firmware</th><th></th></tr></thead>
         <tbody id="repRows"></tbody>
       </table>
     </div>
@@ -976,7 +1000,7 @@ body.nav-collapsed .navsec:first-child { display: none; }
 </div>
 
 <dialog id="repDlg">
-  <div class="head"><span id="repDlgTitle">Add repeater</span><button class="qhelp" type="button" data-help="help-node-editor" aria-label="Help: Node settings" title="Help">?</button><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
+  <div class="head"><span id="repDlgTitle">Add repeater</span><button class="qhelp" type="button" data-help="help-node-editor" aria-label="Help: Node settings" title="Help">?</button><span class="spacer"></span><button class="iconbtn" type="button" data-close aria-label="Close" title="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="body">
     <form id="repForm">
       <div class="mb-3" id="typeWrap">
@@ -1029,7 +1053,7 @@ body.nav-collapsed .navsec:first-child { display: none; }
 </dialog>
 
 <dialog id="instDlg">
-  <div class="head"><span id="instTitle">Install update</span><button class="qhelp" type="button" data-help="help-ota-install" aria-label="Help: Installing an update" title="Help">?</button><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
+  <div class="head"><span id="instTitle">Install update</span><button class="qhelp" type="button" data-help="help-ota-install" aria-label="Help: Installing an update" title="Help">?</button><span class="spacer"></span><button class="iconbtn" type="button" data-close aria-label="Close" title="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="body">
     <form id="instForm">
       <dl class="kv" id="instInfo"></dl>
@@ -1064,7 +1088,7 @@ body.nav-collapsed .navsec:first-child { display: none; }
 </dialog>
 
 <dialog id="radioDlg">
-  <div class="head"><span id="radioTitle">Add radio</span><button class="qhelp" type="button" data-help="help-radio-editor" aria-label="Help: Adding a radio" title="Help">?</button><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
+  <div class="head"><span id="radioTitle">Add radio</span><button class="qhelp" type="button" data-help="help-radio-editor" aria-label="Help: Adding a radio" title="Help">?</button><span class="spacer"></span><button class="iconbtn" type="button" data-close aria-label="Close" title="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="body">
     <form id="radioForm">
       <div class="grid">
@@ -1098,7 +1122,7 @@ body.nav-collapsed .navsec:first-child { display: none; }
 </dialog>
 
 <dialog id="grpDlg">
-  <div class="head"><span>Node groups</span><button class="qhelp" type="button" data-help="help-nodes-groups" aria-label="Help: Groups" title="Help">?</button><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
+  <div class="head"><span>Node groups</span><button class="qhelp" type="button" data-help="help-nodes-groups" aria-label="Help: Groups" title="Help">?</button><span class="spacer"></span><button class="iconbtn" type="button" data-close aria-label="Close" title="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="body">
     <p class="muted small mt-0">Shown in this order on the Nodes list. Put nodes in a group from their Edit dialog.</p>
     <div class="glist" id="grpList"></div>
@@ -1111,7 +1135,7 @@ body.nav-collapsed .navsec:first-child { display: none; }
 </dialog>
 
 <dialog id="runLogDlg">
-  <div class="head"><span id="runLogTitle">Update log</span><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
+  <div class="head"><span id="runLogTitle">Update log</span><span class="spacer"></span><button class="iconbtn" type="button" data-close aria-label="Close" title="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="body"><pre class="logs m-0" id="runLogText"></pre></div>
 </dialog>
 
@@ -1119,7 +1143,7 @@ body.nav-collapsed .navsec:first-child { display: none; }
   <div class="head"><span id="cfgTitle">Repeater settings</span><button class="qhelp" type="button" data-help="help-node-config" aria-label="Help: Repeater settings" title="Help">?</button><span class="spacer"></span>
     <a class="btn sm" id="cfgExport" download>Export</a>
     <button class="btn sm" type="button" id="cfgRefresh">Refresh</button>
-    <button class="btn sm" type="button" data-close>Close</button></div>
+    <button class="iconbtn" type="button" data-close aria-label="Close" title="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="body">
     <div class="row small mb-2"><span class="muted" id="cfgWhen"></span><span class="spacer"></span><span class="msg" id="cfgMsg"></span></div>
     <div class="cfgsrc">
@@ -1158,7 +1182,7 @@ body.nav-collapsed .navsec:first-child { display: none; }
 </dialog>
 
 <dialog id="schedDlg">
-  <div class="head"><span id="schedTitle">Schedule</span><button class="qhelp" type="button" data-help="help-ota-auto" aria-label="Help: Schedules" title="Help">?</button><span class="spacer"></span><button class="btn sm" type="button" data-close>Close</button></div>
+  <div class="head"><span id="schedTitle">Schedule</span><button class="qhelp" type="button" data-help="help-ota-auto" aria-label="Help: Schedules" title="Help">?</button><span class="spacer"></span><button class="iconbtn" type="button" data-close aria-label="Close" title="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="body">
     <form id="schedForm">
       <div class="grid">
@@ -1190,6 +1214,15 @@ body.nav-collapsed .navsec:first-child { display: none; }
   </div>
 </dialog>
 
+<dialog id="askDlg" class="ask" aria-labelledby="askTitle" aria-describedby="askBody">
+  <form method="dialog" class="body">
+    <h3 id="askTitle"></h3>
+    <p id="askBody" class="muted"></p>
+    <div class="formfoot"><span class="spacer"></span><button class="btn" value="cancel">Cancel</button><button class="btn primary" value="ok" id="askOk">OK</button></div>
+  </form>
+</dialog>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
 <script>
 "use strict";
 const $ = (s, el = document) => el.querySelector(s);
@@ -1217,6 +1250,23 @@ function ago(ts, now = Date.now() / 1000) {
   return d >= 0 ? `${s} ago` : `in ${s}`;
 }
 const dur = s => s >= 3600 ? `${+(s / 3600).toFixed(1)} h` : `${Math.round(s / 60)} min`;
+// A styled yes/no question in place of confirm(): resolves true for the OK button only.
+function askConfirm(title, body = "", {ok = "OK", danger = false} = {}) {
+  const d = $("#askDlg"), b = $("#askOk");
+  $("#askTitle").textContent = title;
+  $("#askBody").textContent = body; $("#askBody").classList.toggle("hidden", !body);
+  b.textContent = ok; b.className = danger ? "btn danger solid" : "btn primary";
+  d.returnValue = "";
+  d.showModal();
+  (danger ? d.querySelector('button[value="cancel"]') : b).focus();
+  return new Promise(r => d.addEventListener("close", () => r(d.returnValue === "ok"), {once: true}));
+}
+// A short message at the corner of the page in place of alert().
+function toast(text, kind = "bad") {
+  const t = document.createElement("div");
+  t.className = `toast ${kind}`; t.setAttribute("role", kind === "bad" ? "alert" : "status"); t.textContent = text;
+  $("#toasts").append(t); setTimeout(() => t.remove(), 7000);
+}
 function setMsg(el, text, ok) { el.textContent = text; el.className = "msg " + (ok ? "ok" : "bad"); if (ok) setTimeout(() => { if (el.textContent === text) el.textContent = ""; }, 4000); }
 
 // ------------------------------------------------------------- auth
@@ -1507,16 +1557,17 @@ function renderRepeaters() {
     const [cls, label] = repStatus(r);
     const v = r.battery_mv ? (r.battery_mv / 1000).toFixed(2) + " V" : "—";
     const err = r.enabled && r.result && !r.result.success && r.result.error ? `<div class="err">${esc(r.result.error)}</div>` : "";
-    const fw = r.result?.firmware ? `<div class="muted small">${esc(r.result.firmware)}</div>` : "";
+    const fw = r.result?.firmware ? `<div class="small">${esc(r.result.firmware)}</div>` : "", upd = updateLine(r);
     const hist = r.result?.history ? `<div class="muted small">History: ${esc(r.result.history)}</div>` : "";
     const next = !r.enabled ? "—" : r.polling ? "now" : (status.companion.connected ? ago(r.next_due, now) : "waiting for radio");
     return `<tr>
-      <td data-l="Name"><div class="c"><b>${esc(r.name)}</b>${fw}${updateLine(r)}${hist}${err}</div></td>
+      <td data-l="Name"><div class="c"><b>${esc(r.name)}</b>${hist}${err}</div></td>
       <td data-l="Type"><div class="c"><span class="muted">${r.type === "companion" ? "Companion" : "Repeater"}</span></div></td>
       <td data-l="Status"><div class="c"><span class="pill ${cls}">${label}</span></div></td>
       <td data-l="Battery" class="num"><div class="c">${v} ${r.low_power ? '<span class="pill warn">low power</span>' : ""}</div></td>
       <td data-l="Last success" class="num"><div class="c">${ago(r.last_success, now)}</div></td>
       <td data-l="Next poll" class="num"><div class="c">${next}<div class="muted small">every ${dur(r.interval)}</div></div></td>
+      <td data-l="Firmware" class="fwcell"><div class="c">${fw || (upd ? "" : '<span class="muted">—</span>')}${upd}</div></td>
       <td class="act"><div class="actions">
         ${r.type === "repeater" ? `<button class="btn sm" data-act="manage" data-name="${esc(r.name)}" ${isUpdating(r.name) ? "disabled" : ""} title="Read and change this repeater's own settings">Manage</button>` : ""}
         <button class="btn sm" data-act="poll" data-name="${esc(r.name)}" ${!r.enabled || r.polling || r.queued || isUpdating(r.name) ? "disabled" : ""}>Poll now</button>
@@ -1531,15 +1582,15 @@ function renderRepeaters() {
     const members = reps.filter(r => g ? r.group === g : !groups.includes(r.group));
     if (!g && !members.length) return "";
     const ok = members.filter(r => r.enabled && r.result?.success).length, shut = closed.includes(g);
-    const head = `<tr class="grp${shut ? " closed" : ""}"><td colspan="7"><button type="button" data-group="${esc(g)}" aria-expanded="${!shut}">
+    const head = `<tr class="grp${shut ? " closed" : ""}"><td colspan="8"><button type="button" data-group="${esc(g)}" aria-expanded="${!shut}">
       <span class="chev" aria-hidden="true">▾</span><b>${esc(g || "Ungrouped")}</b>
       <span class="muted small">${members.length} node${members.length === 1 ? "" : "s"}${members.length ? ` · ${ok} healthy` : ""}</span></button></td></tr>`;
     const body = shut ? "" : members.length ? members.map(row).join("")
-      : `<tr><td colspan="7" class="muted small cell-note">No nodes in this group.</td></tr>`;
+      : `<tr><td colspan="8" class="muted small cell-note">No nodes in this group.</td></tr>`;
     return head + body;
   }).join("");
   renderNodesSubnav(groups.length ? [...groups, ...(reps.some(r => !groups.includes(r.group)) ? [""] : [])] : []);
-  $("#repRows").innerHTML = rows || `<tr><td colspan="7" class="empty">No nodes yet. Add one, or pick one from Heard contacts under Radios.</td></tr>`;
+  $("#repRows").innerHTML = rows || `<tr><td colspan="8" class="empty">No nodes yet. Add one, or pick one from Heard contacts under Radios.</td></tr>`;
 }
 // Release check: the request only queues it (it waits for a node poll in progress), so
 // follow status.updates.check until it is done, refreshing faster than the 5 s loop.
@@ -1605,7 +1656,7 @@ $("#relCheck").addEventListener("click", async e => {
   if (!e.target.closest("#checkUpdates")) return;
   checkRequested = true; renderReleases();
   try { await api("/api/updates/check", {method: "POST", body: {}}); }
-  catch (err) { alert(err.message); }
+  catch (err) { toast(`Release check failed: ${err.message}`); }
   finally { checkRequested = false; }
   refresh();
 });
@@ -1764,7 +1815,7 @@ schedForm.addEventListener("submit", async e => {
 });
 $("#schedDelete").onclick = async () => {
   const scheds = [...(config.auto_update?.schedules || [])], name = scheds[schedEditing]?.name;
-  if (!confirm(`Delete schedule ${name}? Its nodes go back to manual updates.`)) return;
+  if (!await askConfirm(`Delete schedule ${name}?`, "Its nodes go back to manual updates.", {ok: "Delete", danger: true})) return;
   scheds.splice(schedEditing, 1);
   try { await saveAuto(scheds); schedDlg.close(); }
   catch (err) { $("#schedMsg").textContent = err.message; }
@@ -2205,8 +2256,8 @@ function renderRolloutQuick() {
   renderChain(ro, renderSteps(ro));
 }
 $("#roCancel").onclick = async () => {
-  if (!confirm("Cancel the update? The node is returned to its normal channel first.")) return;
-  try { await api("/api/rollout/cancel", {method: "POST", body: {}}); } catch (err) { alert(err.message); }
+  if (!await askConfirm("Cancel the update?", "The node is returned to its normal channel first.", {ok: "Cancel update", danger: true})) return;
+  try { await api("/api/rollout/cancel", {method: "POST", body: {}}); } catch (err) { toast(`Couldn't cancel: ${err.message}`); }
   refresh();
 };
 $("#roHide").onclick = () => { try { localStorage.setItem(roHiddenKey, String(status.rollout.started)); } catch {} renderRollout(); };
@@ -2564,7 +2615,7 @@ radioForm.addEventListener("submit", async e => {
   } catch (err) { setMsg($("#radioMsg"), err.message, false); }
 });
 $("#radioDelete").onclick = async () => {
-  if (!radioEditing || !confirm(`Delete radio ${radioEditing.name}?`)) return;
+  if (!radioEditing || !await askConfirm(`Delete radio ${radioEditing.name}?`, "", {ok: "Delete", danger: true})) return;
   try {
     await saveRadios((config.radios || []).filter(r => r !== radioEditing).map(r => ({...r, was: r.name})));
     radioDlg.close();
@@ -2713,9 +2764,7 @@ rf.addEventListener("submit", async e => {
   } catch (err) { $("#repMsg").textContent = err.message; }
 });
 $("#repDelete").onclick = async () => {
-  const b = $("#repDelete");
-  if (b.dataset.confirm !== "1") { b.dataset.confirm = "1"; b.textContent = "Click again to delete"; setTimeout(() => { b.dataset.confirm = ""; b.textContent = "Delete"; }, 4000); return; }
-  b.dataset.confirm = ""; b.textContent = "Delete";
+  if (!await askConfirm(`Delete ${editing}?`, "Its settings are removed; data already in InfluxDB stays.", {ok: "Delete", danger: true})) return;
   try { await api(`/api/nodes/${encodeURIComponent(editing)}`, {method: "DELETE"}); dlg.close(); await loadConfig(); refresh(); }
   catch (err) { $("#repMsg").textContent = err.message; }
 };
@@ -2727,9 +2776,9 @@ $("#repDelete").onclick = async () => {
 const cfgDlg = $("#cfgDlg");
 let cfgNode = null, cfgData = null, cfgTimer = null;
 const CFG_ASK = {
-  radio: "Write new radio settings to this node? It leaves the mesh, and this collector can't reach it, until it is rebooted into the new channel.",
-  repeat: "Change forwarding on this node? With it off, nothing routed through the node gets forwarded.",
-  name: "Change the node's advertised name? This collector finds it by the name in its own entry, so update that too if polling stops working.",
+  radio: ["Write new radio settings to this node?", "It leaves the mesh, and this collector can't reach it, until it is rebooted into the new channel."],
+  repeat: ["Change forwarding on this node?", "With it off, nothing routed through the node gets forwarded."],
+  name: ["Change the node's advertised name?", "This collector finds it by the name in its own entry, so update that too if polling stops working."],
 };
 try { $("#cfgUnsupported").checked = localStorage.getItem("cfgUnsupported") === "1"; } catch {}
 
@@ -2898,7 +2947,7 @@ $("#cfgList").addEventListener("click", async e => {
   const o = (cfgData?.options || []).find(x => x.key === key); if (!o) return;
   let value;
   try { value = cfgValue(o, row); } catch (err) { cfgNote(row, err.message); return; }
-  if (CFG_ASK[key] && !confirm(CFG_ASK[key])) return;
+  if (CFG_ASK[key] && !await askConfirm(CFG_ASK[key][0], CFG_ASK[key][1], {ok: "Write it"})) return;
   setMsg($("#cfgMsg"), "", true);          // an old "saved" must not outlive a failed write
   b.disabled = true; b.innerHTML = '<span class="spin" aria-hidden="true"></span>Save';
   try {
@@ -3111,7 +3160,7 @@ async function sendAdvert(flood) {
   catch (err) { setMsg($("#advMsg"), err.message, false); }
 }
 $("#advZero").onclick = () => sendAdvert(false);
-$("#advFlood").onclick = () => { if (confirm("Send a flood advert across the whole mesh?")) sendAdvert(true); };
+$("#advFlood").onclick = async () => { if (await askConfirm("Send a flood advert across the whole mesh?", "It uses airtime on every repeater, so send it sparingly.", {ok: "Send"})) sendAdvert(true); };
 $("#copyUri").onclick = async () => {
   try { await navigator.clipboard.writeText(shownUri); setMsg($("#advMsg"), "Link copied", true); }
   catch { const r = document.createRange(); r.selectNodeContents($("#uriBox")); getSelection().removeAllRanges(); getSelection().addRange(r); }
