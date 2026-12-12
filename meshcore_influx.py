@@ -1194,9 +1194,16 @@ class Collector:
 
     # ---- config changes (from the web UI) ----
     async def update_config(self, raw: dict, renamed: Optional[dict] = None) -> None:
-        """Validate, persist and apply a new raw config. Raises ValueError if invalid."""
+        """Validate, persist and apply a new raw config. Raises ValueError if invalid.
+        A node that is being updated (the target or relay of a running update, or a
+        multi-step update between steps) keeps its name until the update has finished:
+        the update's result is recorded under it."""
         self.reload_if_changed()      # don't clobber edits made on disk meanwhile
         cfg = Config.from_raw(raw)
+        busy = set(self.rollout.busy_nodes) | ({self.chain["node"]} if self.chain else set())
+        kept = {r.name for r in cfg.nodes} - set((renamed or {}).values())
+        if stuck := sorted(n for n in busy if n not in kept or n in (renamed or {})):
+            raise ValueError(f"{', '.join(stuck)} is being updated; rename or delete it when the update has finished")
         write_raw(self.cfg_path, raw)
         self._mtime = self._config_mtime()
         self._apply(raw, cfg, renamed)
@@ -1225,12 +1232,22 @@ class Collector:
     def _apply(self, raw: dict, cfg: Config, renamed: Optional[dict] = None) -> None:
         old = self.cfg
         self.raw, self.cfg = raw, cfg
+        fwd_moved = False
         for old_name, new_name in (renamed or {}).items():
             if old_name in self.states:
                 self.states[new_name] = self.states.pop(old_name)
             if old_name in self.node_config:
                 self.node_config[new_name] = self.node_config.pop(old_name)
+            if old_name in self.forwarding_restore:      # still to be set back, under its new name
+                self.forwarding_restore[new_name] = self.forwarding_restore.pop(old_name)
+                fwd_moved = True
+            if old_name in self.force:
+                self.force.discard(old_name)
+                self.force.add(new_name)
+        if fwd_moved:
+            self._save_forwarding_restore()
         names = {r.name for r in cfg.nodes}
+        self.force &= names
         for n in list(self.states):
             if n not in names:
                 del self.states[n]
