@@ -46,6 +46,7 @@ from influxdb_client import Point, WritePrecision
 from influxdb_client.client.influxdb_client_async import InfluxDBClientAsync
 
 import autoupdate as au
+import fileio
 import nodeconfig as ncfg
 import radios as rd
 import rollout as ro
@@ -303,11 +304,7 @@ def write_raw(path: str, raw: dict) -> None:
     for section in blocks:
         for r in raw.get(section, []):
             text += f"\n[[{section}]]\n" + tomli_w.dumps(r)
-    tmp = path + ".tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(text)
-    os.replace(tmp, path)
+    fileio.write_atomic(path, text, mode=0o600)
 
 
 # --------------------------------------------------------------------------
@@ -373,10 +370,7 @@ def load_state(path: str) -> dict[str, RepeaterState]:
 
 
 def save_state(path: str, states: dict[str, RepeaterState]) -> None:
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump({k: asdict(v) for k, v in states.items()}, f, indent=2)
-    os.replace(tmp, path)
+    fileio.write_atomic(path, json.dumps({k: asdict(v) for k, v in states.items()}, indent=2))
 
 
 # --------------------------------------------------------------------------
@@ -1302,10 +1296,7 @@ class Collector:
         if self.dry_run:
             return
         try:
-            tmp = self._fwd_file + ".tmp"
-            with open(tmp, "w") as f:
-                json.dump(self.forwarding_restore, f, indent=2)
-            os.replace(tmp, self._fwd_file)
+            fileio.write_atomic(self._fwd_file, json.dumps(self.forwarding_restore, indent=2))
         except OSError as e:
             log.error("could not save %s: %s", self._fwd_file, e)
 
@@ -1347,10 +1338,7 @@ class Collector:
         if self.dry_run:
             return
         try:
-            tmp = self._nodecfg_file + ".tmp"
-            with open(tmp, "w") as f:
-                json.dump(self.node_config, f, indent=2)
-            os.replace(tmp, self._nodecfg_file)
+            fileio.write_atomic(self._nodecfg_file, json.dumps(self.node_config, indent=2))
         except OSError as e:
             log.error("could not save %s: %s", self._nodecfg_file, e)
 

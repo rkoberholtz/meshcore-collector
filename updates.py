@@ -28,6 +28,8 @@ from typing import Optional
 import aiohttp
 from urllib.parse import urlsplit
 
+import fileio
+
 log = logging.getLogger("meshcore_influx.updates")
 
 # <env>-<full|reduced>-ota-<version>-<commit8>.hex, as build.sh names nRF52 images.
@@ -410,7 +412,7 @@ class Updates:
             if h != img.base_hash:
                 os.remove(tmp)
                 raise ValueError(f"{img.file}: downloaded image hash {h} != manifest {img.base_hash}")
-            os.replace(tmp, path)
+            fileio.replace_synced(tmp, path)
         img.path = path
         return path
 
@@ -509,7 +511,7 @@ class Updates:
                     self._too_big[(base.base_hash, target.base_hash)] = msg
                     return {"status": "needs_dfu", "message": msg}
                 return {"status": "error", "message": "motatool: " + msg}
-            os.replace(out + ".tmp", out)
+            fileio.replace_synced(out + ".tmp", out)
         return {"status": "ready", "delta_bytes": os.path.getsize(out), "mota": out, "message": ""}
 
     async def lora_path(self, ota: dict, tag: str, progress=None) -> dict:

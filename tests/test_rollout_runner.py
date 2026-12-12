@@ -100,6 +100,15 @@ class RunnerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.r.state["progress"], {"seen": 3, "total": 10})
         self.assertEqual(self.done, [("Hill", True, False)])
 
+    async def test_summary_is_saved_through_fileio(self):
+        import fileio
+        with mock.patch.object(fileio, "write_atomic", wraps=fileio.write_atomic) as spy:
+            self.start("exit0")
+            await self.finish()
+        (path, text), _ = spy.call_args
+        self.assertTrue(path.endswith(".json"))
+        self.assertEqual(json.loads(Path(path).read_text())["status"], "succeeded")
+
     async def test_exit_code_fails_with_that_code(self):
         self.start("exit3")
         await self.finish()

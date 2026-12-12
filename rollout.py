@@ -33,6 +33,8 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Optional
 
+import fileio
+
 log = logging.getLogger("meshcore_influx.rollout")
 
 METHODS = ("tempradio", "tempradio2")
@@ -416,8 +418,7 @@ class Rollout:
             self.state["finished"] = time.time()
             self._proc = None
             try:
-                with open(work + ".json", "w") as f:
-                    json.dump(self.state, f, indent=2)
+                fileio.write_atomic(work + ".json", json.dumps(self.state, indent=2))
             except OSError:
                 pass
             level = logging.WARNING if ok else logging.ERROR
