@@ -229,6 +229,20 @@ def parse_ota_config(reply: str) -> dict:
     return {"hops": int(m.group(1))} if m else {}
 
 
+MOTATOOL_TIMEOUT = 600      # seconds for one `motatool build`
+
+
+async def _stop(proc: Optional[asyncio.subprocess.Process]) -> None:
+    """Kill a child process that is still running and reap it."""
+    if proc is None or proc.returncode is not None:
+        return
+    try:
+        proc.kill()
+    except ProcessLookupError:
+        pass
+    await proc.wait()
+
+
 class Updates:
     """Release index + per-node delta checks. All results are plain dicts for the state file."""
 
@@ -475,14 +489,19 @@ class Updates:
         if (hit := self._too_big.get((base.base_hash, target.base_hash))) is not None:
             return {"status": "needs_dfu", "message": hit}
         if not os.path.exists(out):
+            proc = None
             try:
                 proc = await asyncio.create_subprocess_exec(
                     self.cfg.motatool, "build", "--base", base_path, "--fw", target_path,
                     "--patch-type", "in-place", "--out", out + ".tmp",
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
-                text = (await asyncio.wait_for(proc.communicate(), timeout=600))[0].decode(errors="replace")
+                text = (await asyncio.wait_for(proc.communicate(), timeout=MOTATOOL_TIMEOUT))[0].decode(errors="replace")
             except (OSError, asyncio.TimeoutError) as e:
+                await _stop(proc)
                 return {"status": "error", "message": f"motatool: {e or type(e).__name__}"}
+            except asyncio.CancelledError:
+                await _stop(proc)        # nobody waits for it any more; it must not keep writing .tmp
+                raise
             if proc.returncode != 0:
                 msg = text.strip().splitlines()[-1] if text.strip() else f"exit {proc.returncode}"
                 if TOO_BIG in text:
