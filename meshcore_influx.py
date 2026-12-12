@@ -172,7 +172,7 @@ def build_node(raw: dict, poll: dict, kind: str = "repeater") -> NodeCfg:
     firmware = str(raw.get("firmware", "") or "").strip().lower()
     try:
         ncfg.variant(firmware)
-        extra = ncfg.extra_keys(raw.get("extra_settings", ()))
+        extra = ncfg.extra_keys(raw.get("extra_settings", ()), drop_secrets=True)
     except ValueError as e:
         raise ValueError(f"{name}: {e}") from None
     if kind == "companion":

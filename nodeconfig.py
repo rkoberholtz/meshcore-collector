@@ -23,9 +23,12 @@ read and written as plain text. The node answers `??: <key>` for a setting it do
 a candidate list can afford to be generous: what isn't there is marked unsupported and hidden.
 """
 
+import logging
 import re
 from dataclasses import dataclass
 from typing import Any, Optional
+
+log = logging.getLogger("meshcore_influx.nodeconfig")
 
 MASK = "__unchanged__"       # a secret as the web UI gets it (web.SECRET)
 MAX_REPLY = 200              # what we keep of a reply, for the UI and the export
@@ -502,8 +505,11 @@ def variant(firmware: str = "") -> Variant:
     return v
 
 
-def extra_keys(keys) -> tuple:
-    """The user's own extra settings: CLI names, checked and de-duplicated, in order."""
+def extra_keys(keys, drop_secrets: bool = False) -> tuple:
+    """The user's own extra settings: CLI names, checked and de-duplicated, in order.
+    A secret (SECRET_WORDS) is refused, as in the console: an extra setting is read with
+    `get` and shown in plain text. drop_secrets: leave one out with a warning instead (a
+    config file that already lists one must still load)."""
     out = []
     for key in keys or ():
         k = str(key).strip()
@@ -511,6 +517,11 @@ def extra_keys(keys) -> tuple:
             continue
         if not EXTRA_KEY.match(k):
             raise ValueError(f"extra setting {k!r}: use letters, digits, dots, dashes or underscores")
+        if k.lower() in SECRET_WORDS:
+            if not drop_secrets:
+                raise ValueError(f"{k} is a secret this server keeps to itself; it can't be an extra setting")
+            log.warning("extra setting %s left out: it is a secret this server doesn't read", k)
+            continue
         if k not in out:
             out.append(k)
     return tuple(out)
@@ -524,7 +535,7 @@ def options_for(firmware: str = "", extra=()) -> tuple:
         if o.key not in seen:
             out.append(o)
             seen.add(o.key)
-    for key in extra_keys(extra):
+    for key in extra_keys(extra, drop_secrets=True):
         if key not in seen:
             out.append(Option(key, key, EXTRA_GROUP, "text",
                               f"One of this node's extra settings: read with `get {key}`, written "
