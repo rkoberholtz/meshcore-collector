@@ -3,7 +3,11 @@
 All notable changes, newest first. Releases are tagged `vX.Y.Z` (semantic
 versioning); each has a `.tar.gz` on the releases page.
 
-## Unreleased
+## [2.6.1] - 2026-12-12
+
+**Upgrade note:** scripts or tools that call the web API with POST, PUT or DELETE must
+send `Content-Type: application/json`, even when there is no body; anything else now
+gets 415.
 
 ### Changed
 
