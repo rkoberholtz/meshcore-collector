@@ -5,6 +5,21 @@ versioning); each has a `.tar.gz` on the releases page.
 
 ## Unreleased
 
+### Changed
+
+- Web UI redesign for easier navigation and a consistent look:
+  - The side menu is grouped (Operate, Settings, Support) and its items are links, so
+    Back/Forward and opening a page in a new tab work. The header names the open page.
+  - Help's contents sit beside the Help page (above it on narrow screens) instead of in the menu.
+  - One name per thing: Polling radio, OTA radio, Firmware updates. On phones the header
+    pills show only their icons.
+  - Firmware updates shows releases, schedules and history first; the release-check form,
+    install defaults and programs/folders are under Settings at the bottom.
+  - Confirmations and errors use styled dialogs and corner messages instead of the browser's
+    own; Cancel and Esc never act, and Delete asks the same way everywhere.
+  - The Nodes list has a Firmware column. Dialogs close with an ×, and every card header,
+    button size, spacing and font size follows one scale.
+
 ### Fixed
 
 - When an automatic update is too big for one LoRa update and there are no LoRa-sized steps,
