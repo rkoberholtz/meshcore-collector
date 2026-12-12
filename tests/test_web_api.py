@@ -251,6 +251,20 @@ class Api(unittest.IsolatedAsyncioTestCase):
             r = await self.client.put("/api/config/poll", json={"interval_seconds": 600})
         self.assertEqual(r.status, 409)
 
+    async def test_values_of_the_wrong_kind_are_refused_not_guessed(self):
+        await self.login()
+        before = self.path.read_text()
+        for i, body in enumerate(({"location": "false"}, {"location": 1}, {"interval_seconds": 3600.5},
+                                  {"interval_seconds": True})):
+            with self.subTest(body=body):
+                r = await self.client.post("/api/nodes", json={"type": "companion", "name": f"Pat {i}", **body})
+                self.assertEqual(r.status, 400)
+        self.assertEqual(self.path.read_text(), before)
+        r = await self.client.post("/api/nodes", json={"type": "companion", "name": "Pat", "location": False,
+                                                       "interval_seconds": 3600.0})
+        self.assertEqual(r.status, 200)
+        self.assertEqual(self.saved()["companion"], [{"name": "Pat", "location": False, "interval_seconds": 3600}])
+
     # ---- nodes
     async def test_add_node_saves_it_and_queues_a_poll(self):
         await self.login()

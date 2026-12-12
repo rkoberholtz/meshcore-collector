@@ -171,7 +171,15 @@ class Api:
                 continue
             try:
                 if typ is bool:
-                    out[k] = bool(v)
+                    if not isinstance(v, bool):           # bool("false") is True
+                        raise ValueError
+                    out[k] = v
+                elif typ in (int, float) and isinstance(v, bool):
+                    raise ValueError
+                elif typ is int and isinstance(v, float):
+                    if not v.is_integer():                # int(3.7) is 3
+                        raise ValueError
+                    out[k] = int(v)
                 elif typ is list:
                     if not isinstance(v, list):
                         raise ValueError
