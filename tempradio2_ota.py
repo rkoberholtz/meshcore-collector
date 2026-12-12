@@ -206,6 +206,37 @@ class Node:
         return r
 
 
+SEEDER_START_TIMEOUT = 180   # seconds for motatool serve to attach to the OTA radio
+
+
+async def start_seeder(motatool: str, serve_dir: str, host: str, port: int, serve_log: str,
+                       poll: float = 1.0) -> asyncio.subprocess.Process:
+    """Start motatool serve (appending to serve.log) and wait until it is attached. If it
+    doesn't attach, it is stopped before Fail is raised: the caller never gets the process,
+    so nothing else could stop it, and it would keep the seeder link to the OTA radio."""
+    offset = os.path.getsize(serve_log) if os.path.exists(serve_log) else 0
+    with open(serve_log, "a") as out:
+        proc = await asyncio.create_subprocess_exec(
+            motatool, "serve", "--dir", serve_dir, "--tcp", f"{host}:{port}", "-v",
+            stdout=out, stderr=asyncio.subprocess.STDOUT)
+    t0 = time.monotonic()
+    try:
+        while "serving on" not in (text := open(serve_log).read()[offset:]):
+            if proc.returncode is not None or time.monotonic() - t0 > SEEDER_START_TIMEOUT:
+                raise Fail(f"motatool serve did not start: {text.strip()[-300:]}")
+            await asyncio.sleep(poll)
+    except BaseException:
+        if proc.returncode is None:
+            proc.terminate()
+            try:
+                await asyncio.wait_for(proc.wait(), 10)
+            except asyncio.TimeoutError:
+                proc.kill()
+                await proc.wait()
+        raise
+    return proc
+
+
 async def run(a: argparse.Namespace) -> int:
     # Cancel (SIGINT from the collector, or SIGTERM) stops the transfer once; any further
     # signal is ignored so the cleanup below always runs to the end.
@@ -327,18 +358,7 @@ async def run(a: argparse.Namespace) -> int:
         seeder_host, seeder_port = split_host(a.source_tcp, 5001)
 
         async def serve() -> asyncio.subprocess.Process:
-            """Start motatool serve (appending to serve.log) and wait until it is attached."""
-            offset = os.path.getsize(serve_log) if os.path.exists(serve_log) else 0
-            with open(serve_log, "a") as out:
-                proc = await asyncio.create_subprocess_exec(
-                    a.motatool, "serve", "--dir", serve_dir, "--tcp", f"{seeder_host}:{seeder_port}", "-v",
-                    stdout=out, stderr=asyncio.subprocess.STDOUT)
-            t0 = time.monotonic()
-            while "serving on" not in (text := open(serve_log).read()[offset:]):
-                if proc.returncode is not None or time.monotonic() - t0 > 180:
-                    raise Fail(f"motatool serve did not start: {text.strip()[-300:]}")
-                await asyncio.sleep(1)
-            return proc
+            return await start_seeder(a.motatool, serve_dir, seeder_host, seeder_port, serve_log)
 
         budget = ReconnectBudget()
 

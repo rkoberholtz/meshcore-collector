@@ -37,3 +37,41 @@ class Source(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SeederStart(unittest.IsolatedAsyncioTestCase):
+    """motatool serve that never attaches is stopped before start_seeder gives up."""
+
+    def tool(self, body: str) -> str:
+        import stat
+        import tempfile
+        self.tmp = Path(tempfile.mkdtemp())
+        p = self.tmp / "motatool"
+        p.write_text("#!/bin/sh\n" + body)
+        p.chmod(p.stat().st_mode | stat.S_IEXEC)
+        return str(p)
+
+    async def start(self, body: str, timeout: float = 0.5):
+        from unittest import mock
+        tool = self.tool(body)
+        with mock.patch.object(t2, "SEEDER_START_TIMEOUT", timeout):
+            return await t2.start_seeder(tool, str(self.tmp), "10.0.0.9", 5001, str(self.tmp / "serve.log"), poll=0.05)
+
+    async def test_attached(self):
+        proc = await self.start('echo "serving on 10.0.0.9:5001"; exec sleep 30')
+        self.assertIsNone(proc.returncode)
+        proc.kill()
+        await proc.wait()
+
+    async def test_never_attaches_is_stopped(self):
+        import os
+        with self.assertRaises(t2.Fail):
+            await self.start('echo $$ > "$(dirname "$0")/pid"; exec sleep 30')
+        pid = int((self.tmp / "pid").read_text())
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
+
+    async def test_exits_early_reports_its_output(self):
+        with self.assertRaises(t2.Fail) as cm:
+            await self.start('echo "cannot connect to 10.0.0.9:5001"; exit 2', timeout=5)
+        self.assertIn("cannot connect", str(cm.exception))
