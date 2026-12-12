@@ -41,22 +41,22 @@ header { background: var(--card); border-bottom: 1px solid var(--line); }
 .subnav a:hover { background: var(--bg); color: var(--text); }
 .subnav a[aria-current] { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); }
 body.nav-collapsed .subnav { display: none; }
-button.nav svg.caret { width: 15px; height: 15px; margin-left: auto; transition: transform .15s; }
-button.nav[aria-expanded="true"] svg.caret { transform: rotate(90deg); }
-body.nav-collapsed button.nav svg.caret { display: none; }
+.nav svg.caret { width: 15px; height: 15px; margin-left: auto; transition: transform .15s; }
+.nav[aria-expanded="true"] svg.caret { transform: rotate(90deg); }
+body.nav-collapsed .nav svg.caret { display: none; }
 .sidenav hr { border: 0; border-top: 1px solid var(--line); margin: 8px 4px; }
-button.nav { display: flex; align-items: center; gap: 11px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px;
+.nav { display: flex; align-items: center; gap: 11px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; text-decoration: none;
   background: none; color: var(--muted); font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
-button.nav svg { width: 19px; height: 19px; flex: none; }
-button.nav:hover { background: var(--bg); color: var(--text); }
-button.nav.active { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); font-weight: 600; }
-button.nav:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
-button.nav.collapse { margin-top: auto; }
-button.nav.collapse svg { transition: transform .15s; }
+.nav svg { width: 19px; height: 19px; flex: none; }
+.nav:hover { background: var(--bg); color: var(--text); }
+.nav.active { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); font-weight: 600; }
+.nav:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; box-shadow: none; }
+.nav.collapse { margin-top: auto; }
+.nav.collapse svg { transition: transform .15s; }
 body.nav-collapsed .sidenav { width: 62px; }
 body.nav-collapsed .sidenav .lbl { display: none; }
-body.nav-collapsed button.nav.collapse svg { transform: rotate(180deg); }
-.brand.mob, #menuBtn { display: none; }
+body.nav-collapsed .nav.collapse svg { transform: rotate(180deg); }
+#menuBtn { display: none; }
 #menuBtn { padding: 5px 7px; } #menuBtn svg { width: 18px; height: 18px; display: block; }
 .navback { display: none; }
 @media (max-width: 760px) {
@@ -64,13 +64,13 @@ body.nav-collapsed button.nav.collapse svg { transform: rotate(180deg); }
   .sidenav { position: fixed; left: 0; top: 0; width: 264px; transform: translateX(-100%); transition: transform .2s;
     box-shadow: 0 10px 30px rgba(0,0,0,.25); }
   body.nav-collapsed .sidenav { width: 264px; } body.nav-collapsed .sidenav .lbl { display: inline; }
-  body.nav-collapsed .subnav { display: flex; } body.nav-collapsed button.nav svg.caret { display: block; }
+  body.nav-collapsed .subnav { display: flex; } body.nav-collapsed .nav svg.caret { display: block; }
   body.nav-open .sidenav { transform: none; }
   body.nav-open .navback { display: block; position: fixed; inset: 0; background: rgba(10,12,16,.45); z-index: 25; }
-  button.nav.collapse { display: none; }
-  .brand.mob { display: flex; } #menuBtn { display: inline-block; }
+  .nav.collapse { display: none; }
+  #menuBtn { display: inline-block; }
 }
-@media (prefers-reduced-motion: reduce) { .sidenav, button.nav.collapse svg, button.nav svg.caret { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .sidenav, .nav.collapse svg, .nav svg.caret { transition: none; } }
 .qhelp { width: 19px; height: 19px; padding: 0; margin-left: 6px; border-radius: 50%; border: 1px solid var(--line);
   background: none; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; line-height: 1; cursor: pointer; vertical-align: 1px; }
 .qhelp:hover, .qhelp:focus-visible { color: var(--accent); border-color: var(--accent); }
@@ -278,7 +278,6 @@ summary::marker { color: var(--muted); }
 
 /* Shared components and spacing utilities */
 :where(button, a, summary, select, input):focus-visible { outline: none; box-shadow: var(--focus); }
-button.nav:focus-visible { box-shadow: none; }
 .card-head { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; margin-bottom: var(--s3); }
 .card-head h2, .card .card-head h2 { margin: 0; }
 .card-head h2 + .qhelp, .card-head .pill + .qhelp { margin-left: -2px; }
@@ -301,6 +300,29 @@ form.stack { display: grid; gap: var(--s3); } form.stack .formfoot { margin-top:
 .m-0 { margin: 0; } .mt-0 { margin-top: 0; } .mb-0 { margin-bottom: 0; }
 .mt-1 { margin-top: var(--s1); } .mt-2 { margin-top: var(--s2); } .mt-3 { margin-top: var(--s3); } .mt-4 { margin-top: var(--s4); }
 .mb-1 { margin-bottom: var(--s1); } .mb-2 { margin-bottom: var(--s2); } .mb-3 { margin-bottom: var(--s3); } .mb-4 { margin-bottom: var(--s4); }
+.navsec { margin: 14px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.navsec:first-child { margin-top: 0; }
+body.nav-collapsed .navsec { margin: 8px 6px; height: 1px; background: var(--line); }
+body.nav-collapsed .navsec:first-child { display: none; }
+@media (max-width: 760px) { body.nav-collapsed .navsec { height: auto; background: none; margin: 14px 10px 4px; } }
+@media (max-width: 760px) { .pill.hdr .plbl { display: none; } .pill.hdr { padding: 5px 8px; } }
+.pagetitle { margin: 0; font-size: var(--fs-xl); font-weight: 600; }
+.helpwrap:not(.hidden) { display: grid; grid-template-columns: minmax(0, 900px) 210px; gap: var(--s5); align-items: start; }
+.helpwrap .helpbody { grid-row: 1; grid-column: 1; min-width: 0; }
+.helptoc { grid-row: 1; grid-column: 2; position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto;
+  display: flex; flex-direction: column; padding: 4px 0 4px 12px; border-left: 1px solid var(--line); }
+.helptoc .toch { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 8px 6px; }
+.helptoc a { padding: 3px 8px; border-radius: 6px; font-size: var(--fs-xs); color: var(--muted); text-decoration: none; }
+.helptoc a.sec { margin-top: 6px; color: var(--text); font-weight: 600; }
+.helptoc a:hover { background: var(--card); color: var(--text); }
+.helptoc a[aria-current] { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); }
+@media (max-width: 1100px) {
+  .helpwrap:not(.hidden) { display: block; }
+  .helptoc { position: static; max-height: none; display: block; columns: 2 200px; column-gap: var(--s5);
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: var(--s4); }
+  .helptoc .toch { column-span: all; }
+  .helptoc a { display: block; break-inside: avoid; }
+}
 </style>
 </head>
 <body>
@@ -317,48 +339,18 @@ form.stack { display: grid; gap: var(--s3); } form.stack .formfoot { margin-top:
 <aside class="sidenav" id="tabs" aria-label="Sections">
   <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="20" r="4" fill="var(--accent)"/><path d="M8 20a8 8 0 0 1 16 0M3 20a13 13 0 0 1 26 0" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round"/></svg><span class="lbl">MeshCore Collector</span></div>
   <div class="navlist">
-    <button class="nav active" data-tab="repeaters" title="Nodes" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.5 6h9M6.3 8.2l4.4 7.6M17.7 8.2l-4.4 7.6"/></svg><span class="lbl">Nodes</span></button>
-    <button class="nav" data-tab="radios" title="Radios"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="9" width="14" height="12" rx="2"/><path d="M9 9l6-6"/><circle cx="12" cy="15" r="2"/></svg><span class="lbl">Radios</span></button>
-    <button class="nav" data-tab="influx" title="InfluxDB"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></svg><span class="lbl">InfluxDB</span></button>
-    <button class="nav" data-tab="poll" title="Polling defaults"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span class="lbl">Polling defaults</span></button>
-    <button class="nav" data-tab="ota" title="OTA updates"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M5 15v3.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V15"/></svg><span class="lbl">OTA updates</span></button>
-    <button class="nav" data-tab="logs" title="Logs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg><span class="lbl">Logs</span></button>
-    <button class="nav" data-tab="account" title="Account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.2-3.6 4-5.5 7.5-5.5s6.3 1.9 7.5 5.5"/></svg><span class="lbl">Account</span></button>
-    <hr>
-    <button class="nav" data-tab="help" title="Help"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6M12 16.8h.01"/></svg><span class="lbl">Help</span></button>
-    <nav class="subnav hidden" id="helpNav" data-for="help" aria-label="Help contents">
-      <a class="sec" href="#help/help-start">Getting started</a>
-      <a class="sec" href="#help/help-sec-nodes">Nodes</a>
-      <a href="#help/help-nodes">Node list</a>
-      <a href="#help/help-nodes-groups">Groups</a>
-      <a href="#help/help-node-editor">Adding and editing nodes</a>
-      <a href="#help/help-node-config">Repeater settings</a>
-      <a href="#help/help-ota-progress">Firmware update card</a>
-      <a class="sec" href="#help/help-sec-radios">Radios</a>
-      <a href="#help/help-radios">Radios and roles</a>
-      <a href="#help/help-radio-editor">Adding a radio</a>
-      <a href="#help/help-radio-check">The OTA check</a>
-      <a href="#help/help-radio-shared">One radio for both</a>
-      <a href="#help/help-companion">Polling radio</a>
-      <a href="#help/help-companion-share">Let others add this companion</a>
-      <a href="#help/help-companion-contacts">Heard contacts</a>
-      <a class="sec" href="#help/help-sec-influx">InfluxDB</a>
-      <a href="#help/help-influx">InfluxDB target</a>
-      <a href="#help/help-grafana">Grafana</a>
-      <a class="sec" href="#help/help-poll">Polling defaults</a>
-      <a class="sec" href="#help/help-sec-ota">OTA updates</a>
-      <a href="#help/help-ota-setup">What you need</a>
-      <a href="#help/help-ota-releases">Release checks</a>
-      <a href="#help/help-ota-defaults">Install defaults</a>
-      <a href="#help/help-ota-install">Installing an update</a>
-      <a href="#help/help-ota-auto">Automatic updates</a>
-      <a href="#help/help-ota-history">Update history</a>
-      <a href="#help/help-ota-programs">Programs and folders</a>
-      <a class="sec" href="#help/help-logs">Logs</a>
-      <a class="sec" href="#help/help-account">Account</a>
-      <a class="sec" href="#help/help-trouble">Troubleshooting</a>
-    </nav>
-    <button class="nav" data-tab="about" title="About"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6h.01"/></svg><span class="lbl">About</span></button>
+    <div class="navsec" role="presentation"><span class="lbl">Operate</span></div>
+    <a class="nav active" href="#repeaters" data-tab="repeaters" title="Nodes" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.5 6h9M6.3 8.2l4.4 7.6M17.7 8.2l-4.4 7.6"/></svg><span class="lbl">Nodes</span></a>
+    <a class="nav" href="#radios" data-tab="radios" title="Radios"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="9" width="14" height="12" rx="2"/><path d="M9 9l6-6"/><circle cx="12" cy="15" r="2"/></svg><span class="lbl">Radios</span></a>
+    <a class="nav" href="#ota" data-tab="ota" title="Firmware updates"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M5 15v3.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V15"/></svg><span class="lbl">Firmware updates</span></a>
+    <div class="navsec" role="presentation"><span class="lbl">Settings</span></div>
+    <a class="nav" href="#influx" data-tab="influx" title="InfluxDB"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></svg><span class="lbl">InfluxDB</span></a>
+    <a class="nav" href="#poll" data-tab="poll" title="Polling defaults"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span class="lbl">Polling defaults</span></a>
+    <a class="nav" href="#account" data-tab="account" title="Account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.2-3.6 4-5.5 7.5-5.5s6.3 1.9 7.5 5.5"/></svg><span class="lbl">Account</span></a>
+    <div class="navsec" role="presentation"><span class="lbl">Support</span></div>
+    <a class="nav" href="#logs" data-tab="logs" title="Logs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg><span class="lbl">Logs</span></a>
+    <a class="nav" href="#help" data-tab="help" title="Help"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6M12 16.8h.01"/></svg><span class="lbl">Help</span></a>
+    <a class="nav" href="#about" data-tab="about" title="About"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6h.01"/></svg><span class="lbl">About</span></a>
   </div>
   <button class="nav collapse" type="button" id="navToggle" aria-expanded="true" title="Collapse"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 6l-6 6 6 6M18.5 6l-6 6 6 6"/></svg><span class="lbl">Collapse</span></button>
 </aside>
@@ -367,11 +359,11 @@ form.stack { display: grid; gap: var(--s3); } form.stack .formfoot { margin-top:
 <header>
   <div class="bar">
     <button class="btn sm" id="menuBtn" type="button" aria-controls="tabs" aria-expanded="false" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-    <div class="brand mob"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="20" r="4" fill="var(--accent)"/><path d="M8 20a8 8 0 0 1 16 0M3 20a13 13 0 0 1 26 0" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round"/></svg>MeshCore Collector</div>
+    <h1 class="pagetitle" id="pageTitle">Nodes</h1>
     <span class="spacer"></span>
-    <a id="hdrPoller" class="pill off hdr" href="#radios" data-goto="radios" data-target="radiosCard">Poller <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="10" r="1.6"/><path d="M12 12v9M9 21h6M8.5 6.5a5 5 0 0 0 0 7M15.5 6.5a5 5 0 0 1 0 7M5.6 4a8.8 8.8 0 0 0 0 12M18.4 4a8.8 8.8 0 0 1 0 12"/></svg></a>
-    <a id="hdrOta" class="pill off hdr" href="#ota" data-goto="ota" data-target="installCard">OTA <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="10" r="1.6"/><path d="M12 12v9M9 21h6M8.5 6.5a5 5 0 0 0 0 7M15.5 6.5a5 5 0 0 1 0 7M5.6 4a8.8 8.8 0 0 0 0 12M18.4 4a8.8 8.8 0 0 1 0 12"/></svg></a>
-    <a id="hdrInflux" class="pill off hdr" href="#influx" data-goto="influx">InfluxDB <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></svg></a>
+    <a id="hdrPoller" class="pill off hdr" href="#radios" data-goto="radios" data-target="radiosCard"><span class="plbl">Polling radio</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="10" r="1.6"/><path d="M12 12v9M9 21h6M8.5 6.5a5 5 0 0 0 0 7M15.5 6.5a5 5 0 0 1 0 7M5.6 4a8.8 8.8 0 0 0 0 12M18.4 4a8.8 8.8 0 0 1 0 12"/></svg></a>
+    <a id="hdrOta" class="pill off hdr" href="#ota" data-goto="ota" data-target="installCard"><span class="plbl">OTA radio</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M5 15v3.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V15"/></svg></a>
+    <a id="hdrInflux" class="pill off hdr" href="#influx" data-goto="influx"><span class="plbl">InfluxDB</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></svg></a>
     <button class="btn sm" id="logoutBtn">Sign out</button>
   </div>
 </header>
@@ -432,7 +424,7 @@ form.stack { display: grid; gap: var(--s3); } form.stack .formfoot { margin-top:
       <div class="muted small" id="localNote"></div>
     </div>
     <div class="card">
-      <div class="card-head"><h2>Let others add this companion</h2><button class="qhelp" type="button" data-help="help-companion-share" aria-label="Help: Let others add this companion" title="Help">?</button></div>
+      <div class="card-head"><h2>Let others add this radio</h2><button class="qhelp" type="button" data-help="help-companion-share" aria-label="Help: Let others add this radio" title="Help">?</button></div>
       <div class="share">
         <div>
           <p class="small mt-0">Send an advert or share the QR code so others can add this radio
@@ -459,7 +451,7 @@ form.stack { display: grid; gap: var(--s3); } form.stack .formfoot { margin-top:
           </div>
         </div>
         <div>
-          <div class="qr" id="qrBox"><div class="muted small qr-empty">Connect the companion to show its contact QR code.</div></div>
+          <div class="qr" id="qrBox"><div class="muted small qr-empty">Connect the polling radio to show its contact QR code.</div></div>
           <div class="uri small mt-2" id="uriBox"></div>
           <button class="btn sm mt-2" id="copyUri">Copy link</button>
         </div>
@@ -615,13 +607,46 @@ form.stack { display: grid; gap: var(--s3); } form.stack .formfoot { margin-top:
     </div>
   </section>
 
-  <section data-panel="help" class="hidden helpdoc">
+  <section data-panel="help" class="hidden helpdoc helpwrap">
+  <nav class="helptoc" id="helpNav" aria-label="Help contents"><div class="toch">Contents</div>
+    <a class="sec" href="#help/help-start">Getting started</a>
+    <a class="sec" href="#help/help-sec-nodes">Nodes</a>
+    <a href="#help/help-nodes">Node list</a>
+    <a href="#help/help-nodes-groups">Groups</a>
+    <a href="#help/help-node-editor">Adding and editing nodes</a>
+    <a href="#help/help-node-config">Repeater settings</a>
+    <a href="#help/help-ota-progress">Firmware update card</a>
+    <a class="sec" href="#help/help-sec-radios">Radios</a>
+    <a href="#help/help-radios">Radios and roles</a>
+    <a href="#help/help-radio-editor">Adding a radio</a>
+    <a href="#help/help-radio-check">The OTA check</a>
+    <a href="#help/help-radio-shared">One radio for both</a>
+    <a href="#help/help-companion">Polling radio</a>
+    <a href="#help/help-companion-share">Let others add this radio</a>
+    <a href="#help/help-companion-contacts">Heard contacts</a>
+    <a class="sec" href="#help/help-sec-influx">InfluxDB</a>
+    <a href="#help/help-influx">InfluxDB target</a>
+    <a href="#help/help-grafana">Grafana</a>
+    <a class="sec" href="#help/help-poll">Polling defaults</a>
+    <a class="sec" href="#help/help-sec-ota">Firmware updates</a>
+    <a href="#help/help-ota-setup">What you need</a>
+    <a href="#help/help-ota-releases">Release checks</a>
+    <a href="#help/help-ota-defaults">Install defaults</a>
+    <a href="#help/help-ota-install">Installing an update</a>
+    <a href="#help/help-ota-auto">Automatic updates</a>
+    <a href="#help/help-ota-history">Update history</a>
+    <a href="#help/help-ota-programs">Programs and folders</a>
+    <a class="sec" href="#help/help-logs">Logs</a>
+    <a class="sec" href="#help/help-account">Account</a>
+    <a class="sec" href="#help/help-trouble">Troubleshooting</a>
+  </nav>
+  <div class="helpbody">
     <div class="card">
       <h2 id="help-top">Help</h2>
       <p>The collector polls MeshCore repeaters and companions over the mesh, writes the results to InfluxDB for Grafana,
         and can install firmware updates on LoRa OTA repeaters. Each
         <button class="qhelp" type="button" tabindex="-1" aria-hidden="true">?</button> in the app opens its section here;
-        the contents are in the menu on the left.</p>
+        the contents are alongside.</p>
     </div>
 
     <div class="card" id="help-start">
@@ -633,7 +658,7 @@ form.stack { display: grid; gap: var(--s3); } form.stack .formfoot { margin-top:
         <li><b>Nodes → Add node:</b> pick from the nodes your radio has heard. A node appears once the radio hears its advert.</li>
         <li><b>Polling defaults:</b> how often to poll. 15 minutes suits most nodes.</li>
       </ol>
-      <p><b>Header pills:</b> <b>Poller</b> (the radio that polls), <b>OTA</b> (the radio that sends updates) and
+      <p><b>Header pills:</b> <b>Polling radio</b> (the radio that polls), <b>OTA radio</b> (the radio that sends updates) and
         <b>InfluxDB</b>. Green is fine, red needs attention, blue is busy, grey is off or not set up. Hover one for details;
         click it to open its settings.</p>
       <p class="muted">Changes apply at once and are saved to the server's <code>config.toml</code>. Edits made to that
@@ -676,7 +701,7 @@ form.stack { display: grid; gap: var(--s3); } form.stack .formfoot { margin-top:
         <dt>Backfill gaps from on-device history</dt><dd>keymind/Cascade firmware keeps a week of battery and temperature
           readings. With the admin password, the collector reads back what it missed. A reboot clears that history.</dd>
         <dt>Companion telemetry</dt><dd>A companion answers only if its owner shares telemetry with you and has this server's
-          radio as a contact. See <a href="#help/help-companion-share">Let others add this companion</a>.</dd>
+          radio as a contact. See <a href="#help/help-companion-share">Let others add this radio</a>.</dd>
         <dt>Include location</dt><dd>Companions only: also records the owner's GPS position. Only with their agreement.</dd>
         <dt>Overrides</dt><dd>Per-node poll interval and low-battery values; blank uses the
           <a href="#help/help-poll">defaults</a>. Set low battery to 0 for mains-powered nodes.</dd>
@@ -742,14 +767,14 @@ form.stack { display: grid; gap: var(--s3); } form.stack .formfoot { margin-top:
         <i>couldn't check</i> means the radio didn't answer.</p>
 
       <h3 id="help-radio-shared">One radio for both</h3>
-      <p>While an update runs, polling and adverts pause (the Poller pill turns blue) and resume when it ends, also after a
+      <p>While an update runs, polling and adverts pause (the Polling radio pill turns blue) and resume when it ends, also after a
         failure or Cancel. Grafana shows a gap, but counters are cumulative, so no totals are lost.</p>
 
       <h3 id="help-companion">Polling radio</h3>
       <p>Live statistics of the polling radio, read locally with no airtime. Older firmware lacks some.
         <b>Reconnect</b> reopens its connection.</p>
 
-      <h3 id="help-companion-share">Let others add this companion</h3>
+      <h3 id="help-companion-share">Let others add this radio</h3>
       <p>Other people's companions only answer contacts they know. <b>Send advert</b>: <i>zero-hop</i> reaches nodes in
         range; <i>flood</i> crosses the whole mesh, so send it rarely. Automatic adverts repeat every 3–168 hours. The owner
         scans the QR code or pastes the link, then allows telemetry for your contact.</p>
@@ -795,7 +820,7 @@ form.stack { display: grid; gap: var(--s3); } form.stack .formfoot { margin-top:
     </div>
 
     <div class="card" id="help-sec-ota">
-      <h2>OTA updates</h2>
+      <h2>Firmware updates</h2>
       <p>For repeaters with LoRa OTA firmware. The collector finds new builds in your firmware repository and sends them
         through the OTA radio, by hand or on a schedule.</p>
 
@@ -933,12 +958,13 @@ form.stack { display: grid; gap: var(--s3); } form.stack .formfoot { margin-top:
         <dt>An automatic update is paused</dt><dd>Two tries failed. Check Update history, fix the cause, then press
           Resume.</dd>
         <dt>The InfluxDB pill is red</dt><dd>Hover it for the error, then use <i>Test connection</i>.</dd>
-        <dt>The Poller pill is red</dt><dd>Check the cable or network, then press <i>Reconnect</i> under Radios. Close the
+        <dt>The Polling radio pill is red</dt><dd>Check the cable or network, then press <i>Reconnect</i> under Radios. Close the
           phone app if it holds the radio.</dd>
-        <dt>The OTA pill is red</dt><dd>The OTA radio can't send updates or isn't reachable; the notice on the OTA updates
+        <dt>The OTA radio pill is red</dt><dd>The OTA radio can't send updates or isn't reachable; the notice on the OTA updates
           page says why.</dd>
       </dl>
     </div>
+  </div>
   </section>
 </main>
 </div>
@@ -1211,18 +1237,21 @@ $("#logoutBtn").onclick = async () => { await api("/api/logout", {method: "POST"
 
 // ------------------------------------------------------------- tabs
 $("#tabs").addEventListener("click", e => {
-  const b = e.target.closest("button[data-tab]"); if (!b) return;
+  const b = e.target.closest("[data-tab]"); if (!b) return;
+  if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;   // new tab or window: the browser opens #tab
+  e.preventDefault();
   const sn = subnavFor(b.dataset.tab);
   if (sn && b.classList.contains("active") && !openingSection) {   // already there: open/close its sections
     sn.dataset.closed = sn.classList.contains("hidden") ? "" : "1";
     subnavOpen(b.dataset.tab, !sn.dataset.closed);
     return;
   }
-  $$("#tabs button[data-tab]").forEach(x => { x.classList.toggle("active", x === b); x.toggleAttribute("aria-current", x === b); });
+  $$("#tabs [data-tab]").forEach(x => { x.classList.toggle("active", x === b); if (x === b) x.setAttribute("aria-current", "page"); else x.removeAttribute("aria-current"); });
   $$("[data-panel]").forEach(p => p.classList.toggle("hidden", p.dataset.panel !== b.dataset.tab));
   $$("#tabs .subnav").forEach(n => { n.dataset.closed = ""; subnavOpen(n.dataset.for, n.dataset.for === b.dataset.tab); });
   if (b.dataset.tab === "about") loadAbout();
-  if (!openingSection) history.replaceState(null, "", "#" + b.dataset.tab);   // a section link sets its own
+  $("#pageTitle").textContent = b.title;
+  if (!openingSection && location.hash !== "#" + b.dataset.tab) history.pushState(null, "", "#" + b.dataset.tab);   // a section link sets its own
   navOpen(false); refresh();
 });
 document.addEventListener("click", e => {
@@ -1299,9 +1328,6 @@ function buildSubnavs() {
     });
     setSubnav(tab, secs.length > 1 ? secs : []);
   });
-  const hb = $('#tabs [data-tab="help"]');          // Help's contents are written out in the page
-  hb.setAttribute("aria-controls", "helpNav"); hb.setAttribute("aria-expanded", "false");
-  hb.insertAdjacentHTML("beforeend", SVG_CARET);
 }
 // Nodes: the firmware update card when it shows, and each group (or the list, with no groups).
 let nodeGroupsShown = [];
@@ -1363,7 +1389,6 @@ async function loadAbout() {
 function openHelp(id) {
   openingSection = true;
   try { $('#tabs [data-tab="help"]').click(); } finally { openingSection = false; }
-  subnavOpen("help", true);
   const el = id && document.getElementById(id);
   history.replaceState(null, "", el ? `#help/${id}` : "#help");
   $$("#helpNav a").forEach(a => a.toggleAttribute("aria-current", !!el && a.getAttribute("href") === `#help/${id}`));
@@ -1376,6 +1401,7 @@ document.addEventListener("click", e => {
   if (!b && !a) return;
   e.preventDefault();
   b?.closest("dialog")?.close();
+  if (!location.hash.startsWith("#help")) history.pushState(null, "", location.hash);   // Back returns to the page
   openHelp(b ? b.dataset.help : a.getAttribute("href").split("/")[1]);
 });
 // A link to a page or section (#ota, #help/help-ota-setup, #repeaters/group:...). Opened
@@ -1384,8 +1410,9 @@ document.addEventListener("click", e => {
 function openFromHash() {
   let [t, id] = location.hash.slice(1).split("/");
   if (t === "companion") t = "radios";     // the page's old name
-  if (t) openSection(t, id);
+  openSection(t || "repeaters", id);
 }
+window.addEventListener("popstate", openFromHash);   // Back and Forward
 buildSubnavs();
 openFromHash();
 const activeTab = () => $("#tabs .active").dataset.tab;
@@ -1423,7 +1450,7 @@ function otaState() {
 function renderHeader() {
   const c = status.companion, i = status.influx;
   headerPill($("#hdrPoller"), c.lent ? "info" : c.connected ? "ok" : c.configured ? "bad" : "off",
-    "Poller radio: " + (c.lent ? "paused, in use for a firmware update" : c.connected ? "connected"
+    "Polling radio: " + (c.lent ? "paused, in use for a firmware update" : c.connected ? "connected"
       : c.configured ? `disconnected${c.error ? ` (${c.error})` : ""}` : "not set up"));
   const [ocls, otext] = otaState(), busy = ocls === "info" && RO_BUSY.includes(status.rollout?.status);
   const rd = status.ota_ready || {};
@@ -1465,7 +1492,7 @@ function updateLine(r) {
   const msg = u.message && !avail ? `<div class="muted small">${esc(u.message)}</div>` : "";
   const ro = status.rollout || {};
   const inst = avail && ro.enabled && r.type === "repeater"
-    ? ` <button class="btn sm" data-act="install" data-name="${esc(r.name)}">Updates…</button>` : "";
+    ? ` <button class="btn sm" data-act="install" data-name="${esc(r.name)}">Update…</button>` : "";
   return `<div class="small"><span class="pill ${cls}">${label}</span>${inst}</div>${msg}${autoLine(r)}`;
 }
 
@@ -2357,7 +2384,7 @@ async function loadContacts() {
     <td data-l="Hops" class="num"><div class="c">${c.path_len < 0 ? "flood" : c.path_len}</div></td>
     <td data-l="Last advert" class="num"><div class="c">${c.last_advert ? ago(c.last_advert) : "—"}</div></td>
     <td class="act"><div class="actions">${c.type === 1 || c.type === 2 ? (c.configured ? '<span class="pill ok">added</span>' : `<button class="btn sm" data-add="${esc(c.pubkey)}">Add</button>`) : ""}</div></td></tr>`).join("")
-    || `<tr><td colspan="6" class="empty">${d.connected ? "The companion hasn't heard any contacts yet." : "The polling radio isn't connected."}</td></tr>`;
+    || `<tr><td colspan="6" class="empty">${d.connected ? "The polling radio hasn't heard any contacts yet." : "The polling radio isn't connected."}</td></tr>`;
 }
 $("#contactRows").addEventListener("click", e => {
   const b = e.target.closest("button[data-add]"); if (!b) return;
@@ -3053,7 +3080,7 @@ function renderLocal() {
   if (c.lent) notes.push("Paused: the radio is in use for a firmware update.");
   else if (!c.connected) notes.push(c.configured ? "Not connected." : "No radio polls the nodes; give one that role above.");
   if (L.error) notes.push(`Error: ${esc(L.error)}`);
-  if (L.unsupported?.length) notes.push(`Not supported by this companion's firmware: ${esc(L.unsupported.join(", "))}.`);
+  if (L.unsupported?.length) notes.push(`Not supported by the polling radio's firmware: ${esc(L.unsupported.join(", "))}.`);
   $("#localNote").innerHTML = notes.length ? `<div class="mt-3">${notes.join(" ")}</div>` : "";
 }
 let shownUri = null;
@@ -3069,7 +3096,7 @@ function renderAdvert() {
   if (c.uri !== shownUri) {
     shownUri = c.uri || null;
     $("#qrBox").innerHTML = shownUri ? `<img alt="Contact QR code" src="/api/companion/qr.svg?u=${encodeURIComponent(shownUri.slice(-16))}">`
-      : '<div class="muted small qr-empty">Connect the companion to show its contact QR code.</div>';
+      : '<div class="muted small qr-empty">Connect the polling radio to show its contact QR code.</div>';
     $("#uriBox").textContent = shownUri || "";
     $("#copyUri").classList.toggle("hidden", !shownUri);
   }
