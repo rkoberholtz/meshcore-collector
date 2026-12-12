@@ -166,6 +166,25 @@ class Api(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(mi.verify_password("a new passphrase", self.saved()["web"]["password_hash"]))
         self.assertEqual((await self.login(PASSWORD, client=other)).status, 401)
 
+    async def test_changes_must_be_json_even_without_a_body(self):
+        """A form post or a bare request from another page on the same host (another port
+        counts as the same site, so the session cookie goes along) changes nothing."""
+        await self.login()
+        for method, path in (("POST", "/api/nodes/Hill/poll"), ("DELETE", "/api/nodes/Hill"),
+                             ("POST", "/api/rollout/cancel"), ("POST", "/api/companion/advert"),
+                             ("POST", "/api/logout"), ("PUT", "/api/config/poll")):
+            for kw in ({}, {"data": "x=1", "headers": {"Content-Type": "application/x-www-form-urlencoded"}},
+                       {"data": "{}", "headers": {"Content-Type": "text/plain"}}):
+                with self.subTest(method=method, path=path, kw=kw):
+                    r = await self.client.request(method, path, **kw)
+                    self.assertEqual(r.status, 415)
+        self.assertEqual(self.col.force, set())
+        self.assertEqual([n["name"] for n in self.saved()["repeater"]], ["Hill", "Ridge"])
+        self.assertEqual((await self.client.get("/api/status")).status, 200)      # still signed in
+        r = await self.client.post("/api/nodes/Hill/poll", json={})
+        self.assertEqual(r.status, 200)
+        self.assertEqual(self.col.force, {"Hill"})
+
     # ---- secrets never reach the browser
     async def test_config_masks_every_secret(self):
         await self.login()
@@ -234,13 +253,13 @@ class Api(unittest.IsolatedAsyncioTestCase):
 
     async def test_delete_leaves_schedules(self):
         await self.login()
-        r = await self.client.delete("/api/nodes/Hill")
+        r = await self.client.delete("/api/nodes/Hill", json={})
         self.assertEqual(r.status, 200)
         self.assertEqual([n["name"] for n in self.saved()["repeater"]], ["Ridge"])
         sched = self.saved()["auto_update"]["schedules"][0]
         self.assertNotIn("canary", sched)
         self.assertEqual(sched["nodes"], [{"name": "Ridge"}])
-        self.assertEqual((await self.client.delete("/api/nodes/Nobody")).status, 404)
+        self.assertEqual((await self.client.delete("/api/nodes/Nobody", json={})).status, 404)
 
     async def test_secret_extra_settings_are_refused(self):
         await self.login()

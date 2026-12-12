@@ -3,8 +3,9 @@ Web UI for meshcore_influx: status, node (repeater/companion) management, compan
 InfluxDB settings. Runs inside the collector's event loop (aiohttp).
 
 Security model: one admin password (scrypt hash in [web] password_hash),
-in-memory session tokens in an HttpOnly SameSite=Strict cookie, and all
-mutating requests must be JSON (blocks cross-site form posts). Secrets are
+in-memory session tokens in an HttpOnly SameSite=Strict cookie, and every
+mutating /api/ request must be JSON, with or without a body (auth_mw; blocks
+form posts and bare requests from other pages, including other ports on this host). Secrets are
 never sent to the browser; they come back as SECRET and are left unchanged.
 """
 
@@ -815,6 +816,12 @@ async def auth_mw(request: web.Request, handler):
     if path.startswith("/api/") and path not in ("/api/login", "/api/session"):
         if not api._authed(request):
             raise web.HTTPUnauthorized(text="login required")
+    # Every change is JSON, even one without a body. A form post or a bare request from
+    # another page can't be: the session cookie is SameSite=Strict, but another port on
+    # this host counts as the same site, and only a JSON request needs CORS approval.
+    if path.startswith("/api/") and request.method not in ("GET", "HEAD", "OPTIONS") \
+            and request.content_type != "application/json":
+        raise web.HTTPUnsupportedMediaType(text="JSON required")
     resp = await handler(request)
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("X-Frame-Options", "DENY")

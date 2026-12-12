@@ -1235,7 +1235,8 @@ let config = null, status = null, contacts = [], editing = null, timer = null;
 
 async function api(path, opts = {}) {
   const o = {method: opts.method || "GET", headers: {}};
-  if (opts.body !== undefined) { o.headers["Content-Type"] = "application/json"; o.body = JSON.stringify(opts.body); }
+  // Every change is JSON, even without a body: the server refuses anything else (web.auth_mw).
+  if (o.method !== "GET") { o.headers["Content-Type"] = "application/json"; o.body = JSON.stringify(opts.body ?? {}); }
   const r = await fetch(path, o);
   if (r.status === 401 && path !== "/api/login") { showLogin(); throw new Error("login required"); }
   const text = await r.text();
