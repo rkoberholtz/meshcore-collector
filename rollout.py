@@ -351,6 +351,14 @@ class Rollout:
         self._proc.send_signal(signal.SIGINT)
 
     async def _run(self, args: list, password: str, work: str) -> None:
+        """Run the updater and follow its output until it exits.
+
+        The runner owns the OTA radio (and the node's channel) until its process exits, so
+        the rollout stays running until then, whatever goes wrong here. If the collector
+        can't follow the output (a bug parsing it), the update is stopped the way Cancel
+        stops it: SIGINT, then the output is still read until the runner has restored the
+        radios and exited. The runner's exit status decides the result. A log file that
+        can't be written is reported and the update carries on."""
         env = {**os.environ, "MESHCORE_ADMIN_PASSWORD": password, "PYTHONUNBUFFERED": "1"}
         os.makedirs(self.cfg.work_dir, exist_ok=True)
         log_path = work + ".log"     # next to the work dir: the runner creates the dir itself
@@ -361,22 +369,39 @@ class Rollout:
                 stderr=asyncio.subprocess.STDOUT, env=env, start_new_session=True)
             if self.state["status"] == "starting":
                 self.state["status"] = "running"
-            with open(log_path, "w") as logf:
+            logf, internal = None, None
+            try:
+                logf = open(log_path, "w")
                 logf.write("$ " + " ".join(args) + "\n")
-                assert self._proc.stdout is not None
-                async for raw in self._proc.stdout:
-                    line = raw.decode(errors="replace").rstrip()
-                    if not line:
-                        continue
-                    logf.write(line + "\n")
-                    logf.flush()
+            except OSError as e:
+                logf = self._log_failed(logf, e)
+            assert self._proc.stdout is not None
+            async for raw in self._proc.stdout:
+                line = raw.decode(errors="replace").rstrip()
+                if not line:
+                    continue
+                if logf is not None:
+                    try:
+                        logf.write(line + "\n")
+                        logf.flush()
+                    except OSError as e:
+                        logf = self._log_failed(logf, e)
+                try:
                     self._add(line)
                     self._parse(line)
+                except Exception as e:  # noqa: BLE001 - stop the update safely, keep draining
+                    if internal is None:
+                        internal = f"the collector couldn't follow the update ({e}); it was stopped"
+                        self._stop_after_error(internal)
+            if logf is not None:
+                logf.close()
             code = await self._proc.wait()
             ok = code == 0
             self.state.update(exit_code=code)
             if ok:
                 self.state.update(status="succeeded", phase="Installed and verified")
+            elif internal:
+                self.state.update(status="failed", phase="Failed", error=internal)
             elif self.state["status"] == "cancelling":
                 self.state.update(status="cancelled", phase="Cancelled")
             else:
@@ -399,6 +424,27 @@ class Rollout:
             log.log(level, "rollout: %s %s%s", self.state["node"], self.state["status"],
                     f": {self.state['error']}" if self.state.get("error") else "")
             self.on_done(self.state["node"], ok)
+
+    def _log_failed(self, logf, err: OSError) -> None:
+        """Stop writing the run log; the update itself carries on."""
+        self._add(f"[collector] could not write the run log, so it stops here: {err}")
+        if logf is not None:
+            try:
+                logf.close()
+            except OSError:
+                pass
+        return None
+
+    def _stop_after_error(self, why: str) -> None:
+        """As Cancel does: SIGINT, and the runner restores the radios before it exits."""
+        self.state.setdefault("stopped_in", self.state.get("phase"))
+        self.state.update(status="cancelling", phase="Cancelling: restoring radios", error=why)
+        self._add(f"[collector] {why}")
+        if self._proc is not None and self._proc.returncode is None:
+            try:
+                self._proc.send_signal(signal.SIGINT)
+            except ProcessLookupError:
+                pass
 
     def _parse(self, line: str) -> None:
         now, quiet_since = time.time(), self.state["last_output"]
